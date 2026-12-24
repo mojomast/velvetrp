@@ -29,6 +29,7 @@
  */
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -1493,7 +1494,7 @@ export function renderFreeformBenchmark(input: {
   lines.push("## Reproduce");
   lines.push("");
   lines.push("```bash");
-  lines.push("set -a; . /tmp/opencode/jev/jev.env; set +a   # TYPESAFE_API_KEY");
+  lines.push(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a   # TYPESAFE_API_KEY`);
   lines.push("npx tsx scripts/evaluate-system-one-freeform-materialization-lane.ts --repeat 1");
   lines.push("```");
   lines.push("");
@@ -1771,7 +1772,7 @@ export function renderFreeformSelectionBenchmark(input: {
   lines.push("## Reproduce");
   lines.push("");
   lines.push("```bash");
-  lines.push("set -a; . /tmp/opencode/jev/jev.env; set +a   # TYPESAFE_API_KEY");
+  lines.push(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a   # TYPESAFE_API_KEY`);
   lines.push("npx tsx scripts/evaluate-system-one-freeform-materialization-lane.ts --dev-select --repeat 5");
   lines.push("```");
   lines.push("");

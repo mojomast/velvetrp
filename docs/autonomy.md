@@ -101,3 +101,14 @@ The full contract is in the [API reference](api.md).
 - `VELVET_FALLBACK_MODEL` is parsed, but no adventure or Director turn passes a fallback model, so it has no effect on turns.
 - An autonomous turn can use several model calls: planning, ruling, narration, detail extraction and a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
 - A journey that stops at a hazard waits for the player to continue it.
+
+## Running the autonomy playtest
+
+`npm run playtest:autonomy` plays a Quick Adventure on autopilot in an isolated temporary data directory and judges it with deterministic invariants. It is a tool for the owner, not a CI test.
+
+- `npm run playtest:autonomy -- --dry-run --turns=8` uses a scripted provider. It makes no network call and reads no credential, so it checks the harness and the report only.
+- `PROXY_API_KEY=... npm run playtest:autonomy -- --live --turns=30` uses your own model. `--live` is required; without it, or with both flags, the script exits before any call. The key comes from `PROXY_API_KEY` or the existing proxy key file, and it is never printed or written to the report. `PROXY_BASE_URL` and `PROXY_MODEL` select the endpoint and model.
+- Caps stop the run at the next call or turn boundary: `--max-calls` (default 120), `--max-tokens` (800000), `--max-usd` (2, estimated), `--max-minutes` (30), and `--turns` (default 30, at most 200).
+- Output is `PATH.md` and `PATH.json` (`--out=PATH`, default under the OS temp directory). They hold GM interventions per 100 turns, the share of declarations with a committed outcome, stated hold reasons, contradictions, invariant violations, the longest run with no state change, model calls and tokens per turn, latency percentiles, and the full transcript. `--keep-data` keeps the temporary database for inspection.
+
+Declarations come from four personas (quest-giver killer, plot ignorer, talker, prankster) in a fixed order. The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.

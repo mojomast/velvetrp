@@ -275,7 +275,7 @@ async function main() {
     process.argv
       .slice(2)
       .find((value) => value.startsWith("--output="))
-      ?.slice(9) ?? `/tmp/opencode/director-live-${Date.now()}.json`;
+      ?.slice(9) ?? path.join(tmpdir(), "opencode", `director-live-${Date.now()}.json`);
   const { artifact } = await evaluateLiveDirectorGrounding();
   await writeFile(output, `${JSON.stringify(artifact, null, 2)}\n`, { mode: 0o600 });
   process.stdout.write(

@@ -726,7 +726,7 @@ test("renders the benchmark report with the sweep, honesty, and reproduce sectio
   assert.ok(report.includes("## Honesty notes"));
   assert.ok(report.includes("asserted-subset figure"));
   assert.ok(report.includes("repeatability, not accuracy"));
-  assert.ok(report.includes("set -a; . /tmp/opencode/jev/jev.env; set +a"));
+  assert.ok(report.includes(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a`));
   assert.ok(report.includes("docs/system-one-adventure-benchmark.json"));
   assert.ok(
     !report.includes("### Proposed `adventure-selection` promotion record"),

@@ -26,6 +26,9 @@ jobs:
       - name: Test build scripts
         if: ${{ !cancelled() }}
         run: node --test scripts/test/run-all-tests.test.mjs scripts/test/release-stage.test.mjs server/scripts/test/build-assets.test.mjs
+      - name: Test scripts
+        if: ${{ !cancelled() }}
+        run: npm run test:hydration-cli
       - name: Test contracts
         if: ${{ !cancelled() }}
         run: npm run test --workspace @velvet/contracts
