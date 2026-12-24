@@ -458,7 +458,7 @@ export function createAdventureQuestProgressionRepository(
               )
               .get(turnId, proposalId) as any,
             current = scope(db, principal, turnId);
-          if (!bound || !current || !bound.requires_confirmation || bound.decision !== "approved")
+          if (!bound || !current || (bound.requires_confirmation && bound.decision !== "approved"))
             throw new Error("adventure proposal is not executable");
           const selection = JSON.parse(bound.arguments_json),
             response = db

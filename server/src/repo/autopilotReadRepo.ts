@@ -1,0 +1,257 @@
+/**
+ * Read-only queries behind the autopilot driver. Every write the driver performs goes through the
+ * ordinary repository commands; these queries only tell it which command is due.
+ */
+import type DatabaseDriver from "better-sqlite3";
+
+export interface AutopilotCombatant {
+  combatantId: string;
+  actorId: string | null;
+  kind: "actor" | "enemy";
+  team: string;
+  status: string;
+  name: string;
+}
+export interface AutopilotEncounter {
+  encounterId: string;
+  currentCombatantId: string | null;
+  revision: number;
+  combatants: AutopilotCombatant[];
+}
+
+export function gmPrincipalOf(db: DatabaseDriver.Database, campaignId: string): string | null {
+  const row = db
+    .prepare(
+      `SELECT membership.principal_id id FROM campaign_memberships membership
+      JOIN campaigns campaign ON campaign.id=membership.campaign_id
+      WHERE membership.campaign_id=? AND membership.role IN ('owner','gm')
+      ORDER BY CASE WHEN membership.principal_id=campaign.owner_principal_id THEN 0 ELSE 1 END,membership.principal_id LIMIT 1`,
+    )
+    .get(campaignId) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
+export function controllerOf(db: DatabaseDriver.Database, campaignId: string, actorId: string): string | null {
+  const row = db
+    .prepare("SELECT controller_principal_id id FROM campaign_actor_private_state WHERE campaign_id=? AND actor_id=?")
+    .get(campaignId, actorId) as { id: string | null } | undefined;
+  return row?.id ?? null;
+}
+
+export function combatantsOf(db: DatabaseDriver.Database, encounterId: string): AutopilotCombatant[] {
+  return db
+    .prepare(
+      `SELECT participant.combatant_id combatantId,participant.actor_id actorId,participant.combatant_kind kind,
+        participant.team,participant.status,
+        COALESCE(label.label,persona.name,json_extract(definition.definition_json,'$.name'),'an opponent') name
+      FROM combatant participant
+      LEFT JOIN encounter_combatant_label_v67 label ON label.combatant_id=participant.combatant_id
+      LEFT JOIN campaign_actors actor ON actor.campaign_id=participant.campaign_id AND actor.id=participant.actor_id
+      LEFT JOIN campaign_characters character ON character.campaign_id=actor.campaign_id AND character.id=actor.campaign_character_id
+      LEFT JOIN characters persona ON persona.id=character.character_id
+      LEFT JOIN encounter_enemy_provenance_v31 provenance ON provenance.combatant_id=participant.combatant_id
+      LEFT JOIN rpg_catalog_definitions definition ON definition.pack_id=provenance.pack_id
+        AND definition.pack_version=provenance.pack_version AND definition.kind='enemy-template'
+        AND definition.definition_id=provenance.definition_id
+      WHERE participant.encounter_id=? ORDER BY participant.initiative DESC,participant.initiative_tiebreaker,participant.combatant_id`,
+    )
+    .all(encounterId) as AutopilotCombatant[];
+}
+
+export function activeEncounterOf(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+): AutopilotEncounter | null {
+  const row = db
+    .prepare(
+      `SELECT encounter.encounter_id encounterId,encounter.current_turn_combatant_id currentCombatantId,root.revision
+      FROM encounter JOIN combat_mutation_revisions_v27 root ON root.encounter_id=encounter.encounter_id
+      WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='active'`,
+    )
+    .get(campaignId, sessionId) as Omit<AutopilotEncounter, "combatants"> | undefined;
+  return row ? { ...row, combatants: combatantsOf(db, row.encounterId) } : null;
+}
+
+export const sessionOfEncounter = (db: DatabaseDriver.Database, encounterId: string): string | null =>
+  (
+    db.prepare("SELECT session_id id FROM encounter WHERE encounter_id=?").get(encounterId) as
+      { id: string } | undefined
+  )?.id ?? null;
+
+export const combatRevisionOf = (db: DatabaseDriver.Database, encounterId: string): number =>
+  (
+    db.prepare("SELECT revision FROM combat_mutation_revisions_v27 WHERE encounter_id=?").get(encounterId) as {
+      revision: number;
+    }
+  ).revision;
+
+export const hasWorldCommand = (db: DatabaseDriver.Database, campaignId: string, idempotencyKey: string): boolean =>
+  Boolean(
+    db
+      .prepare("SELECT 1 FROM world_effect_commands WHERE campaign_id=? AND idempotency_key=?")
+      .get(campaignId, idempotencyKey),
+  );
+
+/** Completed encounters the driver ended but whose world outcome has not been recorded yet. */
+export function unsettledEncounters(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  endKeyPrefix: string,
+  outcomeKeyPrefix: string,
+): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT encounter.encounter_id id FROM encounter
+        JOIN combat_commands_v27 command ON command.encounter_id=encounter.encounter_id
+          AND command.idempotency_key=?||encounter.encounter_id
+        WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='completed'
+          AND NOT EXISTS(SELECT 1 FROM world_effect_commands effect
+            WHERE effect.campaign_id=encounter.campaign_id AND effect.idempotency_key=?||encounter.encounter_id)
+        ORDER BY encounter.rowid`,
+      )
+      .all(endKeyPrefix, campaignId, sessionId, outcomeKeyPrefix) as { id: string }[]
+  ).map((row) => row.id);
+}
+
+/**
+ * The NPC behind a target-initiated enemy. Initiation stores the NPC's public name as the enemy's
+ * immutable combatant label, so that label is the durable link; an NPC standing in this room wins a
+ * name collision.
+ */
+export function npcBehindCombatant(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  combatantId: string,
+): string | null {
+  const row = db
+    .prepare(
+      `SELECT npc.npc_id id FROM encounter_combatant_label_v67 label
+      JOIN campaign_npcs_v28 npc ON npc.campaign_id=label.campaign_id AND npc.public_name=label.label
+      LEFT JOIN campaign_npc_presence_v43 presence ON presence.campaign_id=npc.campaign_id
+        AND presence.npc_id=npc.npc_id AND presence.session_id=?
+      WHERE label.campaign_id=? AND label.combatant_id=?
+      ORDER BY CASE WHEN presence.state='present' THEN 0 ELSE 1 END,npc.npc_id LIMIT 1`,
+    )
+    .get(sessionId, campaignId, combatantId) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
+export const healthOf = (db: DatabaseDriver.Database, campaignId: string, actorId: string): number | null =>
+  (
+    db
+      .prepare("SELECT current FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=? AND name='health'")
+      .get(campaignId, actorId) as { current: number } | undefined
+  )?.current ?? null;
+
+/** Dead means a combat recorded the death and nothing has restored any health since. */
+export function isActorDead(db: DatabaseDriver.Database, campaignId: string, actorId: string): boolean {
+  return (
+    Boolean(
+      db
+        .prepare("SELECT 1 FROM combatant WHERE campaign_id=? AND actor_id=? AND status='dead'")
+        .get(campaignId, actorId),
+    ) && healthOf(db, campaignId, actorId) === 0
+  );
+}
+
+export interface AutopilotCombatReceipt {
+  key: string;
+  encounterId: string;
+  result: unknown;
+}
+/** Receipts of the commands the driver itself issued in this room since a moment. */
+export function driverCombatReceiptsSince(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  since: string,
+): AutopilotCombatReceipt[] {
+  return (
+    db
+      .prepare(
+        `SELECT command.idempotency_key key,command.encounter_id encounterId,receipt.canonical_result_json json
+        FROM combat_commands_v27 command
+        JOIN combat_receipts_v27 receipt ON receipt.encounter_id=command.encounter_id AND receipt.command_id=command.command_id
+        JOIN encounter ON encounter.encounter_id=command.encounter_id
+        WHERE encounter.campaign_id=? AND encounter.session_id=? AND receipt.occurred_at>=?
+          AND command.idempotency_key LIKE 'autopilot-%'
+        ORDER BY receipt.occurred_at,command.rowid LIMIT 48`,
+      )
+      .all(campaignId, sessionId, since) as { key: string; encounterId: string; json: string }[]
+  ).map((row) => ({ key: row.key, encounterId: row.encounterId, result: JSON.parse(row.json) }));
+}
+
+export const elapsedMinutesOf = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): number =>
+  (
+    db
+      .prepare("SELECT elapsed_minutes value FROM world_expeditions_v60 WHERE campaign_id=? AND session_id=?")
+      .get(campaignId, sessionId) as { value: number } | undefined
+  )?.value ?? 0;
+
+export const lastTickedMinutes = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): number | null =>
+  (
+    db
+      .prepare(
+        `SELECT MAX(json_extract(request_json,'$.toMinutes')) value FROM world_effect_commands
+        WHERE campaign_id=? AND session_id=? AND origin='world-tick'`,
+      )
+      .get(campaignId, sessionId) as { value: number | null }
+  ).value;
+
+export const hasCompletedOpening = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): boolean =>
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM dm_runs run JOIN campaigns campaign ON campaign.id=run.campaign_id
+        WHERE run.campaign_id=? AND run.session_id=? AND run.timeline_id=campaign.active_timeline_id
+          AND run.intent='open' AND run.state='completed'`,
+      )
+      .get(campaignId, sessionId),
+  );
+
+export const dmRunKey = (db: DatabaseDriver.Database, runId: string): string =>
+  (db.prepare("SELECT idempotency_key key FROM dm_runs WHERE run_id=?").get(runId) as { key: string } | undefined)
+    ?.key ?? "";
+
+export function previousCompletedTurnId(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  turnId: string,
+): string | null {
+  const row = db
+    .prepare(
+      `SELECT id FROM adventure_turns WHERE campaign_id=? AND session_id=? AND mode='original' AND state='completed'
+        AND rowid<(SELECT rowid FROM adventure_turns WHERE id=?) ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(campaignId, sessionId, turnId) as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
+export interface SummaryTurn {
+  turnId: string;
+  principalId: string;
+  declaration: string;
+}
+/** Completed original turns on the active timeline that no scene summary covers yet, oldest first. */
+export function unsummarizedTurns(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  afterTurnId: string | null,
+  limit: number,
+): SummaryTurn[] {
+  return db
+    .prepare(
+      `SELECT turn.id turnId,turn.principal_id principalId,turn.declaration FROM adventure_turns turn
+      JOIN campaigns campaign ON campaign.id=turn.campaign_id AND campaign.active_timeline_id=turn.timeline_id
+      WHERE turn.campaign_id=? AND turn.session_id=? AND turn.mode='original' AND turn.state='completed'
+        AND turn.rowid>COALESCE((SELECT rowid FROM adventure_turns WHERE id=?),0)
+      ORDER BY turn.rowid LIMIT ?`,
+    )
+    .all(campaignId, sessionId, afterTurnId, limit) as SummaryTurn[];
+}

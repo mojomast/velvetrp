@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import { z } from "zod";
 import {
+  type CampaignAutonomyLevel,
   appendToolProposalInputSchema,
   applyGenerationDraftInputSchema,
   createAdventureTurnInputSchema,
@@ -57,7 +58,11 @@ import {
   AdventureTurnUnavailableError,
 } from "./errors.js";
 import { createAdventureTurnReadRepository, type AdventureTurnReadRepository } from "./read.js";
-import { deriveConfirmationPolicy } from "../../agent/confirmationPolicy.js";
+import {
+  confirmationCategoryFor,
+  deriveConfirmationPolicy,
+  requiresConfirmationFor,
+} from "../../agent/confirmationPolicy.js";
 import { boundAdventureQuestReceipts } from "../quest/adventureQuestBinding.js";
 
 export type {
@@ -251,6 +256,22 @@ export function createAdventureTurnWriteRepository(
     if (!row) throw new AdventureTurnUnavailableError("draft is unavailable");
     return row;
   };
+  /** The campaign's stored autonomy level; a missing row means assisted. Callers cannot supply it. */
+  const autonomyLevelOf = (campaignId: string): CampaignAutonomyLevel =>
+    (
+      db.prepare("SELECT level FROM campaign_autonomy WHERE campaign_id=?").get(campaignId) as
+        { level: CampaignAutonomyLevel } | undefined
+    )?.level ?? "assisted";
+  /** The confirmation fields a server-owned lane proposal must carry under the current policy. */
+  const laneConfirmation = (campaignId: string, toolName: string) =>
+    requiresConfirmationFor(confirmationCategoryFor(toolName), { autonomyLevel: autonomyLevelOf(campaignId) })
+      ? {
+          requiresConfirmation: true,
+          confirmationExpiresAt: utcIsoTimestampSchema.parse(
+            new Date(context.clock.now().getTime() + 30 * 60_000).toISOString(),
+          ),
+        }
+      : { requiresConfirmation: false };
   const latest = (kind: AggregateKind, campaignId: string, aggregateId: string) =>
     db
       .prepare(
@@ -840,6 +861,7 @@ export function createAdventureTurnWriteRepository(
           timelineRevision,
           ...(combatRevision === undefined ? {} : { combatRevision }),
           autonomousEnemy,
+          autonomyLevel: autonomyLevelOf(row.campaign_id),
           at,
         });
         // The derived policy is the single source of truth; the caller's flag must already agree, so a
@@ -897,7 +919,8 @@ export function createAdventureTurnWriteRepository(
             !response ||
             candidate.candidate_digest !== args.digest ||
             `inventory_item_${candidate.action}` !== input.toolName ||
-            Boolean(candidate.confirmation_required) !== policy.requiresConfirmation
+            // The candidate records the assisted rule; autonomy may relax it through the derived policy.
+            Boolean(candidate.confirmation_required) !== requiresConfirmationFor(policy.category)
           )
             throw new AdventureTurnConflictError("inventory proposal is not bound to an exact provider candidate");
           db.prepare(
@@ -956,8 +979,7 @@ export function createAdventureTurnWriteRepository(
               decision.turn_id !== row.id ||
               `vendor_${candidate.action}` !== input.toolName ||
               (decision.campaign_id !== null && decision.campaign_id !== row.campaign_id) ||
-              (decision.session_id !== null && decision.session_id !== candidate.session_id) ||
-              !policy.requiresConfirmation
+              (decision.session_id !== null && decision.session_id !== candidate.session_id)
             )
               throw new AdventureTurnConflictError("commerce proposal is not bound to an advertised lane candidate");
             db.prepare(
@@ -984,8 +1006,7 @@ export function createAdventureTurnWriteRepository(
               !candidate ||
               !response ||
               candidate.candidate_digest !== args.digest ||
-              `vendor_${candidate.action}` !== input.toolName ||
-              !policy.requiresConfirmation
+              `vendor_${candidate.action}` !== input.toolName
             )
               throw new AdventureTurnConflictError("commerce proposal is not bound to an exact provider candidate");
             db.prepare(
@@ -1097,8 +1118,6 @@ export function createAdventureTurnWriteRepository(
               throw new AdventureTurnConflictError(
                 `adventure ${kind} proposal is not bound to an advertised lane candidate`,
               );
-            if (!policy.requiresConfirmation)
-              throw new AdventureTurnConflictError(`adventure ${kind} proposal requires confirmation`);
             db.prepare(
               `INSERT INTO adventure_exact_action_proposal_bindings_v56(proposal_id,campaign_id,turn_id,candidate_id,candidate_digest,action_kind,origin,
               provider_call_id,provider_tool_call_id,system_one_decision_id,execution_idempotency_key,bound_at) VALUES(?,?,?,?,?,?,'lane',NULL,NULL,?,?,?)`,
@@ -1140,13 +1159,7 @@ export function createAdventureTurnWriteRepository(
                 args.candidateId,
                 args.digest,
               );
-            if (
-              !candidate ||
-              !response ||
-              candidate.action_kind !== kind ||
-              candidate.candidate_digest !== args.digest ||
-              !policy.requiresConfirmation
-            )
+            if (!candidate || !response || candidate.action_kind !== kind || candidate.candidate_digest !== args.digest)
               throw new AdventureTurnConflictError(
                 "adventure action proposal is not bound to an exact provider candidate",
               );
@@ -1316,10 +1329,7 @@ export function createAdventureTurnWriteRepository(
             restName: publicValue.restName,
             recovery: publicValue.recovery,
           },
-          requiresConfirmation: true,
-          confirmationExpiresAt: utcIsoTimestampSchema.parse(
-            new Date(context.clock.now().getTime() + 30 * 60_000).toISOString(),
-          ),
+          ...laneConfirmation(row.campaign_id, restKind === "short" ? "rest_short" : "rest_long"),
           expectedTurnRevision: input.expectedTurnRevision,
           expectedCampaignRevision: input.expectedCampaignRevision,
           idempotencyKey: input.idempotencyKey,
@@ -1439,10 +1449,7 @@ export function createAdventureTurnWriteRepository(
             encounterId: privateValue.encounterId,
             expectedCombatRevision: privateValue.expectedCombatRevision,
           },
-          requiresConfirmation: true,
-          confirmationExpiresAt: utcIsoTimestampSchema.parse(
-            new Date(context.clock.now().getTime() + 30 * 60_000).toISOString(),
-          ),
+          ...laneConfirmation(row.campaign_id, consumable ? "combat_consumable_use" : "combat_power_use"),
           expectedTurnRevision: input.expectedTurnRevision,
           expectedCampaignRevision: input.expectedCampaignRevision,
           idempotencyKey: input.idempotencyKey,
@@ -1544,10 +1551,7 @@ export function createAdventureTurnWriteRepository(
             priceMinorUnits: publicValue.priceMinorUnits,
             commerceConsequence: publicValue.consequence,
           },
-          requiresConfirmation: true,
-          confirmationExpiresAt: utcIsoTimestampSchema.parse(
-            new Date(context.clock.now().getTime() + 30 * 60_000).toISOString(),
-          ),
+          ...laneConfirmation(row.campaign_id, `vendor_${action}`),
           expectedTurnRevision: input.expectedTurnRevision,
           expectedCampaignRevision: input.expectedCampaignRevision,
           idempotencyKey: input.idempotencyKey,

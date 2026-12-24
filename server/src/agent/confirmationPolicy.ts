@@ -3,6 +3,7 @@ import {
   canonicalAgentJson,
   confirmationPolicyAttestationSchema,
   CONFIRMATION_POLICY_VERSION,
+  type CampaignAutonomyLevel,
   type ConfirmationAuthorizer,
   type ConfirmationPolicyAttestation,
   type ConfirmationPolicyCategory,
@@ -16,6 +17,8 @@ type ProposalPolicyInput = {
   timelineRevision: number;
   combatRevision?: number;
   autonomousEnemy?: boolean;
+  /** Read from durable campaign state by the repository; never taken from a caller or the model. */
+  autonomyLevel?: CampaignAutonomyLevel;
   at: string;
 };
 
@@ -48,6 +51,9 @@ const digest = (value: unknown) =>
  * | combat-start / companion-change       | start an encounter, change a companion            | single confirmation | gm         |
  * | gm-override                           | GM-authoritative attribute write                  | single confirmation | gm         |
  * | generated-* / ambiguous-consequential-change | unreviewed world/story/quest generation, unknown tool | single confirmation | gm |
+ *
+ * A campaign at `autopilot` confirms only item loss, item gifts, quest abandonment, GM overrides and
+ * character progression; at `full` only GM overrides.
  *
  * Autonomous enemy combat resolves without confirmation because the server, not the player, owns
  * that turn; the consequential player combat action stays gated.
@@ -93,12 +99,25 @@ export function confirmationCategoryFor(toolName: string): ConfirmationPolicyCat
   return "ambiguous-consequential-change";
 }
 
+type ConfirmationOptions = { autonomousEnemy?: boolean; autonomyLevel?: CampaignAutonomyLevel };
+
+/** Campaign autonomy narrows confirmation to the choices a player would never delegate. */
+const AUTOPILOT_CONFIRMED_CATEGORIES: readonly ConfirmationPolicyCategory[] = [
+  "important-item-loss",
+  "important-item-gift",
+  "quest-abandon",
+  "gm-override",
+  "character-progression",
+];
+
 /** The confirmation half of the rule table; `autonomousEnemy` only relaxes server-owned combat. */
 export function requiresConfirmationFor(
   category: ConfirmationPolicyCategory,
-  options: { autonomousEnemy?: boolean } = {},
+  options: ConfirmationOptions = {},
 ): boolean {
   if (AUTO_COMMIT_CATEGORIES.includes(category)) return false;
+  if (options.autonomyLevel === "full") return category === "gm-override";
+  if (options.autonomyLevel === "autopilot") return AUTOPILOT_CONFIRMED_CATEGORIES.includes(category);
   if (category === "combat-action-consequential" && options.autonomousEnemy === true) return false;
   return true;
 }
@@ -114,17 +133,17 @@ export function requiredAuthorizerFor(category: ConfirmationPolicyCategory): Con
 }
 
 /** Convenience for call sites that only need the boolean rule for one tool name. */
-export function policyRequiresConfirmation(toolName: string, options: { autonomousEnemy?: boolean } = {}): boolean {
+export function policyRequiresConfirmation(toolName: string, options: ConfirmationOptions = {}): boolean {
   return requiresConfirmationFor(confirmationCategoryFor(toolName), options);
 }
 
 /** Closed server policy. Provider output contains arguments only and has no confirmation-policy control. */
 export function deriveConfirmationPolicy(input: ProposalPolicyInput): ConfirmationPolicyAttestation {
   const category = confirmationCategoryFor(input.toolName);
-  const requiresConfirmation = requiresConfirmationFor(
-    category,
-    input.autonomousEnemy === undefined ? {} : { autonomousEnemy: input.autonomousEnemy },
-  );
+  const requiresConfirmation = requiresConfirmationFor(category, {
+    ...(input.autonomousEnemy === undefined ? {} : { autonomousEnemy: input.autonomousEnemy }),
+    ...(input.autonomyLevel === undefined ? {} : { autonomyLevel: input.autonomyLevel }),
+  });
   const requiredAuthorizer = requiredAuthorizerFor(category);
   const itemLabel =
     typeof input.arguments.itemLabel === "string" ? input.arguments.itemLabel : "selected inventory item";

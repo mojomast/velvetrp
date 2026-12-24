@@ -26,7 +26,9 @@ import {
   EncounterTurnError,
   EncounterUnavailableError,
   type EncounterRepository,
+  type Repository,
 } from "../../../repo/index.js";
+import { afterCombatCommand } from "../../../autonomy/autopilot.js";
 import {
   createCombatTurnClockRepository,
   type CombatTurnClockRepository,
@@ -380,6 +382,12 @@ export const combatCommandsHttpRoutes: FastifyPluginAsync<CombatCommandsHttpOpti
         const result = options
           .combatCommandRepositoryAccessor()
           .resolveCombatAction(principalId, combatId.data, body.data);
+        // Autopilot plays the opposition's reply; the response still describes the player's command.
+        afterCombatCommand(
+          options.combatCommandRepositoryAccessor() as unknown as Repository,
+          result.campaignId,
+          combatId.data,
+        );
         if (
           result.encounterId !== combatId.data ||
           result.combat.encounterId !== combatId.data ||

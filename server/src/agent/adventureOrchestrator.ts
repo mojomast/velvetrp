@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { systemOneShadowQueue } from "./systemOneShadow.js";
 import { policyRequiresConfirmation } from "./confirmationPolicy.js";
+import { advanceCombat, deadActorHold, settleRoom } from "../autonomy/autopilot.js";
 import {
   AGENT_TOOL_REGISTRY_VERSION,
   POST_V38_AGENT_TOOL_REGISTRY_VERSION,
@@ -1671,7 +1672,8 @@ export interface AdventureHold {
     | "unknown-person"
     | "combat-refused"
     | "attempt-impossible"
-    | "attempt-clarify";
+    | "attempt-clarify"
+    | "campaign-over-for-character";
   message: string;
   suggestedNextStep: string | null;
   suggestedCandidateId: string | null;
@@ -2270,6 +2272,7 @@ function appendMutationProposal(
         : "set_actor_attribute");
   const requiresConfirmation = policyRequiresConfirmation(toolName, {
     autonomousEnemy: snapshot?.audience.kind === "enemy",
+    autonomyLevel: repository.getCampaignAutonomy(OWNER, turn.campaignId).level,
   });
   const expiry = requiresConfirmation ? new Date(now.getTime() + 30 * 60_000).toISOString() : undefined;
   return repository.appendToolProposal(OWNER, {
@@ -2571,6 +2574,12 @@ export async function orchestrateAdventureTurn(
       ? attemptResult(repository, turn.turnId, settled)
       : { turn, outcome: "fallback", limitations: ADVENTURE_TOOL_LIMITATIONS };
   }
+  // Autopilot: a dead character can declare nothing, and server-owned steps come before planning.
+  if (!earlyRecovery && turn.toolCalls.length === 0 && turn.receiptLinks.length === 0) {
+    const dead = deadActorHold(turn.campaignId, turn.actorId);
+    if (dead) return { turn, outcome: "completed", limitations: ADVENTURE_TOOL_LIMITATIONS, hold: dead };
+    settleRoom(repository, turn.campaignId, turn.sessionId);
+  }
   let selectedContext: ReturnType<typeof selectAudience>;
   try {
     const persistedAudience = (
@@ -2647,6 +2656,8 @@ export async function orchestrateAdventureTurn(
     };
   }
   if (combatStart.status === "started") {
+    // Autopilot: enemies that won initiative act before the player's opening move is planned.
+    advanceCombat(repository, turn.campaignId, turn.sessionId);
     try {
       selectedContext = selectAudience(repository, turn);
       snapshot = selectedContext.snapshot;
@@ -3340,7 +3351,7 @@ export async function orchestrateAdventureTurn(
           recovery.providerCallId,
         );
         const position = turn.toolCalls.length - 1;
-        if (combat.tool.confirmation === "required") {
+        if (turn.toolCalls[position]!.proposal.confirmation.state === "pending") {
           turn = repository.waitForToolConfirmation(OWNER, {
             turnId: turn.turnId,
             expectedTurnRevision: turn.revision,
@@ -3913,7 +3924,7 @@ export async function orchestrateAdventureTurn(
         };
       }
       const position = turn.toolCalls.length - 1;
-      if (combatMutation.tool.confirmation === "required") {
+      if (turn.toolCalls[position]!.proposal.confirmation.state === "pending") {
         turn = repository.waitForToolConfirmation(OWNER, {
           turnId: turn.turnId,
           expectedTurnRevision: turn.revision,
@@ -4114,7 +4125,7 @@ export async function orchestrateAdventureTurn(
         };
       }
       const proposalPosition = turn.toolCalls.length - 1;
-      if (mutation.tool.confirmation === "required") {
+      if (turn.toolCalls[proposalPosition]!.proposal.confirmation.state === "pending") {
         turn = repository.waitForToolConfirmation(OWNER, {
           turnId: turn.turnId,
           expectedTurnRevision: turn.revision,
