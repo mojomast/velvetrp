@@ -11,7 +11,7 @@ import {
   ensureCurrentSchema,
 } from "../src/repo/db/schema.js";
 import { dmFixture } from "./fixtures/dmCampaign.js";
-import { useTmpDataDir } from "./helpers.js";
+import { useTmpDataDir, downgradeToPreVersionedSchema } from "./helpers.js";
 
 useTmpDataDir();
 const OWNER = "local-owner";
@@ -29,6 +29,7 @@ const triggerNames = (db: DatabaseDriver.Database, table: string) =>
 
 /** Rebuilds both v56 tables at their exact pre-origin shapes, preserving rows and immutability triggers. */
 function toPredecessor(db: DatabaseDriver.Database): void {
+  downgradeToPreVersionedSchema(db);
   const triggers = db
     .prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name IN (?,?)")
     .all(BINDINGS, EXECUTIONS) as Array<{ name: string; sql: string }>;

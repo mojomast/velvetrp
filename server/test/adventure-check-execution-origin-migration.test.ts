@@ -6,7 +6,7 @@ import { createRepository } from "../src/repo/index.js";
 import { orchestrateAdventureTurn, type AdventureAgentDependencies } from "../src/agent/adventureOrchestrator.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../src/defaults.js";
 import { ADVENTURE_CHECK_EXECUTION_PREDECESSOR_SQL, ensureCurrentSchema } from "../src/repo/db/schema.js";
-import { useTmpDataDir } from "./helpers.js";
+import { useTmpDataDir, downgradeToPreVersionedSchema } from "./helpers.js";
 
 useTmpDataDir();
 const at = "2035-01-01T00:00:00.000Z";
@@ -96,6 +96,7 @@ const triggerNames = (db: DatabaseDriver.Database) =>
 
 /** Rebuilds the execution table at its exact pre-origin shape, preserving rows and immutability triggers. */
 function toPredecessor(db: DatabaseDriver.Database): void {
+  downgradeToPreVersionedSchema(db);
   const triggers = db
     .prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND tbl_name=?")
     .all(TABLE) as Array<{ name: string; sql: string }>;

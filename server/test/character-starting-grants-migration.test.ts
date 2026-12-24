@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CHARACTER_BUILDER_STANDARD_ARRAY } from "@velvet/contracts";
 import { createRepository, MECHANICS_STARTER_CATALOG } from "../src/repo/index.js";
 import { ensureCurrentSchema, upgradeStartingGrantsSchema } from "../src/repo/db/schema.js";
-import { useTmpDataDir } from "./helpers.js";
+import { useTmpDataDir, downgradeToPreVersionedSchema } from "./helpers.js";
 
 useTmpDataDir();
 
@@ -134,6 +134,7 @@ describe("character starting grants schema upgrade", () => {
     expect(objects(db)).toEqual(before);
     expect(db.prepare("SELECT * FROM character_starting_grants_v19").all()).toEqual([grant]);
     expect(db.prepare("SELECT * FROM character_starter_materializations_v51").all()).toEqual([materialization]);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM character_starting_grants_v19").all()).toEqual([grant]);
     expect(db.prepare("SELECT * FROM character_starter_materializations_v51").all()).toEqual([materialization]);

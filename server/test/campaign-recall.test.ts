@@ -2,7 +2,7 @@ import DatabaseDriver from "better-sqlite3";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { dmFixture } from "./fixtures/dmCampaign.js";
-import { useTmpDataDir } from "./helpers.js";
+import { downgradeToPreVersionedSchema, useTmpDataDir } from "./helpers.js";
 import { createRepository } from "../src/repo/index.js";
 import { MECHANICS_STARTER_CATALOG } from "../src/repo/index.js";
 import { CHARACTER_BUILDER_STANDARD_ARRAY } from "@velvet/contracts";
@@ -428,6 +428,7 @@ describe("bounded source-attributed campaign recall", () => {
       DROP TABLE campaign_context_inspection_sources_v61;
       DROP TABLE campaign_context_inspection_headers_v61;`);
     db.exec("DROP TABLE adventure_narration_contexts");
+    downgradeToPreVersionedSchema(db);
     db.close();
     const repo = createRepository(f.options);
     expect(repo.getCampaignRecall("local-owner", query(f, "jade raven"))!.hits).toHaveLength(1);
