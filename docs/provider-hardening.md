@@ -22,8 +22,22 @@ Exact hook:
 
 1. Capture HTTP status, a non-sensitive provider error code, `Retry-After`, and transport/timeout flags at the adapter boundary.
 2. Classify once with `classifyProviderFailure`.
-3. Retry only when `recommendProviderRetry` returns `{ retry: true }`, the operation has an idempotency/recovery key, and no durable response already exists. Adventure production dispatch currently does not retry: its schema cannot durably represent safe sub-attempts, so enabling retries would risk replay/double billing.
+3. Retry only when the operation has an idempotency/recovery key and no durable response already exists. Adventure and DM production dispatch use `completeWithTransientRetry` (see below), which repeats the same request only for failures that prove it was not processed, inside the one durable claim; no sub-attempt is recorded separately.
 4. Persist only the taxonomy code and safe provenance. Do not implement catch-all retries.
+
+## Transient retry and fallback model
+
+`completeWithTransientRetry` (`server/src/provider/transientRetry.ts`) wraps the completion used by adventure turns and by the campaign Director and narration lane. It retries only failures that prove the request was not processed or billed:
+
+- HTTP 429 and HTTP 503;
+- HTTP 502 with an empty body;
+- connection refused, DNS failure, and temporary DNS failure (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`).
+
+It never retries timeouts, caller aborts, mid-response disconnects, malformed output, HTTP 500 or 504, or HTTP 400/401/403/404/422. At most two retries run, after 400 ms and then 1,500 ms, each with up to 25% added jitter. A `Retry-After` up to 5 s is honoured; a longer value fails closed and is not retried. No retry is scheduled whose sleep would reach `deadlineMs`, and the caller's abort signal interrupts a backoff. `classifyProviderFailure` and `parseRetryAfterMs` supply the classification and header parsing. `recommendProviderRetry` is not used because its exponential schedule (400 ms, then 800 ms) differs from the fixed backoff.
+
+`VELVET_FALLBACK_MODEL` names a same-provider fallback. After the retries are exhausted on one of the failures above, the wrapper makes a single attempt with that model. The production adventure and DM dispatch paths do not pass a fallback: each claims its provider round with the requested model before dispatch, and the durable request digest and recorded model would no longer match what was sent. Only a caller that records the model after dispatch can enable it. Blank or unset means no fallback.
+
+Layering: on the DM lane, the Director's own unbilled retry (`dispatchWithUnbilledRetry`) wraps this one. A connection-refused or DNS failure can therefore be attempted up to three times by the wrapper on each Director attempt. The 400/404/422 codes are never retried by the wrapper, so that retry is not stacked for them.
 
 ## Per-turn budgets
 
@@ -77,7 +91,7 @@ OPENROUTER_MODEL=deepseek-v4-flash
 not usable in validation (402 low balance / upstream provider error), so they are not a fallback. The
 narration lane performs at most one extra dispatch **only** for a pre-dispatch rejection
 (`ProviderTransportError`, or HTTP 400/404/422) where no completion could have been generated;
-timeouts, 429, and all 5xx stay on the no-ambiguous-paid-retry path.
+timeouts and 5xx stay on the no-ambiguous-paid-retry path. 429 and 503 are retried by the transient retry below, because they prove no processing.
 
 The same gateway also intermittently rejects a **tool-result follow-up** on the Director planning lane
 with `400 The content[].thinking in the thinking mode must be passed back to the API`, even though the
@@ -91,7 +105,7 @@ is therefore **not** a reliable fix and is not forced. Instead the planning lane
 unbilled 4xx a small bounded number of times (each attempt is unbilled and usually lands on a compatible
 upstream) and, if every attempt is rejected, settles the beat `blocked` with
 `director-provider-request-rejected-retry` — a clean, durably recorded, retriable outcome — rather than a
-terminal `unknown`. Only a deterministic 4xx is treated this way: timeouts, transport failures, 429, 5xx,
+terminal `unknown`. Only a deterministic 4xx is treated this way (the Director's own unbilled retry; connection-refused and DNS failures are also retried one layer down by the transient retry below): timeouts, other transport failures, 429, 5xx,
 forged selections, and over-budget usage still settle `unknown` because their paid outcome cannot be
 proven and must never be automatically retried.
 
