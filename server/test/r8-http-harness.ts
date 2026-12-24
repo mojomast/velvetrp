@@ -81,7 +81,7 @@ export function fakeProvider(options: FakeOptions) {
 export type R8App = ReturnType<typeof buildApp>;
 export type R8Ids = { campaignId: string; sessionId: string; actorId: string };
 
-export async function startQuickAdventure(app: R8App): Promise<R8Ids> {
+export async function startQuickAdventure(app: R8App, level: "assisted" | "autopilot" = "assisted"): Promise<R8Ids> {
   const created = await app.inject({
     method: "POST",
     url: "/api/rpg/v1/quick-adventures",
@@ -91,6 +91,7 @@ export async function startQuickAdventure(app: R8App): Promise<R8Ids> {
   const ids = created.json() as R8Ids;
   // Quick Adventure now starts on autopilot. These rounds pin the assisted planner contract (call
   // counts, prompts and confirmations); autopilot has its own suites (autopilot, autonomy-*).
+  if (level === "autopilot") return ids;
   const assisted = await app.inject({
     method: "PUT",
     url: `/api/rpg/v1/campaigns/${ids.campaignId}/autonomy`,

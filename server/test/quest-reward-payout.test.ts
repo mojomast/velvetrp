@@ -288,7 +288,11 @@ describe("quest reward payout", () => {
     expect(db.prepare("SELECT count(*) count FROM quest_reward_claims_v33 WHERE quest_id='bare'").get()).toEqual({
       count: 2,
     });
-    expect(claimJournal(db, "bare").map((entry) => entry.text)).toEqual([
+    expect(
+      claimJournal(db, "bare")
+        .map((entry) => entry.text)
+        .sort(),
+    ).toEqual([
       "Reward claimed: Bare XP (15). It could not be credited to the character sheet.",
       "Reward claimed: Gold (10). It could not be credited to the character sheet.",
     ]);

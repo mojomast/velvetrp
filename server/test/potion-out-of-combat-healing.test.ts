@@ -49,7 +49,7 @@ async function drink(wound: (max: number) => number, narrate = (_label: string) 
       },
     },
   });
-  const ids = await startQuickAdventure(app);
+  const ids = await startQuickAdventure(app, "autopilot");
   const db = database();
   db.prepare("UPDATE rpg_actor_resources SET current=? WHERE campaign_id=? AND actor_id=? AND name='health'").run(
     wound(health(ids).max),
