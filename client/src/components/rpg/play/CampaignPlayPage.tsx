@@ -68,9 +68,10 @@ import { FreeformSeekPanel, type FreeformSeekApi } from "./FreeformSeekPanel";
 import { CampaignReplay } from "./CampaignReplay";
 import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
+import { WorldStatePanel } from "./WorldStatePanel";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
-import type { CampaignDmHistory } from "@velvet/contracts";
+import type { CampaignAutonomyLevel, CampaignDmHistory, WorldStateProjection } from "@velvet/contracts";
 
 /** Delivery-only handle. Cancelling it never cancels the durable adventure turn. */
 export interface AdventureTurnStreamHandle {
@@ -104,6 +105,8 @@ type PlayStreamRequest =
 /** Narrow API required by the durable campaign play shell. */
 export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicReceiptApi, SessionCommandApi {
   dm: CampaignDmApi;
+  /** Optional player-safe living world state for the Journal tool. */
+  getCampaignWorldState?: (campaignId: string, sessionId: string) => Promise<WorldStateProjection>;
   getCampaignPlayBootstrap: (campaignId: string, sessionId: string) => Promise<CampaignPlayBootstrap>;
   streamAdventureTurn: (
     request: PlayStreamRequest,
@@ -294,6 +297,25 @@ export function CampaignPlayPage({
     if (!authorizationCanAct || (bootstrap && !["owner", "gm"].includes(bootstrap.principal.role)))
       setSessionLocked(false);
   }, [authorizationCanAct, bootstrap]);
+  // Autonomy decides whether the combat bar offers enemy-turn and completion controls. Only owners and GMs read it.
+  const [autonomyLevel, setAutonomyLevel] = useState<CampaignAutonomyLevel>("assisted");
+  const readAutonomy = api.dm.getCampaignAutonomy;
+  const managesTable = bootstrap?.principal.role === "owner" || bootstrap?.principal.role === "gm";
+  useEffect(() => {
+    if (!readAutonomy || !managesTable) return;
+    let current = true;
+    void readAutonomy(campaignId).then(
+      (value) => {
+        if (current) setAutonomyLevel(value.level);
+      },
+      () => {
+        if (current) setAutonomyLevel("assisted");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [readAutonomy, campaignId, managesTable]);
   const [activeTool, setActiveTool] = useState<AtlasTool | null>(null);
   const [visitedTools, setVisitedTools] = useState<AtlasTool[]>([]);
   const [activeScene, setActiveScene] = useState<{ sceneKey: string; label: string; description?: string } | null>(
@@ -1766,6 +1788,7 @@ export function CampaignPlayPage({
         refreshKey={reconciliationRevision + liveRefreshRevision}
         disabled={!referenceReady}
         reviewInTool={surface === "story"}
+        autonomyLevel={autonomyLevel}
         onOpenCombat={() => openTool("combat")}
         onInsertDeclaration={prefill}
         onChanged={refreshAfterTool}
@@ -1907,6 +1930,7 @@ export function CampaignPlayPage({
           onHistory={setDmHistory}
           onLockChange={setDmLocked}
           onStateChange={refreshAfterTool}
+          onAutonomyChange={setAutonomyLevel}
           contextTurnId={
             turn?.turn.campaignId === campaignId && turn.turn.sessionId === sessionId ? turn.turn.turnId : undefined
           }
@@ -2084,6 +2108,14 @@ export function CampaignPlayPage({
       >
         {visitedTools.includes("context") && (
           <>
+            {api.getCampaignWorldState && (
+              <WorldStatePanel
+                campaignId={campaignId}
+                sessionId={sessionId}
+                api={{ getCampaignWorldState: api.getCampaignWorldState }}
+                refreshKey={`${reconciliationRevision}:${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
+              />
+            )}
             <p>
               Known locations, present cast, objectives, and published lore. Review direct party travel in Travel; use
               Character for inventory and advancement.

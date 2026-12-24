@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
+  type CampaignAutonomyLevel,
   campaignDmBeatRequestSchema,
   campaignDmDecisionRequestSchema,
   campaignDmModeRequestSchema,
@@ -21,11 +22,14 @@ import {
   getCampaignDmRun,
   resumeCampaignDmRun,
   commandCampaignDmSceneBinding,
+  getCampaignAutonomy,
   getCampaignStory,
   listCampaignQuests,
   listCampaignEncounters,
+  setCampaignAutonomy,
 } from "../../../api";
 import { createClientId } from "../../../utils/clientId";
+import { AutonomySettings } from "./AutonomySettings";
 import { CampaignDmReadinessPanel } from "./CampaignDmReadinessPanel";
 import { CampaignContextInspectionPanel, type CampaignContextInspectionApi } from "./CampaignContextInspectionPanel";
 import "./campaignDmPanel.css";
@@ -43,9 +47,16 @@ export const campaignDmApi = {
   getBindingStory: (campaignId: string) => getCampaignStory(campaignId, "gm"),
   getBindingQuests: (campaignId: string) => listCampaignQuests(campaignId, "gm"),
   listCampaignEncounters,
+  getCampaignAutonomy,
+  setCampaignAutonomy,
 };
-export type CampaignDmApi = Omit<typeof campaignDmApi, "getCampaignDmPreparationReadiness"> & {
+export type CampaignDmApi = Omit<
+  typeof campaignDmApi,
+  "getCampaignDmPreparationReadiness" | "getCampaignAutonomy" | "setCampaignAutonomy"
+> & {
   getCampaignDmPreparationReadiness?: typeof campaignDmApi.getCampaignDmPreparationReadiness;
+  getCampaignAutonomy?: typeof campaignDmApi.getCampaignAutonomy;
+  setCampaignAutonomy?: typeof campaignDmApi.setCampaignAutonomy;
   getCampaignContextInspectionReferences?: CampaignContextInspectionApi["getCampaignContextInspectionReferences"];
   getCampaignContextInspection?: CampaignContextInspectionApi["getCampaignContextInspection"];
 };
@@ -74,6 +85,7 @@ export function CampaignDmPanel({
   onHistory,
   onLockChange,
   onStateChange,
+  onAutonomyChange,
 }: {
   bootstrap: CampaignPlayBootstrap;
   api: CampaignDmApi;
@@ -84,6 +96,8 @@ export function CampaignDmPanel({
   onHistory: (history: CampaignDmHistory) => void;
   onLockChange: (locked: boolean) => void;
   onStateChange: () => void;
+  /** Told when an owner or GM saves a new autonomy level, so the play surface can follow it. */
+  onAutonomyChange?: (level: CampaignAutonomyLevel) => void;
 }) {
   const { campaignId, sessionId } = bootstrap;
   const key = `velvet.dm.v1:${campaignId}:${sessionId}`;
@@ -420,6 +434,14 @@ export function CampaignDmPanel({
       >
         Refresh DM state
       </button>
+      {gm && api.getCampaignAutonomy && api.setCampaignAutonomy && (
+        <AutonomySettings
+          campaignId={campaignId}
+          api={{ getCampaignAutonomy: api.getCampaignAutonomy, setCampaignAutonomy: api.setCampaignAutonomy }}
+          canManage={gm}
+          onSaved={onAutonomyChange}
+        />
+      )}
       {gm && (
         <div className="button-row">
           <button

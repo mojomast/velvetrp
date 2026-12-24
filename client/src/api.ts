@@ -30,6 +30,14 @@ import {
   type EncounterPlanResponse,
 } from "@velvet/contracts";
 import {
+  campaignAutonomySchema,
+  setCampaignAutonomyRequestSchema,
+  worldStateProjectionSchema,
+  type CampaignAutonomy,
+  type SetCampaignAutonomyRequest,
+  type WorldStateProjection,
+} from "@velvet/contracts";
+import {
   attunementCommandSchema,
   attunementResponseSchema,
   attunementSnapshotSchema,
@@ -88,6 +96,46 @@ export async function commandCampaignDmMode(campaignId: string, input: CampaignD
   if (value.campaignId !== campaignId || value.mode !== body.mode || value.revision !== body.expectedRevision + 1)
     throw new Error("DM mode response mismatch");
   return value;
+}
+/** Reads campaign autonomy; the server answers `assisted` with revision 0 when no row exists. */
+export async function getCampaignAutonomy(campaignId: string): Promise<CampaignAutonomy> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/autonomy`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "Autonomy status was not confirmed" },
+  );
+  const value = campaignAutonomySchema.parse(response.body);
+  if (value.campaignId !== campaignId) throw new Error("Autonomy response did not match this campaign");
+  return value;
+}
+/** Sets autonomy with optimistic concurrency; a stale `expectedRevision` is rejected by the server with 409. */
+export async function setCampaignAutonomy(
+  campaignId: string,
+  input: SetCampaignAutonomyRequest,
+): Promise<CampaignAutonomy> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const body = parseApiInput(() => setCampaignAutonomyRequestSchema.parse(input));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/autonomy`,
+    { method: "PUT", body: JSON.stringify(body), cache: "no-store" },
+    { status: 200, message: "Autonomy change was not confirmed" },
+  );
+  const value = campaignAutonomySchema.parse(response.body);
+  if (value.campaignId !== campaignId || value.level !== body.level || value.maxBeatsPerTurn !== body.maxBeatsPerTurn)
+    throw new Error("Autonomy response did not match the requested change");
+  return value;
+}
+/** Player-safe living world state (facts, statuses, clocks) for one room. */
+export async function getCampaignWorldState(campaignId: string, sessionId: string): Promise<WorldStateProjection> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const room = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(sessionId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/rooms/${room}/world-state`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "World state was not confirmed" },
+  );
+  return worldStateProjectionSchema.parse(response.body);
 }
 export async function planCampaignEncounter(
   campaignId: string,
