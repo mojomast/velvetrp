@@ -418,6 +418,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
                 quantity: inventory.quantity,
                 slot: inventory.slot,
                 recipient: inventory.recipient,
+                ...(inventory.healing ? { healing: inventory.healing } : {}),
                 revisionBefore: inventory.revisionBefore,
                 revisionAfter: inventory.revisionAfter,
                 occurredAt: inventory.occurredAt,

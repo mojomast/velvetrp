@@ -2273,6 +2273,15 @@ function appendMutationProposal(
   const requiresConfirmation = policyRequiresConfirmation(toolName, {
     autonomousEnemy: snapshot?.audience.kind === "enemy",
     autonomyLevel: repository.getCampaignAutonomy(OWNER, turn.campaignId).level,
+    ...(toolName === "inventory_item_consume"
+      ? {
+          consumeHealing: repository.getAdventureInventoryConsumeHealing(
+            OWNER,
+            turn.turnId,
+            String(call.arguments.candidateId),
+          ),
+        }
+      : {}),
   });
   const expiry = requiresConfirmation ? new Date(now.getTime() + 30 * 60_000).toISOString() : undefined;
   return repository.appendToolProposal(OWNER, {

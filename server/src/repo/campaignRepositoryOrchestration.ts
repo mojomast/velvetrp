@@ -871,6 +871,7 @@ function createRepositoryComposition<T>(
     db,
     dependencies,
     inventoryRepository,
+    rawActorResourceRepository,
     m15Guard,
   );
   const adventureCommerceRepository = createAdventureCommerceRepository(db, dependencies, economyRepository, m15Guard);

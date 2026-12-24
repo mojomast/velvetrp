@@ -117,7 +117,7 @@ function relation(acting: CombatantRow, target: CombatantRow): "self" | "ally" |
 }
 
 /** Reads an item only through its exact inventory, execution-pin, current-pin, and immutable definition ancestry. */
-function inventoryRows(db: DatabaseDriver.Database, campaignId: string, actorId: string): InventoryRow[] {
+export function inventoryRows(db: DatabaseDriver.Database, campaignId: string, actorId: string): InventoryRow[] {
   return db
     .prepare(
       `SELECT entry.entry_id,entry.actor_id,entry.item_pack_id,entry.item_pack_version,

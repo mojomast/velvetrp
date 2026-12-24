@@ -63,6 +63,7 @@ import {
   deriveConfirmationPolicy,
   requiresConfirmationFor,
 } from "../../agent/confirmationPolicy.js";
+import { readConsumeCandidateHealing } from "../adventureInventoryRepo.js";
 import { boundAdventureQuestReceipts } from "../quest/adventureQuestBinding.js";
 
 export type {
@@ -862,6 +863,16 @@ export function createAdventureTurnWriteRepository(
           ...(combatRevision === undefined ? {} : { combatRevision }),
           autonomousEnemy,
           autonomyLevel: autonomyLevelOf(row.campaign_id),
+          // Derived from the stored candidate, never from the proposal's arguments.
+          ...(input.toolName === "inventory_item_consume"
+            ? {
+                consumeHealing: readConsumeCandidateHealing(
+                  db,
+                  row.id,
+                  String((input.arguments as Record<string, unknown>).candidateId),
+                ),
+              }
+            : {}),
           at,
         });
         // The derived policy is the single source of truth; the caller's flag must already agree, so a

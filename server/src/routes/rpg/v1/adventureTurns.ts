@@ -193,6 +193,7 @@ type NarrationReceipt =
       quantity: number;
       slot: string | null;
       recipient: string | null;
+      healing?: { rolled: number; applied: number; healthBefore: number; healthAfter: number };
     }
   | {
       kind: "commerce";
@@ -409,6 +410,7 @@ function narrationReceipts(
         quantity: inventory.quantity,
         slot: inventory.slot,
         recipient: inventory.recipient,
+        ...(inventory.healing ? { healing: inventory.healing } : {}),
       });
       continue;
     }
@@ -786,6 +788,12 @@ function composeNarration(values: readonly NarrationReceipt[]): string {
       if (value.action === "unequip")
         return `You unequip ${value.quantity} ${value.itemLabel} from the ${value.slot} slot.`;
       if (value.action === "gift") return `You give ${value.quantity} ${value.itemLabel} to ${value.recipient}.`;
+      if (value.action === "consume" && value.healing) {
+        const { applied, healthBefore, healthAfter } = value.healing;
+        return applied === 0
+          ? `You consume ${value.quantity} ${value.itemLabel}; you are already at full health, so it restores 0 hit points.`
+          : `You consume ${value.quantity} ${value.itemLabel}; it restores ${applied} hit points (${healthBefore} to ${healthAfter}).`;
+      }
       if (value.action === "consume")
         return `You consume ${value.quantity} ${value.itemLabel}; only its removal from inventory is established, with no item effect.`;
       return `You drop ${value.quantity} ${value.itemLabel}.`;
@@ -1051,7 +1059,13 @@ function receiptNarrationFacts(value: NarrationReceipt): { labels: string[]; num
         numbers: [value.legs, value.elapsedMinutes],
       };
     case "inventory":
-      return { labels: present(value.itemLabel, value.slot, value.recipient), numbers: [value.quantity] };
+      return {
+        labels: present(value.itemLabel, value.slot, value.recipient),
+        numbers: [
+          value.quantity,
+          ...(value.healing ? [value.healing.applied, value.healing.healthBefore, value.healing.healthAfter] : []),
+        ],
+      };
     case "commerce":
       return {
         labels: present(value.itemLabel, value.vendorLabel, value.shopLabel, value.currencyLabel),
@@ -1191,6 +1205,29 @@ function hpStatusMatchesActorState(text: string, actorState: ActorStateContext |
   const matches = [...normalizedNarration(text).matchAll(hpStatusClaimPattern)];
   if (matches.length === 0) return false;
   return matches.every((match) => Number(match[1]) === health.current && Number(match[2]) === health.max);
+}
+const itemHealing = (values: readonly NarrationReceipt[]) =>
+  values.flatMap((value) => (value.kind === "inventory" && value.healing ? [value.healing] : []));
+/** Prose about a healing item may state only the committed amounts; a restored amount must be the applied one. */
+function itemHealingGrounded(
+  normalized: string,
+  values: readonly NarrationReceipt[],
+  actorState: ActorStateContext | null,
+): boolean {
+  const healed = itemHealing(values);
+  if (healed.length === 0) return false;
+  const applied = new Set(healed.map((value) => value.applied));
+  const allowed = new Set([
+    ...healed.flatMap((value) => [value.applied, value.healthBefore, value.healthAfter]),
+    ...values.flatMap((value) => (value.kind === "inventory" ? [value.quantity] : [])),
+    ...(actorState?.health ? [actorState.health.max] : []),
+  ]);
+  return (
+    [...normalized.matchAll(/\b\d+\b/g)].every((match) => allowed.has(Number(match[0]))) &&
+    [...normalized.matchAll(/\b(?:regain|restore|recover|heal)(?:s|ed|ing)?\s+(?:you\s+)?(?:for\s+)?(\d+)\b/g)].every(
+      (match) => applied.has(Number(match[1])),
+    )
+  );
 }
 const currencyNumberPattern =
   /\b(?:gold|coins?|currency|credits?)\b.{0,24}?\d|\d.{0,24}?\b(?:gold|coins?|currency|credits?)\b/;
@@ -1345,7 +1382,9 @@ export function providerNarrationMatchesReceipts(
   const allowedHealing = values.flatMap((value) =>
     value.kind === "combat-consumable" || value.kind === "combat-power"
       ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
-      : [],
+      : value.kind === "inventory" && value.healing
+        ? [value.healing.applied]
+        : [],
   );
   if (
     damageClaims.some((amount) => !allowedDamage.includes(amount)) ||
@@ -1378,11 +1417,14 @@ export function providerNarrationMatchesReceipts(
     /\b(?:level(?:s|ed)?\s+up|advance(?:s|d)?\s+to\s+level|gain(?:s|ed)?\s+\d+\s+(?:xp|experience)|learn(?:s|ed)?\s+(?:a\s+)?new\s+(?:feature|ability|power))\b/.test(
       normalized,
     );
+  const healingGrounded = itemHealingGrounded(normalized, values, actorState);
   const unsupportedRecovery =
-    !hasKind("rest") && (recoveryClaimPattern.test(normalized) || restClaimPattern.test(normalized));
+    !hasKind("rest") &&
+    ((recoveryClaimPattern.test(normalized) && !healingGrounded) || restClaimPattern.test(normalized));
   const unsupportedVitals =
     !hasKind("rest", "combat", "combat-consumable", "combat-power", "power", "mechanic") &&
     !honestVitals &&
+    !healingGrounded &&
     vitalNumberPattern.test(normalized);
   const unsupportedCurrencyNumbers =
     !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
@@ -1462,7 +1504,15 @@ export function providerNarrationMatchesReceipts(
                 ? ["drop", "discard"]
                 : value.action === "gift"
                   ? ["give", "gives", "gave", "gift"]
-                  : ["consume", "consumes", "consumed", "remove", "removes", "removed"],
+                  : [
+                      "consume",
+                      "consumes",
+                      "consumed",
+                      "remove",
+                      "removes",
+                      "removed",
+                      ...(value.healing ? ["drink", "drinks", "drank", "quaff", "quaffs", "swallow", "swallows"] : []),
+                    ],
         )
       );
     if (value.kind === "commerce")
@@ -1616,7 +1666,9 @@ export function narrationGateFailure(
   const allowedHealing = values.flatMap((value) =>
     value.kind === "combat-consumable" || value.kind === "combat-power"
       ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
-      : [],
+      : value.kind === "inventory" && value.healing
+        ? [value.healing.applied]
+        : [],
   );
   if (damageClaims.some((amount) => !allowedDamage.includes(amount))) return "unsupported-damage";
   if (healingClaims.some((amount) => !allowedHealing.includes(amount))) return "unsupported-healing";
@@ -1646,10 +1698,13 @@ export function narrationGateFailure(
     /\b(?:level(?:s|ed)?\s+up|advance(?:s|d)?\s+to\s+level|gain(?:s|ed)?\s+\d+\s+(?:xp|experience)|learn(?:s|ed)?\s+(?:a\s+)?new\s+(?:feature|ability|power))\b/.test(
       normalized,
     );
+  const healingGrounded = itemHealingGrounded(normalized, values, actorState);
   const unsupportedRecovery =
-    !hasKind("rest") && (recoveryClaimPattern.test(normalized) || restClaimPattern.test(normalized));
+    !hasKind("rest") &&
+    ((recoveryClaimPattern.test(normalized) && !healingGrounded) || restClaimPattern.test(normalized));
   const unsupportedVitals =
     !hasKind("rest", "combat", "combat-consumable", "combat-power", "power", "mechanic") &&
+    !healingGrounded &&
     vitalNumberPattern.test(normalized);
   const unsupportedCurrencyNumbers =
     !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);

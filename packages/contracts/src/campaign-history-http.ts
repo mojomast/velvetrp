@@ -1,3 +1,4 @@
+import { adventureInventoryHealingSchema } from "./adventure-inventory.js";
 import { z } from "zod";
 import {
   campaignAdministrationEventSchema,
@@ -271,6 +272,7 @@ export const campaignHistoryHttpPublicReceiptSchema = z.discriminatedUnion("kind
       revisionBefore: revisionSchema,
       revisionAfter: revisionSchema,
       occurredAt: z.string().datetime({ offset: false, precision: 3 }),
+      healing: adventureInventoryHealingSchema.optional(),
     })
     .strict()
     .refine(
