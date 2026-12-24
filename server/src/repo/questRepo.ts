@@ -3,6 +3,7 @@ import type { Clock, IdGenerator } from "../runtime.js";
 import { LOCAL_OWNER_PRINCIPAL_ID } from "./shared.js";
 import { createQuestReadRepository, type QuestReadRepository } from "./quest/index.js";
 import { createQuestDomainRepository, type QuestDomainRepository } from "./quest/index.js";
+import type { CharacterProgressionWriteRepository } from "./characterProgression/characterProgressionWriteRepo.js";
 
 export {
   getQuest,
@@ -56,6 +57,7 @@ export function createQuestRepository(
   principalId = LOCAL_OWNER_PRINCIPAL_ID,
   assertCanMutate: () => void = () => undefined,
   dependencies?: { clock: Clock; ids: IdGenerator },
+  progression?: Pick<CharacterProgressionWriteRepository, "grantCharacterXp">,
 ): QuestRepository {
   const reads = createQuestReadRepository(db, principalId);
   const domain = createQuestDomainRepository(
@@ -66,6 +68,7 @@ export function createQuestRepository(
           clock: dependencies.clock,
           ids: dependencies.ids,
           guard: assertCanMutate,
+          progression,
         },
   );
   return { ...reads, ...domain };

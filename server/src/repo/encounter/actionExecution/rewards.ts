@@ -29,10 +29,40 @@ import {
   type EncounterWriteDependencies,
 } from "./shared.js";
 
+/**
+ * Explicit precheck: true when exactly one campaign currency can receive a reward, using the same
+ * resolution order as ensureRewardCurrency. Callers use it to decide between paying and reporting.
+ */
+export function rewardCurrencyAvailable(db: DatabaseDriver.Database, campaignId: string): boolean {
+  const bound = db
+    .prepare(
+      `SELECT currency.currency_code FROM rpg_currency_references_v25 currency JOIN campaign_catalog_current_pins pin
+      ON pin.campaign_id=currency.campaign_id AND pin.pack_id=currency.pack_id AND pin.pack_version=currency.pack_version
+    JOIN rpg_catalog_definitions definition ON definition.pack_id=currency.pack_id
+      AND definition.pack_version=currency.pack_version AND definition.kind=currency.kind
+      AND definition.definition_id=currency.definition_id
+    WHERE currency.campaign_id=? AND currency.kind='currency' LIMIT 2`,
+    )
+    .all(campaignId);
+  if (bound.length > 0) return bound.length === 1;
+  const pinned = db
+    .prepare(
+      `SELECT 1 FROM campaign_catalog_current_pins pin JOIN rpg_catalog_definitions definition
+      ON definition.pack_id=pin.pack_id AND definition.pack_version=pin.pack_version
+    WHERE pin.campaign_id=? AND definition.kind='currency' LIMIT 2`,
+    )
+    .all(campaignId);
+  return pinned.length === 1;
+}
+
 export function ensureRewardCurrency(
   db: DatabaseDriver.Database,
   campaignId: string,
-): { code: string; reference: { kind: "currency"; packId: string; packVersion: string; definitionId: string } } {
+): {
+  code: string;
+  symbol: string;
+  reference: { kind: "currency"; packId: string; packVersion: string; definitionId: string };
+} {
   const boundRows = db
     .prepare(
       `SELECT currency.currency_code,definition.pack_id,definition.pack_version,
@@ -101,7 +131,7 @@ export function ensureRewardCurrency(
       (campaign_id,pack_id,pack_version,kind,definition_id) VALUES(?,?,?,'currency',?)`,
     ).run(campaignId, reference.packId, reference.packVersion, reference.definitionId);
   }
-  if (row.currency_code) return { code: row.currency_code, reference };
+  if (row.currency_code) return { code: row.currency_code, symbol: definition.mechanics.symbol, reference };
   const existing = db
     .prepare(
       `SELECT currency_code FROM rpg_currency_references_v25 WHERE campaign_id=?
@@ -109,7 +139,7 @@ export function ensureRewardCurrency(
     )
     .get(campaignId, reference.packId, reference.packVersion, reference.definitionId) as
     { currency_code: string } | undefined;
-  if (existing) return { code: existing.currency_code, reference };
+  if (existing) return { code: existing.currency_code, symbol: definition.mechanics.symbol, reference };
   if (
     db
       .prepare("SELECT 1 FROM rpg_currency_references_v25 WHERE campaign_id=? AND currency_code=?")
@@ -120,7 +150,7 @@ export function ensureRewardCurrency(
     `INSERT INTO rpg_currency_references_v25
     (campaign_id,currency_code,pack_id,pack_version,kind,definition_id) VALUES(?,?,?,?,'currency',?)`,
   ).run(campaignId, code, reference.packId, reference.packVersion, reference.definitionId);
-  return { code, reference };
+  return { code, symbol: definition.mechanics.symbol, reference };
 }
 
 export function createEndCombat(db: DatabaseDriver.Database, deps: EncounterWriteDependencies) {
