@@ -53,11 +53,12 @@ import {
 } from "../../../autonomy/autopilot.js";
 import { scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
 import type { Repository } from "../../../repo/index.js";
-import { completeWithProvider, ProviderHttpError } from "../../../provider/index.js";
+import { completeWithProvider, completeWithProviderStreaming, ProviderHttpError } from "../../../provider/index.js";
+import { createNarrationPreviewer } from "../../../agent/narrationPreview.js";
 import { getPromptPreset } from "../../../presets.js";
 import { adventureNarrationMessages, conversationNarrationMessages } from "../../../agent/adventurePrompt.js";
 import { storedAttemptRuling } from "../../../autonomy/attemptResolver.js";
-import { reconcileNarration } from "../../../autonomy/reconcileNarration.js";
+import { narrationDetailRequest, recordNarrationDetails } from "../../../autonomy/reconcileNarration.js";
 import type { AttemptNarrationReceipt } from "../../../repo/index.js";
 import { buildActorStateContext, type ActorStateContext } from "../../../agent/actorStateContext.js";
 import { isRoutineObservationDeclaration } from "../../../agent/declarationAttempt.js";
@@ -66,6 +67,7 @@ import { createNarrationTurnBudgetPolicy, narrationTurnBudgetKey } from "../../.
 import { DIRECT_TOOL_BODY_OVERRIDES } from "../../../agent/directToolReasoning.js";
 import type {
   CompletionFunctionTool,
+  CompletionJsonValue,
   CompletionMessage,
   ProviderCompletionInput,
   ProviderCompletionResult,
@@ -268,6 +270,8 @@ type NarrationResult = {
   turn: PrivateAdventureTurn;
   text: string;
   source: "provider-assisted" | "deterministic-fallback";
+  /** The accepted response's own newDetails, when this request's provider text is the one that settled. */
+  details?: unknown;
 };
 export type NarrationHoldReason = AdventureHold["reason"];
 export type NarrationOutcome =
@@ -1337,6 +1341,10 @@ function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean;
     dc: attempts.some((value) => value.check !== null),
   };
 }
+const claimsJourneyEnd = (normalized: string): boolean =>
+  /\b(?:journey|travel|trip|road)\b[^.!?]{0,40}\b(?:complete|completed|finishes|finished|ends|ended|done)\b|\b(?:complete|completed|finishes|finished|done)\b[^.!?]{0,40}\b(?:journey|travel|trip)\b/.test(
+    normalized,
+  );
 /** Conservative semantic gate: receipt prose may add atmosphere, but cannot replace or negate committed public facts. */
 export function providerNarrationMatchesReceipts(
   text: string,
@@ -1345,6 +1353,8 @@ export function providerNarrationMatchesReceipts(
   actorState: ActorStateContext | null = null,
   /** Server-resolved combat lines of this turn; their damage numbers are verified facts. */
   combatResults: readonly string[] = [],
+  /** An unfinished prefix: every prohibition applies, but facts it has not mentioned yet are not required. */
+  preview = false,
 ): boolean {
   // An honest second-person hit-point status restates actor state; it is not a location claim and
   // not an unsupported vital. Anything that does not match actor state still fails below.
@@ -1462,6 +1472,7 @@ export function providerNarrationMatchesReceipts(
       normalized,
     );
   if (contradiction) return false;
+  if (preview) return values.every((value) => prefixAgreesWithReceipt(text, normalized, value));
   return values.every((value) => {
     if (value.kind === "journey") {
       // Travel claims name the committed current location. A completed journey may name the
@@ -1478,9 +1489,7 @@ export function providerNarrationMatchesReceipts(
       )
         return false;
       if (!mentionsFact(text, value.destination)) return false;
-      return !/\b(?:journey|travel|trip|road)\b[^.!?]{0,40}\b(?:complete|completed|finishes|finished|ends|ended|done)\b|\b(?:complete|completed|finishes|finished|done)\b[^.!?]{0,40}\b(?:journey|travel|trip)\b/.test(
-        normalized,
-      );
+      return !claimsJourneyEnd(normalized);
     }
     if (value.kind === "travel") {
       // Tolerance: the label is matched fuzzily (internal markers and inflection folded), and naming
@@ -1619,6 +1628,20 @@ export function providerNarrationMatchesReceipts(
       includesAny(text, ["resource", "current", "maximum"])
     );
   });
+}
+/** The receipt rules that can already be broken by an unfinished narration. */
+function prefixAgreesWithReceipt(text: string, normalized: string, value: NarrationReceipt): boolean {
+  if (value.kind === "travel" || value.kind === "journey") {
+    const reached = value.kind === "travel" ? value.destination : value.currentLocation;
+    const interrupted = value.kind === "journey" && value.status !== "completed";
+    const arrivals = [...text.matchAll(ARRIVAL_TARGET_PATTERN)].map((match) => match[1]!);
+    if (!arrivals.every((target) => mentionsFact(target, reached))) return false;
+    if (!interrupted) return true;
+    return !arrivals.some((target) => mentionsFact(target, value.destination)) && !claimsJourneyEnd(normalized);
+  }
+  const outcome = value.kind === "check" ? value.outcome : value.kind === "attempt" ? value.check?.outcome : null;
+  if (!outcome) return true;
+  return checkStatesOutcome(text, outcome) || !checkStatesOutcome(text, outcome === "success" ? "failure" : "success");
 }
 /**
  * First failed grounding rule for provider prose, or null when the existing gate would accept it.
@@ -1833,7 +1856,7 @@ async function completeNarrationDispatch(
   }
 }
 /** Extracts the single strict narration argument, rejecting transport and contract violations. */
-function narrationTextFromResult(result: ProviderCompletionResult): string {
+function narrationTextFromResult(result: ProviderCompletionResult, allowDetails = false): string {
   const calls = result.message.toolCalls;
   if (
     calls?.length !== 1 ||
@@ -1848,7 +1871,7 @@ function narrationTextFromResult(result: ProviderCompletionResult): string {
     !parsed ||
     typeof parsed !== "object" ||
     Array.isArray(parsed) ||
-    Object.keys(parsed).length !== 1 ||
+    !Object.keys(parsed).every((name) => name === "narration" || (allowDetails && name === "newDetails")) ||
     !("narration" in parsed) ||
     typeof parsed.narration !== "string"
   )
@@ -1859,6 +1882,9 @@ function narrationTextFromResult(result: ProviderCompletionResult): string {
   if (!providerText || providerText.length > 8_000) throw new Error("invalid narration response");
   return providerText;
 }
+/** Only called on a response {@link narrationTextFromResult} accepted; the entries are validated on record. */
+const narrationDetailsFromResult = (result: ProviderCompletionResult): unknown =>
+  (JSON.parse(result.message.toolCalls![0]!.arguments) as { newDetails?: unknown }).newDetails;
 /** The exact-facts repair instruction for the single bounded gate retry. */
 export function narrationRepairMessage(input: {
   values: readonly NarrationReceipt[];
@@ -1966,6 +1992,7 @@ async function performNarration(
   hold?: AdventureHold,
   providerDisconnected = false,
   combatResults: readonly string[] = [],
+  onPreview?: (text: string) => void,
 ): Promise<NarrationResult> {
   // A dead character's turn is always the same server-stated ending, on every resume.
   const dead = turn.mode === "original" ? deadActorHold(turn.campaignId, turn.actorId) : null;
@@ -2129,6 +2156,11 @@ async function performNarration(
   // Kept outside the frozen public context: reconciliation may add facts while a call is in flight.
   const worldState = repo.getActorWorldState?.(principalId, turn.campaignId, turn.sessionId, turn.actorId);
   const completionLimit = effectiveAdventureTurnMaxTokens(provider);
+  // Autonomous campaigns collect the details the prose invents from this same call.
+  const detailRequest =
+    turn.mode === "original"
+      ? narrationDetailRequest(repo, turn, repo.getAdventureNarrationPresentNpcs(principalId, turn.turnId))
+      : null;
   const completionInput: ProviderCompletionInput = {
     provider: { ...provider, samplers: { ...provider.samplers, maxTokens: completionLimit } },
     harness,
@@ -2139,7 +2171,15 @@ async function performNarration(
         description: conversation
           ? "Submit short grounded conversational prose for a held turn with no committed mechanics."
           : "Submit bounded DM narration grounded by authoritative public context and verified receipts.",
-        parameters: NARRATION_TOOL_PARAMETERS,
+        parameters: detailRequest
+          ? {
+              ...NARRATION_TOOL_PARAMETERS,
+              properties: {
+                ...(NARRATION_TOOL_PARAMETERS.properties as { [key: string]: CompletionJsonValue }),
+                newDetails: detailRequest.schema,
+              },
+            }
+          : NARRATION_TOOL_PARAMETERS,
       },
     ],
     toolChoice: { name: NARRATION_TOOL_NAME },
@@ -2179,6 +2219,12 @@ async function performNarration(
           combatResults,
         }),
   };
+  if (detailRequest)
+    completionInput.messages = [
+      completionInput.messages[0]!,
+      { role: "system", content: detailRequest.instruction },
+      ...completionInput.messages.slice(1),
+    ];
   const providerName = provider.providerType || "openai-compatible",
     model = provider.model.trim() || "unconfigured";
   let claim = repo.claimNarrationProviderDispatch(principalId, {
@@ -2310,7 +2356,32 @@ async function performNarration(
     }
     return recordFallback(fallbackText, "budget");
   }
-  const dispatch = dependencies?.complete ?? completeWithProvider;
+  // Injected completions never stream. A real provider streams only when someone can watch the preview.
+  const dispatch = (input: ProviderCompletionInput): Promise<ProviderCompletionResult> => {
+    if (dependencies?.complete) return dependencies.complete(input);
+    if (!onPreview) return completeWithProvider(input);
+    const previewer = createNarrationPreviewer(
+      (prefix) =>
+        !deniesActiveCombatEnemy(prefix, actorState) &&
+        (conversation
+          ? conversationNarrationMatches(prefix, publicContext.currentLocation, combatResults)
+          : providerNarrationMatchesReceipts(
+              prefix,
+              safeReceipts,
+              publicContext.currentLocation,
+              actorState,
+              combatResults,
+              true,
+            )),
+      onPreview,
+    );
+    return completeWithProviderStreaming(input, {
+      onToolArgumentsDelta: (delta, call) => {
+        if (call.index === 0 && call.name === NARRATION_TOOL_NAME) previewer.push(delta);
+      },
+    });
+  };
+  let accepted: { text: string; details: unknown } | null = null;
   let measuredUsage: { promptTokens: number; completionTokens: number } | null = null;
   let budgetSettled = false;
   let usageEstimated = false;
@@ -2340,7 +2411,7 @@ async function performNarration(
             combatResults,
           ));
     let result = await completeNarrationDispatch(dispatch, completionInput, consumed);
-    let providerText = narrationTextFromResult(result);
+    let providerText = narrationTextFromResult(result, detailRequest !== null);
     // One bounded repair only. A syntactically valid narration that fails the local grounding gate
     // gets a second provider attempt carrying the exact committed facts and the exact failed rule;
     // transport, protocol, and malformed-argument failures never retry. The strict local gate still
@@ -2371,7 +2442,7 @@ async function performNarration(
       };
       promptTextEstimate = adventureProviderPromptEstimate(repairInput);
       result = await completeNarrationDispatch(dispatch, repairInput, consumed);
-      providerText = narrationTextFromResult(result);
+      providerText = narrationTextFromResult(result, detailRequest !== null);
       failedRule = gateAgainst(providerText) ? null : (gateRuleFor(providerText) ?? "grounding-mismatch");
       if (failedRule) {
         attemptedRule = failedRule;
@@ -2405,6 +2476,7 @@ async function performNarration(
     budgetSettled = true;
     measuredUsage = charged;
     usageEstimated = charged.source === "estimated";
+    if (detailRequest) accepted = { text: providerText, details: narrationDetailsFromResult(result) };
     claim = repo.settleNarrationProviderDispatch(principalId, {
       turnId: turn.turnId,
       callId,
@@ -2472,13 +2544,16 @@ async function performNarration(
       fallbackNarration: fallbackText,
       leaseMs: 90_000,
     });
-  return claim.state === "settled"
-    ? finalizeNarrationDispatch(repo, principalId, turn.turnId, callId, claim)
-    : {
-        turn: requirePrivate(repo.getAdventureTurn(principalId, turn.turnId)),
-        text: fallbackText,
-        source: "deterministic-fallback",
-      };
+  if (claim.state !== "settled")
+    return {
+      turn: requirePrivate(repo.getAdventureTurn(principalId, turn.turnId)),
+      text: fallbackText,
+      source: "deterministic-fallback",
+    };
+  const final = finalizeNarrationDispatch(repo, principalId, turn.turnId, callId, claim);
+  return accepted && final.source === "provider-assisted" && final.text === accepted.text
+    ? { ...final, details: accepted.details }
+    : final;
 }
 function finalizeNarrationDispatch(
   repo: Repo & Repository,
@@ -2590,8 +2665,19 @@ async function narrate(
   hold?: AdventureHold,
   providerDisconnected = false,
   combatResults: readonly string[] = [],
+  onPreview?: (text: string) => void,
 ): Promise<NarrationResult> {
-  return performNarration(repo, principalId, turn, dependencies, signal, hold, providerDisconnected, combatResults);
+  return performNarration(
+    repo,
+    principalId,
+    turn,
+    dependencies,
+    signal,
+    hold,
+    providerDisconnected,
+    combatResults,
+    onPreview,
+  );
 }
 
 function projectTurn(turn: PrivateAdventureTurn) {
@@ -3063,6 +3149,7 @@ async function stream(
         hold,
         closed && startedNarrationHere,
         facts.map((fact) => fact.line),
+        (text) => send({ type: "narration_preview", payload: { text } }),
       );
       turn = narrated.turn;
       narration = narrated.text;
@@ -3093,9 +3180,8 @@ async function stream(
             narrationSource: narrated.source,
           });
           narrationSettledHere = true;
-          // Autonomous campaigns keep the details provider prose invented; never awaited.
-          if (turn.mode === "original" && narrated.source === "provider-assisted")
-            void reconcileNarration(repo as Repo & Repository, turn, narrated.text, agentDependencies);
+          // Autonomous campaigns keep the details the accepted provider response listed with its prose.
+          if (narrated.details !== undefined) recordNarrationDetails(repo as Repo & Repository, turn, narrated.details);
         } catch (error) {
           if (!(error instanceof AdventureTurnConflictError || error instanceof AdventureTurnStaleError)) throw error;
           turn = requirePrivate(repo.getAdventureTurn(principalId, turn.turnId));

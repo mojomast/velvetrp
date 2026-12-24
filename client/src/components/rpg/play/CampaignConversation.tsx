@@ -65,6 +65,13 @@ export function CampaignConversation({
   const confirmation = [...liveEvents].reverse().find((event) => event.type === "confirmation_required");
   const terminal = [...liveEvents].reverse().find((event) => event.type === "terminal");
   const latestStatus = [...liveEvents].reverse().find((event) => event.type === "agent_status");
+  // A preview is shown only until any authoritative text or a terminal event exists for this turn.
+  const latestPreview = [...liveEvents].reverse().find((event) => event.type === "narration_preview");
+  const settled =
+    terminal !== undefined ||
+    liveEvents.some((event) => event.type === "narration_delta") ||
+    (current?.turn.turnId === activeTurn?.turnId && Boolean(current?.narrationStatus.text));
+  const preview = !settled && latestPreview?.type === "narration_preview" ? latestPreview.payload.text : "";
   const authoredOpening =
     legacyMessages.length > 0 &&
     legacyMessages[0].role === "system" &&
@@ -209,8 +216,14 @@ export function CampaignConversation({
                   {receipts.length} mechanic {receipts.length === 1 ? "receipt" : "receipts"} committed.
                 </p>
               )}
-              {narration ? (
-                <ConversationText text={narration} kind="narration" />
+              {preview ? (
+                // Silent inside the polite log: only the final text, a new node, is announced.
+                <div key="preview" className="live-narration-preview" aria-live="off">
+                  <ConversationText text={preview} kind="narration" />
+                  <p className="live-narration-placeholder">Still writing...</p>
+                </div>
+              ) : narration ? (
+                <ConversationText key="final" text={narration} kind="narration" />
               ) : (
                 <p className="live-narration-placeholder">Awaiting narration...</p>
               )}

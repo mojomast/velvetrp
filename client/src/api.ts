@@ -1618,7 +1618,7 @@ export function createAdventureTurnSseParser(
         if (mechanicsSeen || narrationSeen) throw new Error("Adventure turn mechanics were emitted out of order");
         mechanicsSeen = true;
       }
-      if (event.type === "narration_delta") narrationSeen = true;
+      if (event.type === "narration_delta" || event.type === "narration_preview") narrationSeen = true;
       if (event.type === "terminal") {
         if (event.payload.receipts.length > 0 && !mechanicsSeen)
           throw new Error("Adventure turn narration omitted its mechanics event");

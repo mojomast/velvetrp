@@ -746,6 +746,20 @@ describe("M3.7 adventure play API binding", () => {
     }).toThrow(/after its terminal/);
   });
 
+  it("accepts narration previews ahead of the authoritative delta", () => {
+    const received: string[] = [];
+    const parser = createAdventureTurnSseParser((event) => received.push(event.type), "initial");
+    const frames = [
+      started,
+      { type: "narration_preview", sequence: 1, timestamp: at, payload: { text: "Rain falls." } },
+      { type: "narration_delta", sequence: 2, timestamp: at, payload: { text: "Rain falls." } },
+      { ...terminal, sequence: 3 },
+    ];
+    parser.push(frames.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+    parser.finish();
+    expect(received).toEqual(["turn_started", "narration_preview", "narration_delta", "terminal"]);
+  });
+
   it("binds bootstrap, GET, confirmation, and stream response headers to exact identities", async () => {
     const bootstrap = {
       dm: { mode: "human", revision: 0 },

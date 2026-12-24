@@ -24,7 +24,7 @@ The attempt lane runs only in a campaign that is not `assisted`. Routine observa
 6. **The server rolls.** Any model-supplied totals, DCs or modifiers are discarded. An `automatic` ruling uses the success list.
 7. **The effects commit.** The matching effects and the result commit in one transaction. A repeated commit for the same turn replays the stored result.
 8. **Narration.** The narration step receives the attempt receipt and the current world state. A `conversation` ruling commits nothing and falls through to ordinary conversation narration. An `impossible` or `clarify` ruling becomes a hold with its reason.
-9. **Reconciliation.** After provider-written narration of an original turn, a background call may record up to four new minor details as public facts. It never supersedes an existing fact and never blocks or fails the turn.
+9. **New details.** The narration call of an original turn may list up to four new minor details (`newDetails`), recorded as public facts only when that same response supplies the accepted narration. Malformed entries are dropped. It never supersedes an existing fact and never blocks or fails the turn.
 
 If the ruling call fails, times out or returns something unusable, the turn keeps the old hold. The turn is never failed because of it.
 
@@ -99,5 +99,5 @@ The full contract is in the [API reference](api.md).
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
 - `VELVET_FALLBACK_MODEL` is parsed, but no adventure or Director turn passes a fallback model, so it has no effect on turns.
-- An autonomous turn can use several model calls: planning, ruling, narration, detail extraction and a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
+- An autonomous turn can use several model calls: planning, ruling, narration and a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
 - A journey that stops at a hazard waits for the player to continue it.

@@ -866,6 +866,7 @@ export function CampaignPlayPage({
           break;
         case "tool_proposed":
         case "mechanics_committed":
+        case "narration_preview":
         case "narration_delta":
         case "choice":
           break;
