@@ -12,6 +12,7 @@ import type { WorldEffect } from "@velvet/contracts";
 import { buildApp } from "../../src/app.js";
 import { resolveNpcCombatProfile } from "../../src/repo/encounter/npcCombatProfile.js";
 import type { AdventureAgentDependencies } from "../../src/agent/adventureOrchestrator.js";
+import { statesConcreteAction } from "../../src/agent/declarationAttempt.js";
 import { settleAutopilotBackground } from "../../src/autonomy/autopilotBackground.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../../src/defaults.js";
 import type { ProviderCompletionInput, ProviderCompletionResult } from "../../src/provider/index.js";
@@ -71,7 +72,22 @@ export interface Turn {
   payload: unknown;
 }
 
+/** Why one provider call was made, read from the request the server sent. */
+export type CallPurpose =
+  "planning" | "ruling" | "combat" | "narration" | "reconcile" | "director-planning" | "director-narration" | "summary";
+
+export function callPurpose(promptVersion: string, tools: readonly string[]): CallPurpose {
+  if (promptVersion === SUMMARY_PROMPT) return "summary";
+  if (promptVersion === "campaign-dm-v1") return "director-planning";
+  if (promptVersion === "campaign-dm-narration-v1") return "director-narration";
+  if (promptVersion === "narration-reconcile-v1") return "reconcile";
+  if (promptVersion === "attempt-ruling-v1") return "ruling";
+  if (tools.includes("combat_action.execute")) return "combat";
+  return tools.includes("submit_adventure_narration") ? "narration" : "planning";
+}
+
 export interface ProviderRecord {
+  purpose: CallPurpose;
   turn: number;
   promptVersion: string;
   text: string;
@@ -291,6 +307,22 @@ export class LongrunGame {
     return [...this.providerRecords].reverse().find((record) => record.promptVersion === promptVersion);
   }
 
+  /** Provider calls so far by purpose, each with its average per scripted turn. */
+  callsByPurpose(): Record<string, { calls: number; perTurn: number }> {
+    const counts: Record<string, number> = { total: 0 };
+    for (const record of this.providerRecords) {
+      counts[record.purpose] = (counts[record.purpose] ?? 0) + 1;
+      counts.total! += 1;
+    }
+    const turns = Math.max(1, this.turns.length);
+    return Object.fromEntries(
+      Object.entries(counts).map(([name, calls]) => [
+        name,
+        { calls, perTurn: Math.round((calls / turns) * 100) / 100 },
+      ]),
+    );
+  }
+
   elapsedMs(): number {
     return Date.now() - this.startedAt;
   }
@@ -299,6 +331,7 @@ export class LongrunGame {
     const promptVersion = input.promptVersion ?? "";
     const names = (input.tools ?? []).map((tool) => tool.name);
     this.providerRecords.push({
+      purpose: callPurpose(promptVersion, names),
       turn: this.turnNumber,
       promptVersion,
       text: JSON.stringify(input.messages),
@@ -311,8 +344,9 @@ export class LongrunGame {
       return call("submit_scene_summary", { summary });
     }
     if (promptVersion.startsWith("campaign-dm")) return silent;
+    // The standalone ruling is forced; the planner's request offers it beside its other tools.
+    if (promptVersion === "attempt-ruling-v1") return this.ruling(input);
     if (names.includes("combat_action.execute")) return this.combatAction(input);
-    if (names.includes("submit_attempt_ruling")) return this.ruling(input);
     if (this.spec?.candidate) {
       const { toolName, keyword } = this.spec.candidate;
       const option = candidateRows(input).find(
@@ -320,6 +354,14 @@ export class LongrunGame {
       );
       if (option) return call(option.toolName, option.arguments);
     }
+    // Like a real planner: rule on a deed no exact tool covers, and stop for talk.
+    const ruling = this.spec?.ruling;
+    if (
+      names.includes("submit_attempt_ruling") &&
+      ruling &&
+      (ruling.kind !== "conversation" || statesConcreteAction(this.declarationNow))
+    )
+      return this.ruling(input);
     if (names.includes("submit_adventure_narration"))
       return call("submit_adventure_narration", { narration: "The moment settles around you." });
     return silent;

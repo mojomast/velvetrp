@@ -9,6 +9,7 @@ import {
 import {
   callSystemOne,
   completeWithTransientRetry,
+  unprocessedFailureRetryAfter,
   ProviderHttpError,
   ProviderTransportError,
   rejectsToolResultReplay,
@@ -58,9 +59,9 @@ import { dmNarrationMessages, dmNarrationTool, parseDmScene } from "./dmNarratio
 import { dmReadToolSchemas, parseDmReadCall, type DmReadToolRequest } from "./dmReadTools.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 
-const dependencies: AdventureAgentDependencies = {
-  // Transient retries only for provably unprocessed failures; no fallback model, because the DM claim
-  // records the requested model before dispatch (see docs/provider-hardening.md).
+export const campaignDmDependencies: AdventureAgentDependencies = {
+  // Transient retries only for provably unprocessed failures. No in-call fallback model, because the DM
+  // claim records the requested model before dispatch; autopilot opens a fresh beat for that instead.
   complete: (input) => completeWithTransientRetry(input),
   getProvider: getProviderSettings,
   getHarness: getHarnessSettings,
@@ -359,7 +360,7 @@ async function planCampaignDmBeat(
   repository: CampaignDmRepository,
   principal: string,
   runId: string,
-  deps: AdventureAgentDependencies = dependencies,
+  deps: AdventureAgentDependencies = campaignDmDependencies,
 ): Promise<void> {
   // Settled selection and mechanics recovery are independent of provider configuration availability.
   if (repository.executeDmBeat(principal, runId).state !== "planning" || repository.hasDmNarrationJob(principal, runId))
@@ -602,7 +603,12 @@ async function planCampaignDmBeat(
       // code so it can be retried through a fresh beat instead of a terminal, ambiguous `unknown`.
       // Everything else (timeout, transport, 429, 5xx, forged selection, over-budget usage) is unknown:
       // the paid outcome cannot be proven, so it must never be automatically retried.
-      const disposition = isDeterministicProviderRejection(error) ? ("retriable" as const) : ("unknown" as const);
+      // With a fallback model configured, a provably unprocessed failure is settled retriable too.
+      const disposition =
+        isDeterministicProviderRejection(error) ||
+        (deps.fallbackModel && unprocessedFailureRetryAfter(error, Date.now()))
+          ? ("retriable" as const)
+          : ("unknown" as const);
       if (round === 0)
         repository.settleDmPlanning(
           principal,
@@ -636,7 +642,7 @@ async function runCampaignDmBeat(
   repository: CampaignDmRepository,
   principal: string,
   runId: string,
-  deps: AdventureAgentDependencies = dependencies,
+  deps: AdventureAgentDependencies = campaignDmDependencies,
 ): Promise<void> {
   if (!repository.hasDmNarrationJob(principal, runId)) await planCampaignDmBeat(repository, principal, runId, deps);
   const work = repository.getDmNarrationWork(principal, runId);
@@ -801,7 +807,7 @@ export async function orchestrateCampaignDmBeat(
   repository: CampaignDmRepository,
   principal: string,
   runId: string,
-  deps: AdventureAgentDependencies = dependencies,
+  deps: AdventureAgentDependencies = campaignDmDependencies,
 ): Promise<void> {
   try {
     await runCampaignDmBeat(repository, principal, runId, deps);

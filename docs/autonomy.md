@@ -14,17 +14,19 @@ Only the GM can change the level. The repository reads it from the database for 
 
 ## What happens in a turn
 
-The attempt lane runs only in a campaign that is not `assisted`. Routine observation such as "I look around" skips the ruling call.
+The attempt lane runs only in a campaign that is not `assisted`. Routine observation such as "I look around" is never ruled on.
 
 1. **Attack declarations come first.** A declaration that names a valid target starts combat before planning, at every level. An attack the server refuses is held with a player-readable reason, unless the initiator is not authorized; then the turn continues unchanged.
-2. **Exact tools are offered, minus raw dice.** The planner keeps the exact tools. The raw check and dice tools are withheld unless the declaration explicitly asks to roll.
-3. **The planner answers.** Tool calls settle as they always have. If the planner returns no calls, the server tries the rest and commerce follow-ons first, because those are deterministic.
-4. **The attempt is ruled.** If the turn is still held, the server makes one structured provider call that is forced to answer with a `submit_attempt_ruling` tool call. The call sees the declaration, the scene, the actor sheet, the player-safe world state and, labelled as private, the GM facts. The ruling is one of `conversation`, `automatic`, `check`, `impossible` or `clarify`, with a summary, a reason, an optional list of steps, a check shape and separate effect lists for success and failure.
+2. **Exact tools are offered, minus raw dice.** The planner keeps the exact tools. The raw check and dice tools are withheld unless the declaration explicitly asks to roll. The same request also offers `submit_attempt_ruling` with the scene data.
+3. **The planner answers.** It calls an exact tool, submits a ruling, or stops for talk. An exact action beside a ruling wins; a ruling beside a read wins. The deterministic rest and commerce follow-ons also outrank a ruling.
+4. **The fallback ruling.** If the planner answered a concrete action with prose or an unusable ruling, the server makes one more structured call that is forced to answer with `submit_attempt_ruling`. Questions, talk and routine observation never cost a second call. The ruling sees the declaration, the scene, the actor sheet, the player-safe world state and, labelled as private, the GM facts. The ruling is one of `conversation`, `automatic`, `check`, `impossible` or `clarify`, with a summary, a reason, an optional list of steps, a check shape and separate effect lists for success and failure.
 5. **The ruling is saved before any dice are rolled.** A stored ruling is never asked for again, so a resumed turn continues from it.
 6. **The server rolls.** Any model-supplied totals, DCs or modifiers are discarded. An `automatic` ruling uses the success list.
 7. **The effects commit.** The matching effects and the result commit in one transaction. A repeated commit for the same turn replays the stored result.
 8. **Narration.** The narration step receives the attempt receipt and the current world state. A `conversation` ruling commits nothing and falls through to ordinary conversation narration. An `impossible` or `clarify` ruling becomes a hold with its reason.
 9. **Reconciliation.** After provider-written narration of an original turn, a background call may record up to four new minor details as public facts. It never supersedes an existing fact and never blocks or fails the turn.
+
+A request re-plans a superseded proposal at most three times, then holds.
 
 If the ruling call fails, times out or returns something unusable, the turn keeps the old hold. The turn is never failed because of it.
 
@@ -73,7 +75,16 @@ At every level, a dead character's declaration returns the `campaign-over-for-ch
 
 ## Director beats
 
-After a completed original turn in an autonomous campaign, with the Director in `ai` mode and no active encounter, the server runs up to `maxBeatsPerTurn` beats in the background. The first one opens the scene if it was never opened. Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. The Director rests for a turn after two ambient-only beats in a row.
+After a completed original turn in an autonomous campaign, with the Director in `ai` mode and no active encounter, the server runs up to `maxBeatsPerTurn` beats in the background, but only when there is something to do. The trigger is read from the database without a model call:
+
+- the scene was never opened
+- world time advanced, or a clock or scheduled event completed
+- a major fact or an entity status changed (not by the Director itself)
+- the party arrived somewhere
+- a fight finished and its outcome was recorded
+- a lull: two consecutive turns with no committed change since the last beat
+
+Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. A lull beat is skipped for a turn after two ambient-only beats in a row.
 
 Every 12 completed turns the server writes a scene summary, and every eight scene summaries it writes an arc summary. Both have a plain deterministic fallback. The newest summaries appear in later prompts.
 
@@ -98,6 +109,6 @@ The full contract is in the [API reference](api.md).
 - Facts, statuses, clocks and scheduled events have no timeline column, so a timeline fork does not rewind them. World effect commands and scene summaries do carry a timeline.
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
-- `VELVET_FALLBACK_MODEL` is parsed, but no adventure or Director turn passes a fallback model, so it has no effect on turns.
-- An autonomous turn can use several model calls: planning, ruling, narration, detail extraction and a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
+- `VELVET_FALLBACK_MODEL` applies only to a Director beat whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
+- An autonomous turn can use several model calls: planning, narration, detail extraction and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
 - A journey that stops at a hazard waits for the player to continue it.

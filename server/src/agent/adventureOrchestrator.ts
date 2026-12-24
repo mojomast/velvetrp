@@ -84,17 +84,26 @@ import {
   mapDeclarationToCheck,
   refuseSocialCheckForDeclaration,
 } from "./declarationCheckMap.js";
-import { isDirectDeclarationAttempt, isRoutineObservationDeclaration } from "./declarationAttempt.js";
+import {
+  isDirectDeclarationAttempt,
+  isRoutineObservationDeclaration,
+  statesConcreteAction,
+} from "./declarationAttempt.js";
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 import { detectAttackTarget } from "./attackIntent.js";
 import { CombatInitiationError, type CombatInitiationFailureCode } from "../repo/encounter/initiateCombat.js";
 import {
+  ATTEMPT_RULING_TOOL,
+  attemptRulingRequest,
   declarationAsksToRoll,
+  recordAttemptRuling,
+  usablePlannerRuling,
   resolveAttempt,
   settleStoredAttempt,
   type AttemptOutcome,
 } from "../autonomy/attemptResolver.js";
+import { getRepositoryDatabase } from "../repo/repoContext.js";
 // The pure detector is a sibling module, re-exported here so callers that already import the
 // adventure orchestrator can reach the same single vocabulary and matcher.
 export { ATTACK_VERBS, declaresAttack, detectAttackTarget } from "./attackIntent.js";
@@ -121,6 +130,11 @@ export interface AdventureAgentDependencies {
   getProvider(): Promise<ProviderSettings>;
   getHarness(): Promise<HarnessSettings>;
   now(): Date;
+  /**
+   * Model for one fresh Director beat after a provably unprocessed failure; defaults to
+   * VELVET_FALLBACK_MODEL. Planning claims cannot use it (see docs/provider-hardening.md).
+   */
+  fallbackModel?: string | undefined;
   /** Optional System One Director shadow hook; absent disables the lane entirely. */
   getSystemOneDirector?: () => Promise<import("./systemOneDirector.js").SystemOneDirectorDependency | undefined>;
   /** Optional System One adventure-selection shadow hook; absent disables the lane entirely. */
@@ -2431,6 +2445,9 @@ function settleProviderFailure(
   return repository.getAgentProviderRecovery(OWNER, turnId)?.response?.status !== undefined;
 }
 
+/** How often one request may re-plan a turn whose proposal was superseded before it holds. */
+export const ADVENTURE_MAX_REPLANS = 3;
+
 /** Runs the restart-safe bounded planning loop. Every database mutation is a short repository command. */
 export async function orchestrateAdventureTurn(
   repository: Repository,
@@ -2438,9 +2455,25 @@ export async function orchestrateAdventureTurn(
   dependencies: AdventureAgentDependencies = productionDependencies,
   signal?: AbortSignal,
   onAdvertisedAffordances?: (affordances: AdventureAffordance[]) => void,
+  replans = 0,
 ): Promise<AdventureAgentResult> {
   throwIfAborted(signal);
   let turn = privateTurn(repository, turnId);
+  const replan = async (): Promise<AdventureAgentResult> =>
+    replans < ADVENTURE_MAX_REPLANS
+      ? orchestrateAdventureTurn(repository, turnId, dependencies, signal, undefined, replans + 1)
+      : {
+          turn: privateTurn(repository, turnId),
+          outcome: "completed",
+          limitations: ADVENTURE_TOOL_LIMITATIONS,
+          hold: {
+            reason: "attempt-clarify",
+            message:
+              "The situation kept changing before that could be resolved, so nothing more happened. Please try again.",
+            suggestedNextStep: null,
+            suggestedCandidateId: null,
+          },
+        };
   for (const call of turn.toolCalls) {
     if (call.proposal.executionBinding.commandType !== "combat_action" || call.status === "committed") continue;
     const binding = call.proposal.executionBinding;
@@ -2561,7 +2594,7 @@ export async function orchestrateAdventureTurn(
     try {
       const execution = repository.executeApprovedAgentProposalAtomically(OWNER, turnId, call.proposal.proposalId);
       turn = execution.turn;
-      if (execution.status === "replan") return orchestrateAdventureTurn(repository, turnId, dependencies, signal);
+      if (execution.status === "replan") return replan();
     } catch {
       return {
         turn: settleMutationFailure(repository, turnId),
@@ -3131,7 +3164,7 @@ export async function orchestrateAdventureTurn(
         proposal.proposal.proposalId,
       );
       turn = execution.turn;
-      if (execution.status === "replan") return orchestrateAdventureTurn(repository, turn.turnId, dependencies, signal);
+      if (execution.status === "replan") return replan();
     } catch {
       safeEnemyFallback(repository, snapshot, turn.turnId);
       return {
@@ -3383,8 +3416,7 @@ export async function orchestrateAdventureTurn(
           turn.toolCalls[position]!.proposal.proposalId,
         );
         turn = execution.turn;
-        if (execution.status === "replan")
-          return orchestrateAdventureTurn(repository, turn.turnId, dependencies, signal);
+        if (execution.status === "replan") return replan();
         return { turn, outcome: "mechanics-committed", limitations: ADVENTURE_TOOL_LIMITATIONS };
       }
       repository.persistAgentDecisionRound(OWNER, {
@@ -3419,7 +3451,7 @@ export async function orchestrateAdventureTurn(
         expectedExecutionRevision: planning.executionRevision,
         idempotencyKey: key("agent-decision", turn.turnId, String(recovery.round)),
       });
-      return orchestrateAdventureTurn(repository, turn.turnId, dependencies, signal);
+      return orchestrateAdventureTurn(repository, turn.turnId, dependencies, signal, undefined, replans);
     } catch {
       safeEnemyFallback(repository, snapshot, turn.turnId);
       return {
@@ -3479,6 +3511,22 @@ export async function orchestrateAdventureTurn(
     } catch {
       // Shadow evaluation is advisory and must never affect the turn.
     }
+  }
+
+  // Autonomous campaigns let the planner rule on the attempt in this same request, so a
+  // free-form declaration costs one decision call. Looking around never needs a ruling.
+  const rulable = (autonomous || autonomousCombatTurn) && !isRoutineObservationDeclaration(turn.declaration);
+  const rulingRequest = rulable ? attemptRulingRequest(repository, turn, "planner") : null;
+  if (rulingRequest) {
+    const [system, ...rest] = messages;
+    messages.splice(
+      0,
+      messages.length,
+      { ...system!, content: `${system!.content}\n\n${rulingRequest.authority}` } as CompletionMessage,
+      ...rest.slice(0, -1),
+      ...rulingRequest.messages,
+      rest.at(-1)!,
+    );
   }
 
   while (true) {
@@ -3560,14 +3608,15 @@ export async function orchestrateAdventureTurn(
     let usageEstimated = false;
     let batch: ReturnType<typeof validateBatch>;
     let refusedSocialCheck = false;
+    let plannerRuling: ReturnType<typeof usablePlannerRuling> = null;
     const completionLimit = effectiveAdventureTurnMaxTokens(provider);
     const completionInput: ProviderCompletionInput = {
       provider: { ...provider, samplers: { ...provider.samplers, maxTokens: completionLimit } },
       harness,
       preset: getPromptPreset("default"),
       messages,
-      tools: selected.map((tool) => tool.provider),
-      toolChoice: selected.length ? "auto" : "none",
+      tools: [...selected.map((tool) => tool.provider), ...(rulingRequest ? [rulingRequest.tool] : [])],
+      toolChoice: selected.length || rulingRequest ? "auto" : "none",
       parallelToolCalls: false,
       bodyOverrides: DIRECT_TOOL_BODY_OVERRIDES,
       promptVersion: "adventure-planning-v1",
@@ -3645,6 +3694,25 @@ export async function orchestrateAdventureTurn(
             ],
           },
         };
+      // Usage covers whatever the model produced, including a ruling taken out of the batch below.
+      const completionText =
+        result.message.content ?? result.message.toolCalls?.map((call) => call.arguments).join("\n");
+      // A submitted ruling never enters the tool batch. An exact mutation beside it wins; a usable
+      // ruling also supersedes any read, so ruling costs no further round.
+      const submitted = rulingRequest
+        ? result.message.toolCalls?.find((call) => call.name === ATTEMPT_RULING_TOOL)
+        : undefined;
+      if (submitted) {
+        const exact = result.message.toolCalls!.filter((call) =>
+          selected.some((tool) => tool.name === call.name && tool.kind === "mutation"),
+        );
+        if (exact.length === 0)
+          plannerRuling = usablePlannerRuling(
+            { ...result, message: { ...result.message, toolCalls: [submitted] } },
+            rulingRequest!,
+          );
+        result = { ...result, message: { ...result.message, content: null, toolCalls: exact } };
+      }
       // A response whose only calls target tools this round did not advertise cannot be executed.
       // Treat it exactly like a deliberate no-tool-call hold (single round, no mutation, no budget
       // refusal) instead of failing the turn. A batch that mixes an unadvertised call with an
@@ -3655,8 +3723,6 @@ export async function orchestrateAdventureTurn(
         result = { ...result, message: { ...result.message, toolCalls: [] } };
       }
       measuredUsage = result.usage;
-      const completionText =
-        result.message.content ?? result.message.toolCalls?.map((call) => call.arguments).join("\n");
       const charged = adventureTurnBudgets.settle(turn.turnId, providerCallId, {
         usage: result.usage,
         promptText: adventureProviderPromptEstimate(completionInput),
@@ -3755,16 +3821,30 @@ export async function orchestrateAdventureTurn(
         arguments: args,
       })),
     });
+    // A deterministic rest or commerce follow-on is an exact tool too, so it outranks the ruling.
+    const followOnFits =
+      !snapshot.encounter &&
+      (selectHeldRestCandidate(turn.declaration, restCandidates) !== null ||
+        selectHeldCommerceCandidate(turn.declaration, commerceCandidates) !== null);
+    let rulingRecorded = false;
     try {
-      const settlement = repository.settleAgentProviderResponse(OWNER, {
-        turnId: turn.turnId,
-        providerCallId,
-        status: "succeeded",
-        response,
-        outcomeCode: usageEstimated ? "ok-estimated" : "ok",
-        promptTokens: measuredUsage?.promptTokens ?? null,
-        completionTokens: measuredUsage?.completionTokens ?? null,
-      });
+      // One transaction: a crash never leaves a settled ruling response without its durable ruling.
+      const settlement = getRepositoryDatabase().transaction(() => {
+        const settled = repository.settleAgentProviderResponse(OWNER, {
+          turnId: turn.turnId,
+          providerCallId,
+          status: "succeeded",
+          response,
+          outcomeCode: usageEstimated ? "ok-estimated" : "ok",
+          promptTokens: measuredUsage?.promptTokens ?? null,
+          completionTokens: measuredUsage?.completionTokens ?? null,
+        });
+        if (settled.status === "succeeded" && plannerRuling && !followOnFits) {
+          recordAttemptRuling(repository, turn, plannerRuling, rulingRequest!.combat);
+          rulingRecorded = true;
+        }
+        return settled;
+      })();
       if (settlement.status !== "succeeded") throw new Error("provider success was terminally orphaned");
     } catch {
       if (!settleProviderFailure(repository, turn.turnId, providerCallId, "rejected-success-settlement"))
@@ -3957,8 +4037,7 @@ export async function orchestrateAdventureTurn(
           turn.toolCalls[position]!.proposal.proposalId,
         );
         turn = execution.turn;
-        if (execution.status === "replan")
-          return orchestrateAdventureTurn(repository, turn.turnId, dependencies, signal);
+        if (execution.status === "replan") return replan();
         return { turn, outcome: "mechanics-committed", limitations: ADVENTURE_TOOL_LIMITATIONS };
       } catch {
         safeEnemyFallback(repository, snapshot, turn.turnId);
@@ -4074,20 +4153,38 @@ export async function orchestrateAdventureTurn(
         if (followOn)
           return { turn: followOn.turn, outcome: followOn.outcome, limitations: ADVENTURE_TOOL_LIMITATIONS };
       }
-      // Looking around never needs a ruling, so it must not cost a second model call.
-      if ((autonomous || autonomousCombatTurn) && !isRoutineObservationDeclaration(turn.declaration)) {
-        const policy = createAdventureTurnBudgetPolicy(provider);
-        if (policy) initializeAdventureTurnBudget(turn, policy);
-        const ruled = await resolveAttempt({
-          repository,
-          turn: privateTurn(repository, turn.turnId),
-          provider,
-          harness,
-          dependencies,
-          budgetPolicy: policy,
-          deadlineAt: planning.deadlineAt,
-          signal,
-        });
+      if (rulable) {
+        let ruled: AttemptOutcome | null = null;
+        const current = privateTurn(repository, turn.turnId);
+        if (plannerRuling) {
+          if (!rulingRecorded) recordAttemptRuling(repository, current, plannerRuling, rulingRequest!.combat);
+          ruled = settleStoredAttempt(repository, current);
+        } else if (statesConcreteAction(turn.declaration)) {
+          // The planner answered a deed with prose or an unusable ruling: ask once more, forced.
+          const policy = createAdventureTurnBudgetPolicy(provider);
+          if (policy) initializeAdventureTurnBudget(turn, policy);
+          ruled = await resolveAttempt({
+            repository,
+            turn: current,
+            provider,
+            harness,
+            dependencies,
+            budgetPolicy: policy,
+            deadlineAt: planning.deadlineAt,
+            signal,
+          });
+        } else {
+          // Talk or a question: durably a conversation, so narration and any resume treat it so.
+          recordAttemptRuling(repository, current, {
+            kind: "conversation",
+            summary: "Conversation",
+            reason: "",
+            check: null,
+            effectsOnSuccess: [],
+            effectsOnFailure: [],
+          });
+          ruled = { kind: "conversation" };
+        }
         if (ruled) {
           safeEnemyFallback(repository, snapshot, turn.turnId);
           if (autonomousCombatTurn) advanceCombat(repository, turn.campaignId, turn.sessionId, turn.actorId);
@@ -4160,8 +4257,7 @@ export async function orchestrateAdventureTurn(
           turn.toolCalls[proposalPosition]!.proposal.proposalId,
         );
         turn = execution.turn;
-        if (execution.status === "replan")
-          return orchestrateAdventureTurn(repository, turn.turnId, dependencies, signal);
+        if (execution.status === "replan") return replan();
       } catch {
         safeEnemyFallback(repository, snapshot, turn.turnId);
         return {
