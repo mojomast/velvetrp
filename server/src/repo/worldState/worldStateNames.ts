@@ -17,13 +17,39 @@ export function publicNameOf(
   const one = <T>(sql: string, ...values: string[]) => db.prepare(sql).get(...values) as T | undefined;
   const plain = (row: { name: string } | undefined): PublicName | null =>
     row ? { name: row.name, hidden: false } : null;
+  // A GM-only generated artifact (NPC or location) stays hidden from players, whatever its public fields say.
+  const gmGenerated = (artifactKind: "npc" | "location") =>
+    Boolean(
+      db
+        .prepare(
+          `SELECT 1 FROM campaign_generation_accepted_artifacts_v52 generated
+          WHERE generated.campaign_id=? AND generated.server_resource_id=? AND generated.artifact_kind=? AND generated.visibility='gm'`,
+        )
+        .get(campaignId, id, artifactKind),
+    );
   switch (kind) {
-    case "npc":
-      return plain(
-        one("SELECT public_name name FROM campaign_npcs_v28 WHERE campaign_id=? AND npc_id=?", campaignId, id),
+    case "npc": {
+      const row = one<{ name: string }>(
+        "SELECT public_name name FROM campaign_npcs_v28 WHERE campaign_id=? AND npc_id=?",
+        campaignId,
+        id,
       );
-    case "shop":
-      return plain(one("SELECT name FROM rpg_shop_definitions_v25 WHERE campaign_id=? AND shop_id=?", campaignId, id));
+      return row ? { name: row.name, hidden: gmGenerated("npc") } : null;
+    }
+    case "shop": {
+      const row = one<{ name: string }>(
+        "SELECT name FROM rpg_shop_definitions_v25 WHERE campaign_id=? AND shop_id=?",
+        campaignId,
+        id,
+      );
+      if (!row) return null;
+      // A shop kept by a hidden NPC is itself hidden.
+      const keepers = db
+        .prepare("SELECT npc_id FROM campaign_npc_shop_bindings_v57 WHERE campaign_id=? AND shop_id=?")
+        .all(campaignId, id) as { npc_id: string }[];
+      const hidden = keepers.some((keeper) => publicNameOf(db, campaignId, "npc", keeper.npc_id)?.hidden === true);
+      return { name: row.name, hidden };
+    }
     case "campaign":
       return id === campaignId ? plain(one("SELECT name FROM campaigns WHERE id=?", id)) : null;
     case "actor":
@@ -45,7 +71,13 @@ export function publicNameOf(
         id,
       );
       return row
-        ? { name: row.name, hidden: row.visibility === "gm" || (row.visibility === "discovered" && !row.discovered) }
+        ? {
+            name: row.name,
+            hidden:
+              row.visibility === "gm" ||
+              (row.visibility === "discovered" && !row.discovered) ||
+              gmGenerated("location"),
+          }
         : null;
     }
     case "route": {

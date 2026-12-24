@@ -41,6 +41,7 @@ class Harness {
       CREATE TABLE campaign_location_discoveries_v28(campaign_id TEXT, actor_id TEXT, location_id TEXT);
       CREATE TABLE campaign_reputation_ledger_v28(campaign_id TEXT, actor_id TEXT, faction_id TEXT, delta INTEGER);
       CREATE TABLE campaign_faction_reputation_v32(campaign_id TEXT, actor_id TEXT, faction_id TEXT, delta INTEGER);
+      CREATE TABLE world_entity_status(campaign_id TEXT, entity_kind TEXT, entity_id TEXT, status TEXT);
     `);
     this.db.prepare("INSERT INTO campaign_memberships VALUES(?,?,?)").run(CAMPAIGN, PRINCIPAL, "player");
     this.db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(SESSION, "active", null);
@@ -109,6 +110,12 @@ class Harness {
     this.db
       .prepare("INSERT INTO campaign_reputation_ledger_v28 VALUES(?,?,?,?)")
       .run(CAMPAIGN, actorId, factionId, delta);
+    return this;
+  }
+
+  setStatus(kind: "location" | "route", id: string, status: string): this {
+    this.db.prepare("DELETE FROM world_entity_status WHERE entity_kind=? AND entity_id=?").run(kind, id);
+    this.db.prepare("INSERT INTO world_entity_status VALUES(?,?,?,?)").run(CAMPAIGN, kind, id, status);
     return this;
   }
 
@@ -189,6 +196,29 @@ describe("resolveActorJourneyPath", () => {
     const closed = new Harness();
     closed.addEdge({ id: "ab", from: "A", to: "B", state: "closed" });
     expect(closed.resolve("B")).toBeNull();
+  });
+
+  it("treats blocked and destroyed routes as impassable even when the connection row is open", () => {
+    const h = new Harness();
+    h.addEdge({ id: "ab", from: "A", to: "B" });
+    expect(stepIds(h.resolve("B"))).toEqual(["ab"]);
+    h.setStatus("route", "ab", "blocked");
+    expect(h.resolve("B")).toBeNull();
+    h.setStatus("route", "ab", "destroyed");
+    expect(h.resolve("B")).toBeNull();
+    h.setStatus("route", "ab", "open");
+    expect(stepIds(h.resolve("B"))).toEqual(["ab"]);
+  });
+
+  it("refuses arrival at a closed location but still reaches destroyed ruins", () => {
+    const h = new Harness();
+    h.addEdge({ id: "ab", from: "A", to: "B" }).addEdge({ id: "bc", from: "B", to: "C" });
+    h.setStatus("location", "B", "closed");
+    expect(h.resolve("B")).toBeNull();
+    expect(h.resolve("C")).toBeNull(); // C is only reachable through the closed B
+    h.setStatus("location", "B", "destroyed");
+    expect(stepIds(h.resolve("B"))).toEqual(["ab"]);
+    expect(stepIds(h.resolve("C"))).toEqual(["ab", "bc"]);
   });
 
   it("hides GM route and GM destination visibility from player audiences only", () => {

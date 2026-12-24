@@ -471,3 +471,36 @@ describe("factory campaign-session detachment", () => {
     expect(clockNow).not.toHaveBeenCalled();
   });
 });
+
+describe("world-state history blocks room detach cleanly", () => {
+  it("refuses legacy and audited detach of a room with world rows, leaving the attachment intact", () => {
+    seed();
+    const db = new DatabaseDriver(databasePath());
+    db.pragma("foreign_keys = OFF"); // the seeded command is inserted directly; the row itself is what matters here
+    db.prepare(
+      `INSERT INTO world_effect_commands
+      (command_id, campaign_id, session_id, timeline_id, actor_id, origin, source_id, idempotency_key,
+       request_json, request_digest, result_json, occurred_at)
+      VALUES ('command-history', 'campaign-one', 'session/stopped', 'timeline-campaign-one', NULL, 'gm',
+       'history', 'history-key', '{}', ?, '{}', ?)`,
+    ).run("a".repeat(64), fixedAt);
+    db.close();
+    const before = snapshot();
+    const repository = createRepository({
+      dataDir: dataDir(),
+      clock: { now: () => new Date("2032-01-01T00:00:00.000Z") },
+    });
+    expect(() =>
+      repository.detachCampaignSession("local-owner", { campaignId: "campaign-one", sessionId: "session/stopped" }),
+    ).toThrow(CampaignSessionAttachmentConflictError);
+    expect(() =>
+      repository.detachAuditedCampaignRoom("local-owner", "campaign-one", {
+        sessionId: "session/stopped",
+        expectedRevision: 0,
+        idempotencyKey: "audited-history-detach",
+      }),
+    ).toThrow(/world-state history/);
+    repository.close();
+    expect(snapshot()).toEqual(before);
+  });
+});

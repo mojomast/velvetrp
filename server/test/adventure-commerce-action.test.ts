@@ -535,3 +535,85 @@ describe("exact adventure vendor commerce", () => {
     f.repo.close();
   });
 });
+
+describe("world status gates vendor trade", () => {
+  const connect = () => new DatabaseDriver(path.join(process.env.VELVET_DATA_DIR!, "velvet.sqlite"));
+  const setStatus = (campaignId: string, kind: string, id: string, status: string) => {
+    const db = connect();
+    db.pragma("foreign_keys=OFF"); // the status command row is not needed to exercise the gate
+    db.prepare(
+      `INSERT INTO world_entity_status VALUES(?,?,?,?,'status-test',?)
+      ON CONFLICT(campaign_id,entity_kind,entity_id) DO UPDATE SET status=excluded.status`,
+    ).run(campaignId, kind, id, status, at);
+    db.close();
+  };
+  const actorRevision = (f: ReturnType<typeof fixture>) => {
+    const db = connect();
+    try {
+      return (
+        (
+          db
+            .prepare("SELECT revision FROM rpg_m15_mutation_revisions_v25 WHERE campaign_id=? AND actor_id=?")
+            .get(f.campaign.id, f.actorId) as { revision: number } | undefined
+        )?.revision ?? 0
+      );
+    } finally {
+      db.close();
+    }
+  };
+  const buy = (f: ReturnType<typeof fixture>, key: string) => ({
+    kind: "request_purchase_quote" as const,
+    shopId: "shop",
+    item,
+    quantity: 1,
+    expectedRevision: actorRevision(f),
+    idempotencyKey: key,
+  });
+
+  it("offers no candidates and refuses quotes when the shop is closed", () => {
+    const f = fixture();
+    const quoted = f.repo.mutateEconomyForActor("local-owner", f.campaign.id, f.actorId, buy(f, "quote-open"));
+    const quoteId = (quoted as unknown as { quote: { quoteId: string } }).quote.quoteId;
+    setStatus(f.campaign.id, "shop", "shop", "closed");
+    expect(f.repo.generateAdventureCommerceCandidates("local-owner", turn(f, "closed shop").turnId)).toEqual([]);
+    expect(
+      f.repo.requestVendorSaleQuote("local-owner", f.campaign.id, f.actorId, {
+        entryId: (() => {
+          const db = connect();
+          try {
+            return (
+              db
+                .prepare("SELECT entry_id FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? LIMIT 1")
+                .get(f.campaign.id, f.actorId) as { entry_id: string }
+            ).entry_id;
+          } finally {
+            db.close();
+          }
+        })(),
+        quantity: 1,
+      }),
+    ).toBeNull();
+    expect(() => f.repo.mutateEconomyForActor("local-owner", f.campaign.id, f.actorId, buy(f, "quote-closed"))).toThrow(
+      "shop is closed",
+    );
+    expect(() =>
+      f.repo.mutateEconomyForActor("local-owner", f.campaign.id, f.actorId, {
+        kind: "purchase_from_shop",
+        quoteId,
+        expectedRevision: actorRevision(f),
+        idempotencyKey: "purchase-closed",
+      }),
+    ).toThrow("shop is closed");
+    f.repo.close();
+  });
+
+  it("closes a shop whose keeper is dead and surfaces the reason", () => {
+    const f = fixture();
+    setStatus(f.campaign.id, "npc", "mara", "dead");
+    expect(f.repo.generateAdventureCommerceCandidates("local-owner", turn(f, "dead keeper").turnId)).toEqual([]);
+    expect(() => f.repo.mutateEconomyForActor("local-owner", f.campaign.id, f.actorId, buy(f, "quote-dead"))).toThrow(
+      "shop's keeper is dead",
+    );
+    f.repo.close();
+  });
+});

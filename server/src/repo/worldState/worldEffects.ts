@@ -266,7 +266,7 @@ function setStatus(scope: Scope, kind: string, id: string, status: string): void
 }
 
 /** An unavailable NPC leaves every scene, closes its shops and becomes public knowledge. */
-function cascadeNpcStatus(scope: Scope, npcId: string, name: string, status: string): void {
+function cascadeNpcStatus(scope: Scope, npcId: string, name: string, hidden: boolean, status: string): void {
   if (status !== "alive") {
     const sessions = scope.db
       .prepare(
@@ -294,7 +294,7 @@ function cascadeNpcStatus(scope: Scope, npcId: string, name: string, status: str
     subjectId: npcId,
     predicate: "fate",
     value: `${name} ${text}`,
-    visibility: "public",
+    visibility: hidden ? "gm" : "public",
     significance: "major",
   });
 }
@@ -347,7 +347,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         )?.status ?? WORLD_ENTITY_STATUSES[effect.entityKind][0];
       if (current === effect.status) reject(`${effect.entityKind} already has that status`);
       setStatus(scope, effect.entityKind, effect.entityId, effect.status);
-      if (effect.entityKind === "npc") cascadeNpcStatus(scope, effect.entityId, entity.name, effect.status);
+      if (effect.entityKind === "npc")
+        cascadeNpcStatus(scope, effect.entityId, entity.name, entity.hidden, effect.status);
       if (effect.entityKind === "route")
         db.prepare(
           "UPDATE campaign_location_connections_v28 SET route_state=? WHERE campaign_id=? AND connection_id=?",
@@ -377,13 +378,14 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
           idempotencyKey: `fx:${newId(scope.deps)}`,
         },
       );
-      return `${npc.name}'s attitude toward ${actor.name} shifts`;
+      return npc.hidden ? null : `${npc.name}'s attitude toward ${actor.name} shifts`;
     }
     case "npc.move": {
       const npc = named(scope, "npc", effect.npcId);
       const place = effect.locationId === null ? null : named(scope, "location", effect.locationId);
       if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
       movePresence(scope, scope.sessionId, effect.npcId, effect.locationId);
+      if (npc.hidden) return null;
       return place && !place.hidden ? `${npc.name} moves to ${place.name}` : `${npc.name} leaves`;
     }
     case "item.take": {
@@ -505,7 +507,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         target: { kind: "npc", npcId: effect.npcId },
         idempotencyKey: `fx:${newId(scope.deps)}`,
       });
-      return `Combat begins with ${npc.name}`;
+      return npc.hidden ? null : `Combat begins with ${npc.name}`;
     }
     case "encounter.end": {
       const encounter = db

@@ -28,6 +28,7 @@ import type { AdministrationAuthority } from "./administrationAccessRepo.js";
 import { createCampaignCheckpointRepo } from "./campaignCheckpointRepo.js";
 import { createCampaignRecapRepo } from "./campaignRecapRepo.js";
 import { hasAttachedRunningNpcPresence } from "../world/npcPresenceRepo.js";
+import { hasWorldSessionHistory, WORLD_HISTORY_DETACH_MESSAGE } from "../worldState/worldSessionHistory.js";
 
 type MutationResult<T> = { value: T; receipt: CampaignAdministrationReceipt };
 interface NewContext {
@@ -494,6 +495,7 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
           if (hasAttachedRunningNpcPresence(db, campaignId, input.sessionId)) {
             throw conflict("running room with present NPCs cannot be detached");
           }
+          if (hasWorldSessionHistory(db, campaignId, input.sessionId)) throw conflict(WORLD_HISTORY_DETACH_MESSAGE);
         },
       );
     },

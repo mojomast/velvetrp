@@ -374,3 +374,64 @@ describe("autonomy, turn attempts and summaries", () => {
     f.repo.close();
   });
 });
+
+describe("player projection privacy", () => {
+  it("never names a GM-only generated NPC, its shop or its statuses to players", async () => {
+    const f = await fixture();
+    const shadePersona = f.repo.createCharacter({
+      name: "Shade",
+      age: 50,
+      archetype: "Spy",
+      boundaries: "",
+      fictionalConfirmed: true,
+    });
+    const shadeId = f.repo.createCampaignNpc(OWNER, f.campaign.id, {
+      personaId: shadePersona.id,
+      publicState: { name: "Shade" },
+      privateState: { goals: "Ruin", gmNotes: "Secret", merchantState: null },
+      expectedRevision: 1,
+      idempotencyKey: "shade",
+    }).npc.npcId;
+    const db = database();
+    db.pragma("foreign_keys=OFF"); // generation draft provenance is not needed for this projection test
+    db.prepare(
+      `INSERT INTO campaign_generation_accepted_artifacts_v52(campaign_id,artifact_key,artifact_kind,visibility,
+        canonical_json,canonical_digest,source_draft_id,server_resource_id,accepted_at)
+      VALUES(?,'npc:shade','npc','gm','{}',?,'missing-draft',?,?)`,
+    ).run(f.campaign.id, "b".repeat(64), shadeId, AT);
+    db.prepare("INSERT INTO rpg_shop_definitions_v25 VALUES('back-room',?,'Back Room',?)").run(f.campaign.id, AT);
+    db.prepare("INSERT INTO campaign_npc_shop_bindings_v57 VALUES(?,?,'back-room',?,?)").run(
+      f.campaign.id,
+      shadeId,
+      AT,
+      OWNER,
+    );
+    db.close();
+
+    const result = f.apply([
+      { kind: "npc.move", npcId: shadeId, locationId: "dock" },
+      {
+        kind: "fact.set",
+        subjectKind: "npc",
+        subjectId: shadeId,
+        predicate: "motive",
+        value: "Blackmail",
+        visibility: "public",
+        significance: "major",
+      },
+      { kind: "entity.status", entityKind: "npc", entityId: shadeId, status: "dead" },
+    ]);
+    expect(result.rejected).toEqual([]);
+    expect(result.applied.map((a) => a.summary)).toEqual([null, null, null]);
+
+    const player = JSON.stringify(f.state("player"));
+    expect(player).not.toMatch(/Shade|Back Room|Blackmail|Ruin|Secret/);
+    expect(f.state("gm").statuses).toEqual(
+      expect.arrayContaining([
+        { entity: "Shade", kind: "npc", status: "dead" },
+        { entity: "Back Room", kind: "shop", status: "closed" },
+      ]),
+    );
+    f.repo.close();
+  });
+});
