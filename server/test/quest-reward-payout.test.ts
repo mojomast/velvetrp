@@ -170,12 +170,18 @@ describe("quest reward payout", () => {
     const repo = createRepository({ dataDir: process.env.VELVET_DATA_DIR!, clock: { now: () => new Date(at) } });
     const db = openDb();
     const { campaignId, actorId } = mechanicsCampaign(repo, db);
+    const waylampName = (
+      MECHANICS_STARTER_CATALOG.definitions.find(
+        (x) => x.reference.definitionId === "velvet:mechanics:item:waylamp",
+      ) as any
+    ).name as string;
     const goldSymbol = (MECHANICS_STARTER_CATALOG.definitions.find((x) => x.reference.kind === "currency") as any)
       .mechanics.symbol;
     const revision = completedQuest(repo, campaignId, "vault", [
       { rewardId: "gold", kind: "currency", amount: 30, label: "Gold" },
       { rewardId: "waylamp", kind: "item", amount: 2, label: "velvet:mechanics:item:waylamp" },
       { rewardId: "lore", kind: "custom", amount: null, label: "A map fragment" },
+      { rewardId: "waylamp-name", kind: "item", amount: 1, label: `  ${waylampName.toUpperCase()} ` },
       { rewardId: "unknown-item", kind: "item", amount: 1, label: "not-a-pinned-item" },
     ]);
     const claim = (rewardId: string, expectedRevision: number) => ({
@@ -214,17 +220,21 @@ describe("quest reward payout", () => {
     expect(waylamp.quest.rewards.find((item) => item.rewardId === "waylamp")?.claimedByActorId).toBe(actorId);
     expect(waylampCount() - waylampBefore).toBe(2);
 
+    const nameBefore = waylampCount();
     repo.executeQuestCommand("local-owner", "vault", claim("lore", revision + 2));
     repo.executeQuestCommand("local-owner", "vault", claim("unknown-item", revision + 3));
+    repo.executeQuestCommand("local-owner", "vault", claim("waylamp-name", revision + 4));
+    expect(waylampCount() - nameBefore).toBe(1);
     expect(
       claimJournal(db, "vault")
         .map((entry) => entry.text)
         .sort(),
     ).toEqual([
+      "Reward claimed: 1 x " + waylampName.toUpperCase() + ".",
       "Reward claimed: 2 x velvet:mechanics:item:waylamp.",
       `Reward claimed: 30 ${goldSymbol}.`,
-      "Reward claimed: lore.",
-      "Reward claimed: unknown-item.",
+      "Reward claimed: A map fragment.",
+      "Reward claimed: not-a-pinned-item.",
     ]);
     expect(
       db
@@ -260,31 +270,67 @@ describe("quest reward payout", () => {
     expect(claimJournal(db, "trial").map((entry) => entry.text)).toEqual(["Reward claimed: 15 XP."]);
 
     // An original starter actor has no progression row and its campaign pins no currency:
-    // both claims must fail and leave no claim, command, journal or XP behind.
+    // both claims still succeed, pay nothing, and say so in the journal.
     const bare = originalCampaign(repo);
     const bareRevision = completedQuest(repo, bare.campaignId, "bare", [
       { rewardId: "bare-xp", kind: "xp", amount: 15, label: "Bare XP" },
       { rewardId: "bare-gold", kind: "currency", amount: 10, label: "Gold" },
     ]);
-    for (const rewardId of ["bare-xp", "bare-gold"]) {
-      expect(() =>
-        repo.executeQuestCommand("local-owner", "bare", {
-          kind: "claim-reward",
-          actorId: bare.actorId,
-          rewardId,
-          expectedRevision: bareRevision,
-          idempotencyKey: `claim-${rewardId}`,
-        }),
-      ).toThrow();
+    for (const [index, rewardId] of ["bare-xp", "bare-gold"].entries()) {
+      repo.executeQuestCommand("local-owner", "bare", {
+        kind: "claim-reward",
+        actorId: bare.actorId,
+        rewardId,
+        expectedRevision: bareRevision + index,
+        idempotencyKey: `claim-${rewardId}`,
+      });
     }
     expect(db.prepare("SELECT count(*) count FROM quest_reward_claims_v33 WHERE quest_id='bare'").get()).toEqual({
+      count: 2,
+    });
+    expect(claimJournal(db, "bare").map((entry) => entry.text)).toEqual([
+      "Reward claimed: Bare XP (15). It could not be credited to the character sheet.",
+      "Reward claimed: Gold (10). It could not be credited to the character sheet.",
+    ]);
+    expect(
+      db.prepare("SELECT count(*) count FROM rpg_currency_ledger_v25 WHERE reference_id='bare:bare-gold'").get(),
+    ).toEqual({ count: 0 });
+    db.close();
+    repo.close();
+  });
+
+  it("rolls back the claim, payout and journal on an unexpected database error, and can be retried", () => {
+    const repo = createRepository({ dataDir: process.env.VELVET_DATA_DIR!, clock: { now: () => new Date(at) } });
+    const db = openDb();
+    const { campaignId, actorId } = mechanicsCampaign(repo, db);
+    const revision = completedQuest(repo, campaignId, "rollback", [
+      { rewardId: "rb-gold", kind: "currency", amount: 9, label: "Rollback gold" },
+    ]);
+    db.exec(
+      "CREATE TRIGGER rb_wallet_boom BEFORE INSERT ON rpg_wallets_v25 BEGIN SELECT RAISE(ABORT,'payout boom'); END",
+    );
+    const claim = {
+      kind: "claim-reward" as const,
+      actorId,
+      rewardId: "rb-gold",
+      expectedRevision: revision,
+      idempotencyKey: "claim-rb-gold",
+    };
+    expect(() => repo.executeQuestCommand("local-owner", "rollback", claim)).toThrow(/payout boom/);
+    expect(db.prepare("SELECT count(*) count FROM quest_reward_claims_v33 WHERE quest_id='rollback'").get()).toEqual({
       count: 0,
     });
+    expect(claimJournal(db, "rollback")).toEqual([]);
     expect(
-      db.prepare("SELECT count(*) count FROM quest_domain_commands_v33 WHERE idempotency_key LIKE 'claim-bare%'").get(),
-    ).toEqual({ count: 0 });
-    expect(claimJournal(db, "bare")).toEqual([]);
-    expect(db.prepare("SELECT status FROM quests WHERE id='bare'").get()).toEqual({ status: "completed" });
+      db.prepare("SELECT count(*) count FROM rpg_currency_ledger_v25 WHERE reference_id='rollback:rb-gold'").get(),
+    ).toEqual({
+      count: 0,
+    });
+    db.exec("DROP TRIGGER rb_wallet_boom");
+    repo.executeQuestCommand("local-owner", "rollback", claim);
+    expect(claimJournal(db, "rollback").map((entry) => entry.text)).toEqual([
+      `Reward claimed: 9 ${(MECHANICS_STARTER_CATALOG.definitions.find((x) => x.reference.kind === "currency") as any).mechanics.symbol}.`,
+    ]);
     db.close();
     repo.close();
   });

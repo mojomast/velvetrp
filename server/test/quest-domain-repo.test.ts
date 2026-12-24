@@ -85,13 +85,11 @@ describe("M2.10 quest domain repository", () => {
           },
         ],
         rewards: [
-          // Original starter campaigns pin no currency, so these stay narrative here; currency payout is covered
-          // by test/quest-reward-payout.test.ts on a campaign with the mechanics catalog.
-          { rewardId: "coin", kind: "custom" as const, amount: null, label: "Coin", visibility: "public" as const },
+          { rewardId: "coin", kind: "currency" as const, amount: 20, label: "Coin", visibility: "public" as const },
           {
             rewardId: "player-coin",
-            kind: "custom" as const,
-            amount: null,
+            kind: "currency" as const,
+            amount: 5,
             label: "Player coin",
             visibility: "public" as const,
           },
@@ -217,7 +215,6 @@ describe("M2.10 quest domain repository", () => {
         idempotencyKey: "gm-step",
       }).quest.status,
     ).toBe("completed");
-    repo.installMechanicsStarterCatalog("local-owner");
     const claim = {
       kind: "claim-reward" as const,
       actorId,

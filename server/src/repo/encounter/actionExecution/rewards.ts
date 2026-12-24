@@ -29,6 +29,32 @@ import {
   type EncounterWriteDependencies,
 } from "./shared.js";
 
+/**
+ * Explicit precheck: true when exactly one campaign currency can receive a reward, using the same
+ * resolution order as ensureRewardCurrency. Callers use it to decide between paying and reporting.
+ */
+export function rewardCurrencyAvailable(db: DatabaseDriver.Database, campaignId: string): boolean {
+  const bound = db
+    .prepare(
+      `SELECT currency.currency_code FROM rpg_currency_references_v25 currency JOIN campaign_catalog_current_pins pin
+      ON pin.campaign_id=currency.campaign_id AND pin.pack_id=currency.pack_id AND pin.pack_version=currency.pack_version
+    JOIN rpg_catalog_definitions definition ON definition.pack_id=currency.pack_id
+      AND definition.pack_version=currency.pack_version AND definition.kind=currency.kind
+      AND definition.definition_id=currency.definition_id
+    WHERE currency.campaign_id=? AND currency.kind='currency' LIMIT 2`,
+    )
+    .all(campaignId);
+  if (bound.length > 0) return bound.length === 1;
+  const pinned = db
+    .prepare(
+      `SELECT 1 FROM campaign_catalog_current_pins pin JOIN rpg_catalog_definitions definition
+      ON definition.pack_id=pin.pack_id AND definition.pack_version=pin.pack_version
+    WHERE pin.campaign_id=? AND definition.kind='currency' LIMIT 2`,
+    )
+    .all(campaignId);
+  return pinned.length === 1;
+}
+
 export function ensureRewardCurrency(
   db: DatabaseDriver.Database,
   campaignId: string,

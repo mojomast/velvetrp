@@ -17,11 +17,14 @@ import {
   type QuestObjectiveHttp,
 } from "@velvet/contracts";
 import { boundAdventureQuestReceipts, makeAdventureQuestCandidate } from "./adventureQuestBinding.js";
-import { ensureRewardCurrency } from "../encounter/actionExecution/rewards.js";
+import { ensureRewardCurrency, rewardCurrencyAvailable } from "../encounter/actionExecution/rewards.js";
+import { loadCanonicalProgressionProfile } from "../characterProgressionPersistence.js";
 import { creditRewardWalletV33, grantPinnedItemV33 } from "../grantSettlementRepo.js";
 import type { CharacterProgressionWriteRepository } from "../characterProgression/characterProgressionWriteRepo.js";
 
 type Database = DatabaseDriver.Database;
+/** Rulesets whose progression the character XP writer accepts. */
+const SUPPORTED_XP_RULESETS = new Set(["velvet:rules:starter-v1", "srd-5.1:rules:starter-v1"]);
 type InternalReceipt = QuestCommandReceiptHttp & { commandId: string };
 
 export class QuestAuthorizationError extends Error {
@@ -507,8 +510,8 @@ export function createQuestDomainRepository(
   }
   /**
    * Pays a claimed reward inside the caller's transaction and returns the journal text.
-   * Currency credits the actor's wallet, xp grants character XP, and an item whose label is the
-   * unique pinned item definition ID is added to inventory. Anything else stays a narrative label.
+   * Explicit prechecks decide whether a reward can be credited; a reward that cannot be credited
+   * still claims and is journaled as unpaid. Unexpected database errors throw and roll back.
    */
   function payQuestReward(
     principalId: string,
@@ -522,13 +525,16 @@ export function createQuestDomainRepository(
       .prepare("SELECT kind,amount,label FROM quest_rewards WHERE campaign_id=? AND quest_id=? AND id=?")
       .get(campaignId, questId, rewardId) as { kind: string; amount: number | null; label: string } | undefined;
     if (!reward) throw new QuestDomainUnavailableError("reward is unavailable");
-    const positiveAmount = (value: number | null): number => {
-      if (value === null || !Number.isSafeInteger(value) || value <= 0)
-        throw new QuestConflictError("reward amount is invalid");
-      return value;
-    };
+    const label = reward.label.trim();
+    const narrative = `Reward claimed: ${label}.`;
+    const unpaid = (amount: number | null) =>
+      `Reward claimed: ${label}${amount === null ? "" : ` (${amount})`}. It could not be credited to the character sheet.`;
+    const validAmount = (value: number | null): value is number =>
+      value !== null && Number.isSafeInteger(value) && value > 0;
     if (reward.kind === "currency") {
-      const amount = positiveAmount(reward.amount);
+      if (!validAmount(reward.amount)) return unpaid(reward.amount);
+      if (!rewardCurrencyAvailable(db, campaignId)) return unpaid(reward.amount);
+      const amount = reward.amount;
       const currency = ensureRewardCurrency(db, campaignId);
       creditRewardWalletV33(db, context.ids, {
         campaignId,
@@ -543,16 +549,20 @@ export function createQuestDomainRepository(
       return `Reward claimed: ${amount} ${currency.symbol}.`;
     }
     if (reward.kind === "xp") {
-      const amount = positiveAmount(reward.amount);
-      if (!context.progression) throw new QuestDomainUnavailableError("reward progression is unavailable");
+      if (!validAmount(reward.amount) || !context.progression) return unpaid(reward.amount);
+      const amount = reward.amount;
       const character = db
         .prepare(
-          `SELECT progression.campaign_character_id,progression.revision FROM campaign_actors actor
-        JOIN character_progression_v23 progression ON progression.campaign_character_id=actor.campaign_character_id
+          `SELECT progression.campaign_character_id,progression.revision,progression.profile_id
+        FROM campaign_actors actor JOIN character_progression_v23 progression
+          ON progression.campaign_character_id=actor.campaign_character_id
         WHERE actor.campaign_id=? AND actor.id=?`,
         )
-        .get(campaignId, actorId) as { campaign_character_id: string; revision: number } | undefined;
-      if (!character) throw new QuestConflictError("reward actor has no character progression");
+        .get(campaignId, actorId) as
+        { campaign_character_id: string; revision: number; profile_id: string } | undefined;
+      if (!character) return unpaid(amount);
+      const profile = loadCanonicalProgressionProfile(db, character.profile_id);
+      if (profile.mode !== "xp" || !SUPPORTED_XP_RULESETS.has(profile.rulesProfileId)) return unpaid(amount);
       context.progression.grantCharacterXp(principalId, character.campaign_character_id, {
         amount,
         reason: `Quest reward ${rewardId}`,
@@ -562,29 +572,35 @@ export function createQuestDomainRepository(
       return `Reward claimed: ${amount} XP.`;
     }
     if (reward.kind === "item") {
-      const matches = db
-        .prepare(
-          `SELECT definition.pack_id,definition.pack_version,definition.definition_id
+      const quantity = reward.amount ?? 1;
+      if (!Number.isSafeInteger(quantity) || quantity <= 0) return narrative;
+      const itemColumns = `SELECT definition.pack_id,definition.pack_version,definition.definition_id
         FROM campaign_catalog_current_pins pin JOIN rpg_catalog_definitions definition
-          ON definition.pack_id=pin.pack_id AND definition.pack_version=pin.pack_version
-        WHERE pin.campaign_id=? AND definition.kind='item' AND definition.definition_id=? LIMIT 2`,
+          ON definition.pack_id=pin.pack_id AND definition.pack_version=pin.pack_version`;
+      let matches = db
+        .prepare(
+          `${itemColumns} WHERE pin.campaign_id=? AND definition.kind='item' AND definition.definition_id=? LIMIT 2`,
         )
-        .all(campaignId, reward.label) as Array<{ pack_id: string; pack_version: string; definition_id: string }>;
-      if (matches.length === 1) {
-        const quantity = reward.amount ?? 1;
-        if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new QuestConflictError("reward amount is invalid");
-        const match = matches[0]!;
-        grantPinnedItemV33(db, context.ids, {
-          campaignId,
-          actorId,
-          reference: { packId: match.pack_id, packVersion: match.pack_version, definitionId: match.definition_id },
-          quantity,
-          occurredAt: mutation.at,
-        });
-        return `Reward claimed: ${quantity} x ${reward.label}.`;
-      }
+        .all(campaignId, label) as Array<{ pack_id: string; pack_version: string; definition_id: string }>;
+      if (matches.length === 0)
+        matches = db
+          .prepare(
+            `${itemColumns} WHERE pin.campaign_id=? AND definition.kind='item'
+            AND lower(trim(json_extract(definition.definition_json,'$.name')))=? LIMIT 2`,
+          )
+          .all(campaignId, label.toLowerCase()) as typeof matches;
+      if (matches.length !== 1) return narrative;
+      const match = matches[0]!;
+      grantPinnedItemV33(db, context.ids, {
+        campaignId,
+        actorId,
+        reference: { packId: match.pack_id, packVersion: match.pack_version, definitionId: match.definition_id },
+        quantity,
+        occurredAt: mutation.at,
+      });
+      return `Reward claimed: ${quantity} x ${label}.`;
     }
-    return `Reward claimed: ${rewardId}.`;
+    return narrative;
   }
   function addJournal(mutation: any, text: string, visibility: "public" | "gm") {
     db.prepare("INSERT INTO quest_journal_v33 VALUES(?,?,?,?,?,?,?)").run(
