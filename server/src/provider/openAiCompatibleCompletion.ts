@@ -156,12 +156,15 @@ export class ProviderHttpError extends ProviderCompletionError {
   /** HTTP status returned by the provider. */
   readonly status: number;
   readonly retryAfter: string | null;
+  /** Redacted, bounded provider error body; empty when the provider returned no body. */
+  readonly detail: string;
 
   constructor(status: number, detail: string, apiKey = "", retryAfter: string | null = null) {
     const safeDetail = redactSensitiveExcerpt(detail, apiKey);
     super(`Provider completion HTTP ${status}${safeDetail ? `: ${safeDetail}` : ""}`);
     this.status = status;
     this.retryAfter = retryAfter;
+    this.detail = safeDetail;
   }
 }
 

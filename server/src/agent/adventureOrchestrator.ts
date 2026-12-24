@@ -35,7 +35,7 @@ import {
 import { getPromptPreset } from "../presets.js";
 import {
   callSystemOne,
-  completeWithProvider,
+  completeWithTransientRetry,
   type CompletionMessage,
   type ProviderCompletionInput,
   type ProviderCompletionResult,
@@ -122,7 +122,9 @@ export interface AdventureAgentDependencies {
 }
 
 const productionDependencies: AdventureAgentDependencies = {
-  complete: completeWithProvider,
+  // Transient retries only for provably unprocessed failures; no fallback model, because the adventure
+  // provider claim records the requested model before dispatch (see docs/provider-hardening.md).
+  complete: (input) => completeWithTransientRetry(input),
   getProvider: getProviderSettings,
   getHarness: getHarnessSettings,
   now: () => new Date(),

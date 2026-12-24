@@ -8,7 +8,7 @@ import {
 } from "@velvet/contracts";
 import {
   callSystemOne,
-  completeWithProvider,
+  completeWithTransientRetry,
   ProviderHttpError,
   ProviderTransportError,
   rejectsToolResultReplay,
@@ -59,7 +59,9 @@ import { dmReadToolSchemas, parseDmReadCall, type DmReadToolRequest } from "./dm
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 
 const dependencies: AdventureAgentDependencies = {
-  complete: completeWithProvider,
+  // Transient retries only for provably unprocessed failures; no fallback model, because the DM claim
+  // records the requested model before dispatch (see docs/provider-hardening.md).
+  complete: (input) => completeWithTransientRetry(input),
   getProvider: getProviderSettings,
   getHarness: getHarnessSettings,
   now: () => new Date(),
