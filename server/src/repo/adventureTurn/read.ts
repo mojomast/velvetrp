@@ -198,6 +198,20 @@ const receipts = (db: Database, campaignId: string, turnId: string) => {
     sourceTurnId: root,
     linkedAt: row.occurred_at,
   }));
+  const attempts = (
+    db
+      .prepare(
+        "SELECT command_id,committed_at occurred_at FROM turn_attempt_executions WHERE campaign_id=? AND turn_id=? AND state='committed'",
+      )
+      .all(campaignId, root) as Array<{ command_id: string; occurred_at: string }>
+  ).map((row) => ({
+    linkId: `attempt-${row.command_id}`,
+    campaignId,
+    commandId: row.command_id,
+    proposalId: null,
+    sourceTurnId: root,
+    linkedAt: row.occurred_at,
+  }));
   const rootRow = db
     .prepare("SELECT timeline_id,actor_id FROM adventure_turns WHERE campaign_id=? AND id=?")
     .get(campaignId, root) as { timeline_id: string; actor_id: string } | undefined;
@@ -272,6 +286,7 @@ const receipts = (db: Database, campaignId: string, turnId: string) => {
       ...exactActions,
       ...commerce,
       ...journeys,
+      ...attempts,
     ].sort((left, right) => left.linkedAt.localeCompare(right.linkedAt) || left.linkId.localeCompare(right.linkId)),
     recoverableCount: recoverable.length,
     approvedCount: proposals.length,
@@ -283,7 +298,8 @@ const receipts = (db: Database, campaignId: string, turnId: string) => {
       inventory.length +
       exactActions.length +
       commerce.length +
-      journeys.length,
+      journeys.length +
+      attempts.length,
   };
 };
 

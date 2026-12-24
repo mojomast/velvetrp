@@ -71,6 +71,7 @@ type CampaignHistoryRepository = Pick<
       revisionAfter: number;
       occurredAt: string;
     } | null;
+    getAttemptPublicReceipt?: Repository["getAttemptPublicReceipt"];
     getActorJourneyPublicReceipt?: (
       principalId: string,
       campaignId: string,
@@ -593,6 +594,11 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
                 occurredAt: journey.occurredAt,
               },
             }),
+          );
+        const attempt = repository.getAttemptPublicReceipt?.(LOCAL_OWNER, campaignId, request.params.commandId);
+        if (attempt)
+          return reply.send(
+            campaignHistoryHttpPublicReceiptResponseSchema.parse({ receipt: { kind: "attempt", ...attempt } }),
           );
         const administration = repository.getCampaignAdministrationReceipt(
           LOCAL_OWNER,

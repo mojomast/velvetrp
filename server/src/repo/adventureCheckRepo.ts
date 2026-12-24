@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
-import { canonicalAgentJson, resourceIdSchema, utcIsoTimestampSchema } from "@velvet/contracts";
+import {
+  canonicalAgentJson,
+  resourceIdSchema,
+  utcIsoTimestampSchema,
+  type AttemptCheckRequest,
+} from "@velvet/contracts";
 import { z } from "zod";
 import type { M16Dependencies } from "./effectRepo.js";
 import {
@@ -79,7 +84,25 @@ export type AdventureCheckPublicReceipt = {
   occurredAt: string;
 };
 
+export type AttemptCheckResult = {
+  ability: string;
+  skill: string | null;
+  difficulty: string;
+  dc: number;
+  total: number;
+  outcome: "success" | "failure";
+};
+export type AttemptCheckSheet = {
+  abilities: Record<string, number>;
+  proficientSkills: string[];
+  level: number;
+};
+
 export interface AdventureCheckRepository {
+  /** Null when the turn's sheet cannot support server-resolved checks. */
+  getAdventureAttemptCheckSheet(principalId: string, turnId: string): AttemptCheckSheet | null;
+  /** Rolls with server dice and sheet math; returns null when the check is not supported. */
+  rollAdventureAttemptCheck(principalId: string, turnId: string, check: AttemptCheckRequest): AttemptCheckResult | null;
   generateAdventureCheckCandidates(principalId: string, turnId: string): ProviderSafeAdventureCheckCandidate[];
   executeAdventureCheckCandidate(
     principalId: string,
@@ -368,6 +391,18 @@ function requireCurrentCheckCandidate(
  * execution row, advancing the actor check revision and propagating observations. Both origins
  * share every receipt rule; only the provenance written beside the row differs.
  */
+const skillProficient = (snapshot: SheetSnapshot, skillId: string) =>
+  [...snapshot.proficiencies].some((entry) => entry === skillId || entry.endsWith(`-${skillId}`));
+
+function rollDice(deps: M16Dependencies, mode: string) {
+  const values = Array.from({ length: mode === "normal" ? 1 : 2 }, () => deps.rng.integer(1, 21));
+  if (values.some((value) => !Number.isInteger(value) || value < 1 || value > 20))
+    throw new Error("check RNG returned an out-of-range die");
+  const keptValue =
+    mode === "advantage" ? Math.max(...values) : mode === "disadvantage" ? Math.min(...values) : values[0]!;
+  return { values, keptValue };
+}
+
 function commitCheckExecution(
   db: DatabaseDriver.Database,
   deps: M16Dependencies,
@@ -380,16 +415,7 @@ function commitCheckExecution(
   },
 ): { commandId: string; receipt: AdventureCheckPublicReceipt } {
   const { candidate, current, provenance } = input;
-  const count = candidate.roll_mode === "normal" ? 1 : 2;
-  const values = Array.from({ length: count }, () => deps.rng.integer(1, 21));
-  if (values.some((value) => !Number.isInteger(value) || value < 1 || value > 20))
-    throw new Error("check RNG returned an out-of-range die");
-  const keptValue =
-    candidate.roll_mode === "advantage"
-      ? Math.max(...values)
-      : candidate.roll_mode === "disadvantage"
-        ? Math.min(...values)
-        : values[0]!;
+  const { values, keptValue } = rollDice(deps, candidate.roll_mode);
   let kept = false;
   const rolls = values.map((value) => ({ value, kept: !kept && value === keptValue ? (kept = true) : false }));
   const binding = resolveCampaignRuleset(db, current.campaignId);
@@ -498,6 +524,42 @@ export function createAdventureCheckRepository(
   guard: () => void,
 ): AdventureCheckRepository {
   return {
+    getAdventureAttemptCheckSheet(principalId, turnId) {
+      guard();
+      const snapshot = sheetSnapshot(db, principalId, turnId);
+      return snapshot
+        ? {
+            abilities: { ...snapshot.scores },
+            proficientSkills: SKILLS.filter(([id]) => skillProficient(snapshot, id)).map(([id]) => id),
+            level: snapshot.level,
+          }
+        : null;
+    },
+    rollAdventureAttemptCheck(principalId, turnId, check) {
+      guard();
+      const snapshot = sheetSnapshot(db, principalId, turnId);
+      const difficulty = DIFFICULTIES.find(({ id }) => id === check.difficulty);
+      const skill = check.skill === null ? null : SKILLS.find(([id]) => id === check.skill);
+      if (!snapshot || !difficulty || skill === undefined) return null;
+      // A named skill fixes its ability; the model cannot pair it with a better score.
+      const ability = skill ? skill[2] : check.ability;
+      const binding = resolveCampaignRuleset(db, snapshot.campaignId);
+      const resolved = binding.module.resolveCheck({
+        d20: rollDice(deps, check.mode).keptValue,
+        abilityScore: snapshot.scores[ability],
+        proficiencyBonus:
+          skill && skillProficient(snapshot, skill[0]) ? binding.module.proficiencyBonus(snapshot.level) : 0,
+        dc: difficulty.value,
+      });
+      return {
+        ability: ABILITY_NAMES[ability],
+        skill: skill ? skill[1] : null,
+        difficulty: difficulty.name,
+        dc: difficulty.value,
+        total: resolved.total,
+        outcome: resolved.total >= difficulty.value ? "success" : "failure",
+      };
+    },
     generateAdventureCheckCandidates(principalIdInput, turnIdInput) {
       guard();
       const principalId = resourceIdSchema.parse(principalIdInput),
@@ -554,11 +616,7 @@ export function createAdventureCheckRepository(
           for (const spec of specs)
             for (const difficulty of DIFFICULTIES)
               for (const mode of MODES) {
-                const proficient =
-                  spec.skillId !== null &&
-                  [...snapshot.proficiencies].some(
-                    (entry) => entry === spec.skillId || entry.endsWith(`-${spec.skillId}`),
-                  );
+                const proficient = spec.skillId !== null && skillProficient(snapshot, spec.skillId);
                 const evidence = frame(snapshot, {
                   ...spec,
                   difficultyRef: difficulty.id,

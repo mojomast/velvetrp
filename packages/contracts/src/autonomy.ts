@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resourceIdSchema, utcIsoTimestampSchema } from "./domain-primitives.js";
+import { worldEffectListSchema } from "./world-effects.js";
 
 export const campaignAutonomyLevelSchema = z.enum(["assisted", "autopilot", "full"]);
 export type CampaignAutonomyLevel = z.infer<typeof campaignAutonomyLevelSchema>;
@@ -45,3 +46,34 @@ export const worldStateProjectionSchema = z
   })
   .strict();
 export type WorldStateProjection = z.infer<typeof worldStateProjectionSchema>;
+
+export const attemptRulingKindSchema = z.enum(["conversation", "automatic", "check", "impossible", "clarify"]);
+export type AttemptRulingKind = z.infer<typeof attemptRulingKindSchema>;
+
+/** A requested check names only its shape; the server owns modifiers, DC, dice and totals. */
+export const attemptCheckRequestSchema = z
+  .object({
+    ability: z.enum(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]),
+    skill: z.string().trim().min(1).max(40).nullable(),
+    difficulty: z.enum(["very-easy", "easy", "medium", "hard", "very-hard", "nearly-impossible"]),
+    mode: z.enum(["normal", "advantage", "disadvantage"]),
+  })
+  .strict();
+export type AttemptCheckRequest = z.infer<typeof attemptCheckRequestSchema>;
+
+export const attemptRulingSchema = z
+  .object({
+    kind: attemptRulingKindSchema,
+    summary: z.string().trim().min(1).max(200),
+    reason: z.string().trim().max(300),
+    steps: z.array(z.string().trim().min(1).max(200)).max(5).optional(),
+    check: attemptCheckRequestSchema.nullable(),
+    effectsOnSuccess: worldEffectListSchema,
+    effectsOnFailure: worldEffectListSchema,
+  })
+  .strict()
+  .refine((value) => (value.kind === "check") === (value.check !== null), {
+    message: "a check ruling, and only a check ruling, names a check",
+    path: ["check"],
+  });
+export type AttemptRuling = z.infer<typeof attemptRulingSchema>;
