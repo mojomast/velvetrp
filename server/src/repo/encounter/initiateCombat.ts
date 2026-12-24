@@ -78,6 +78,7 @@ export type CombatInitiationFailureCode =
   | "COMBAT_INITIATION_TARGET_NOT_FOUND"
   | "COMBAT_INITIATION_NPC_UNRESOLVABLE"
   | "COMBAT_INITIATION_ACTIVE_ENCOUNTER"
+  | "COMBAT_INITIATION_ACTOR_UNFIT"
   | "COMBAT_INITIATION_CONFLICT";
 
 /** Raised when target-initiated combat cannot be materialized or started. */
@@ -200,6 +201,9 @@ function asInitiationError(error: unknown): CombatInitiationError | null {
     return new CombatInitiationError("COMBAT_INITIATION_CONFLICT", error.message);
   }
   if (error instanceof EncounterConflictError) {
+    if (error.message.includes("prepared actor health")) {
+      return new CombatInitiationError("COMBAT_INITIATION_ACTOR_UNFIT", "a combatant is in no state to fight");
+    }
     if (
       /already has an open encounter|already in an active encounter|already has an active encounter/.test(error.message)
     ) {
@@ -321,6 +325,8 @@ export function initiateCombatFromTarget(
             `SELECT ally.actor_id FROM campaign_actor_locations_v28 origin
         JOIN campaign_actor_locations_v28 ally ON ally.campaign_id=origin.campaign_id
           AND ally.session_id=origin.session_id AND ally.location_id=origin.location_id
+        JOIN rpg_actor_resources health ON health.campaign_id=ally.campaign_id
+          AND health.actor_id=ally.actor_id AND health.name='health' AND health.current>0
         WHERE origin.campaign_id=? AND origin.session_id=? AND origin.actor_id=? AND ally.actor_id<>?
         ORDER BY ally.actor_id`,
           )
@@ -364,32 +370,37 @@ export function initiateCombatFromTarget(
       if (!replay) {
         if (
           db
-            .prepare("SELECT 1 FROM encounter WHERE session_id=? AND status IN ('preparing','active') LIMIT 1")
+            // A prepared, unstarted encounter does not block: it stays untouched and startable later.
+            .prepare("SELECT 1 FROM encounter WHERE session_id=? AND status='active' LIMIT 1")
             .get(sessionId)
         ) {
           throw new CombatInitiationError(
             "COMBAT_INITIATION_ACTIVE_ENCOUNTER",
-            "session already has an open encounter",
+            "session already has an active encounter",
           );
         }
         if (
           db
             .prepare(
               `SELECT 1 FROM combatant participant JOIN encounter combat USING(encounter_id)
-        WHERE participant.campaign_id=? AND participant.actor_id=? AND combat.status IN ('preparing','active') LIMIT 1`,
+        WHERE participant.campaign_id=? AND participant.actor_id=? AND combat.status='active' LIMIT 1`,
             )
             .get(campaignId, actorId)
         ) {
           throw new CombatInitiationError(
             "COMBAT_INITIATION_ACTIVE_ENCOUNTER",
-            "initiating actor is already in an open encounter",
+            "initiating actor is already in an active encounter",
           );
         }
       }
 
       let encounterId: string;
       try {
-        const created = createCreateLifecycleEncounter(db, deps)(authority, campaignId, createRequest);
+        const created = createCreateLifecycleEncounter(db, deps, { allowPreparedSibling: true })(
+          authority,
+          campaignId,
+          createRequest,
+        );
         encounterId = created.encounter.encounterId;
         // Label the materialized enemy with the NPC's public name before the
         // start command generates the tactical map. The combat tracker and the

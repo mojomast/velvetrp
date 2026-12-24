@@ -698,6 +698,8 @@ export function holdNarrationIsWarranted(
   declaration: string,
   presentNpcNames: readonly string[] = [],
 ): boolean {
+  // A refused attack was already recognised as one, even for verbs outside the intent vocabulary.
+  if (hold.reason === "combat-refused") return true;
   return Boolean(hold.suggestedNextStep) && declarationNamesConcreteAction(declaration, presentNpcNames);
 }
 
@@ -720,7 +722,9 @@ export function deliberateHoldNarration(
   presentNpcNames: readonly string[] = [],
   context?: NarrationFallbackContext,
 ): string | null {
-  if (!hold || !declarationNamesConcreteAction(declaration, presentNpcNames)) return null;
+  if (!hold) return null;
+  if (hold.reason === "combat-refused") return holdNarration(hold);
+  if (!declarationNamesConcreteAction(declaration, presentNpcNames)) return null;
   if (holdNarrationIsWarranted(hold, declaration, presentNpcNames)) return holdNarration(hold);
   if (!values.length) return null;
   const mergedContext: NarrationFallbackContext = { ...context };

@@ -146,6 +146,7 @@ export const adventureNarrationHoldReasonSchema = z.enum([
   "pending-compound-step",
   "no-advertised-match",
   "unknown-person",
+  "combat-refused",
 ]);
 /** Closed narration outcome vocabulary used by playtests to separate holds from gate failures. */
 export const adventureNarrationOutcomeSchema = z.enum([

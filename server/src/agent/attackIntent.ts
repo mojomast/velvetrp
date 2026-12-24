@@ -3,8 +3,8 @@
  *
  * The detector answers one narrow question: does this declaration attack one specific visible
  * target? It is deliberately conservative. A match requires both a violent verb and a reference
- * to a candidate's public name; roles, pronouns, descriptions, and fuzzy identity guesses never
- * match. The module reads no persistence and holds no state, so the same declaration and
+ * to a candidate's public name (or a bare him/her/them when only one candidate exists); roles,
+ * descriptions, and fuzzy identity guesses never match. The module reads no persistence and holds no state, so the same declaration and
  * candidate list always produce the same answer.
  */
 import type { CombatInitiationCandidate } from "../repo/encounter/encounterReadRepo.js";
@@ -76,8 +76,14 @@ function escapeRegExp(value: string): string {
 
 /** Case-insensitive whole-word phrase match: `Hob` matches `Hob's ferry` but never `Hobgoblin`. */
 function containsBoundedPhrase(declaration: string, phrase: string): boolean {
-  if (phrase.length === 0) return false;
-  return new RegExp(`^(?:the\\s+)?${escapeRegExp(phrase)}(?![\\p{L}\\p{N}])`, "u").test(declaration);
+  return textAfterPhrase(declaration, phrase) !== null;
+}
+
+/** The text following a leading whole-word phrase (after an optional `the`), or null. */
+function textAfterPhrase(declaration: string, phrase: string): string | null {
+  if (phrase.length === 0) return null;
+  const match = new RegExp(`^(?:the\\s+)?${escapeRegExp(phrase)}(?![\\p{L}\\p{N}])`, "u").exec(declaration);
+  return match ? declaration.slice(match[0].length).trim() : null;
 }
 
 /** Regular finite forms of one verb head: attacks/attacked/attacking, stabs/stabbed/stabbing. */
@@ -108,25 +114,85 @@ function attackVerbForms(verb: string): string[] {
   return [...heads].map((form) => `${form}${suffix}`);
 }
 
-const ATTACK_VERB_PATTERN = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:${ATTACK_VERBS.flatMap(attackVerbForms)
+/** Further physical attacks recognised beside {@link ATTACK_VERBS}. */
+const EXTRA_ATTACK_VERBS: readonly string[] = Object.freeze(["lunge at", "tackle", "shove", "headbutt", "stab at"]);
+
+function verbAlternation(verbs: readonly string[]): string {
+  return verbs
+    .flatMap(attackVerbForms)
     .sort((left, right) => right.length - left.length)
     .map(escapeRegExp)
-    .join("|")})(?![\\p{L}\\p{N}])`,
+    .join("|");
+}
+
+const ATTACK_VERB_PATTERN = new RegExp(
+  `^(?:${verbAlternation([...ATTACK_VERBS, ...EXTRA_ATTACK_VERBS])})(?![\\p{L}\\p{N}])`,
   "u",
 );
+
+/** `throw my mug at`, `shoot an arrow at`, `swing my axe at`: the target follows `at`. */
+const WEAPON_AT_PATTERN = new RegExp(
+  `^(?:${verbAlternation(["throw", "hurl", "fling", "shoot", "fire", "loose", "swing", "slash", "stab", "thrust", "lunge"])})` +
+    ` (?:my|a|an|the) (?!(?:[\\p{L}-]+ ){0,2}?(?:glance|look|smile|wink|kiss|grin|nod|party|question)s?\\b)` +
+    `(?:[\\p{L}-]+ ){1,3}?at(?![\\p{L}\\p{N}])`,
+  "u",
+);
+
+const ADVERBS =
+  "(?:(?:suddenly|then|now|quickly|quietly|silently|immediately|swiftly|angrily|viciously|savagely|simply|just)\\b,? )*";
+const LEADING_ADVERBS = new RegExp(`^${ADVERBS}`, "u");
+const SUBJECT_PATTERN = new RegExp(`^i(?:['’]ll| will| am| try to| attempt to)? ${ADVERBS}`, "u");
+/** Readying a weapon first (`draw my sword and ...`) is part of the same attack. */
+const READY_PREAMBLE = new RegExp(
+  `^(?:draw|unsheathe|ready|raise|grab|pull out|take out) (?:my|a|an|the) (?:[\\p{L}-]+ ){1,3}?and (?:then )?${ADVERBS}`,
+  "u",
+);
+/** Objects that turn a violent verb into an idiom (`hit it off`, `strike a deal`, `kick back`). */
+const IDIOM_OBJECT =
+  /^(?:it off|back|off|up|out|in|for|with|the road|the hay|the sack|the books|a deal|a bargain|a match|a chord|a pose|a balance|camp)\b/u;
+/** After the target name these mean something was given or said, not an attack (`shoot Mara a smile`). */
+const NON_ATTACK_TAIL = /^(?:a|an|some|up|as|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/u;
+const PRONOUN_OBJECT = /^(?:him|her|them)(?=$| ?[.!,]| (?:with|using)\b)/u;
+
+/** The text following a declared attack by the player, or null when no attack is declared. */
+function attackObject(declaration: string): string | null {
+  if (typeof declaration !== "string") return null;
+  let text = normalize(declaration).replace(/\s+/gu, " ").trim().replace(LEADING_ADVERBS, "");
+  const subject = SUBJECT_PATTERN.exec(text);
+  if (subject) text = text.slice(subject[0].length).replace(READY_PREAMBLE, "");
+  // Fail closed: dialogue, negation and hypothetical violence are not consent to combat.
+  if (
+    /[?\u201c\u201d"]|\b(?:not|never|no|if|unless|would|could|might|ask|asks|say|says|said|who|whether|and|or)\b|\b(?:don['’]t|won['’]t|can['’]t)\b/u.test(
+      text,
+    )
+  )
+    return null;
+  const verb = WEAPON_AT_PATTERN.exec(text) ?? ATTACK_VERB_PATTERN.exec(text);
+  if (!verb) return null;
+  const object = text.slice(verb[0].length).trim();
+  return IDIOM_OBJECT.test(object) ? null : object;
+}
+
+/** True when the player declares an attack, whether or not a visible target can be resolved. */
+export function declaresAttack(declaration: string): boolean {
+  const object = attackObject(declaration);
+  return object !== null && !/\ba (?:smile|look|glance|wink|kiss|grin|nod)\b/u.test(object);
+}
 
 /** 0 = no reference, 1 = one distinctive name word, 2 = the full public name. */
 function candidateNameMatch(declaration: string, candidateName: string): 0 | 1 | 2 {
   const name = normalize(candidateName).replace(/\s+/gu, " ").trim();
   if (name.length === 0) return 0;
-  if (containsBoundedPhrase(declaration, name)) return 2;
+  // Something given or said to the named person (`shoot Mara Voss a smile`) is not an attack.
+  const afterName = textAfterPhrase(declaration, name);
+  if (afterName !== null) return NON_ATTACK_TAIL.test(afterName) ? 0 : 2;
   const tokens = [...new Set(name.match(WORD_PATTERN) ?? [])];
   return tokens.some(
     (token) =>
       token.length >= MIN_NAME_REFERENCE_LENGTH &&
       !NAME_TOKEN_STOPWORDS.has(token) &&
-      containsBoundedPhrase(declaration, token),
+      containsBoundedPhrase(declaration, token) &&
+      !NON_ATTACK_TAIL.test(textAfterPhrase(declaration, token)!),
   )
     ? 1
     : 0;
@@ -146,21 +212,8 @@ export function detectAttackTarget(
   declaration: string,
   candidates: readonly CombatInitiationCandidate[],
 ): CombatInitiationCandidate | null {
-  if (typeof declaration !== "string" || declaration.trim().length === 0) return null;
-  const normalized = normalize(declaration).replace(/\s+/gu, " ").trim();
-  // Fail closed: dialogue, negation and hypothetical violence are not consent to combat.
-  if (
-    /[?\u201c\u201d"]|\b(?:not|never|no|if|unless|would|could|might|ask|asks|say|says|said|who|whether|and|or)\b|\b(?:don['’]t|won['’]t|can['’]t)\b/u.test(
-      normalized,
-    )
-  )
-    return null;
-  const verb = ATTACK_VERB_PATTERN.exec(normalized);
-  if (!verb) return null;
-  const prefix = normalized.slice(0, verb.index).trim();
-  if (!/^(?:i(?:\s+(?:will|am|try to|attempt to))?\s*)?$/u.test(prefix)) return null;
   // Only names in the attack's object can be targets; never names in its subject.
-  const object = normalized.slice(verb.index + verb[0].length).trim();
+  const object = attackObject(declaration);
   if (!object || /[\p{L}]['’]s\b/u.test(object)) return null;
 
   const unique = new Map<string, CombatInitiationCandidate>();
@@ -168,6 +221,7 @@ export function detectAttackTarget(
     if (typeof candidate?.id !== "string" || candidate.id.length === 0 || typeof candidate.name !== "string") continue;
     unique.set(`${candidate.kind}:${candidate.id}`, candidate);
   }
+  if (PRONOUN_OBJECT.test(object)) return unique.size === 1 ? [...unique.values()][0]! : null;
   const scored = [...unique.values()]
     .map((candidate) => ({ candidate, strength: candidateNameMatch(object, candidate.name) }))
     .filter((match) => match.strength > 0);

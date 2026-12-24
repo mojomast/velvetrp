@@ -87,9 +87,10 @@ import { isDirectDeclarationAttempt, isRoutineObservationDeclaration } from "./d
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 import { detectAttackTarget } from "./attackIntent.js";
+import { CombatInitiationError, type CombatInitiationFailureCode } from "../repo/encounter/initiateCombat.js";
 // The pure detector is a sibling module, re-exported here so callers that already import the
 // adventure orchestrator can reach the same single vocabulary and matcher.
-export { ATTACK_VERBS, detectAttackTarget } from "./attackIntent.js";
+export { ATTACK_VERBS, declaresAttack, detectAttackTarget } from "./attackIntent.js";
 
 const OWNER = "local-owner";
 const digest = (...parts: string[]) => createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 48);
@@ -825,16 +826,22 @@ function privateTurn(repository: Repository, turnId: string): PrivateAdventureTu
   return value;
 }
 
+/** What happened when a declaration was offered to the combat lifecycle. */
+export type CombatDeclarationResult =
+  | { status: "no-target" }
+  | { status: "started" }
+  | { status: "refused"; targetName: string; code: CombatInitiationFailureCode | "COMBAT_INITIATION_UNEXPECTED" };
+
 /**
  * Materializes and starts combat for one original player declaration that attacks a visible
  * target while no encounter is active. The encounter lifecycle service owns authorization,
  * template pinning, initiative, turn economy, and the automatic tactical map; this helper only
  * decides that the declaration is an attack and which visible target it names. The idempotency
  * key is derived from the turn and target, so re-entering the same turn can never create a
- * second encounter. Every failure (no match, unauthorized initiator, unknown target, active
- * encounter, conflict) is swallowed so the turn falls through to the unchanged non-combat flow.
+ * second encounter. A refusal of a clearly named target is reported, never thrown.
  */
-function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdventureTurn): boolean {
+function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdventureTurn): CombatDeclarationResult {
+  let target: ReturnType<typeof detectAttackTarget>;
   try {
     const candidates = repository.listCombatInitiationCandidates(
       turn.principalId,
@@ -842,8 +849,12 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
       turn.sessionId,
       turn.actorId,
     );
-    const target = detectAttackTarget(turn.declaration, candidates);
-    if (!target) return false;
+    target = detectAttackTarget(turn.declaration, candidates);
+  } catch {
+    return { status: "no-target" };
+  }
+  if (!target) return { status: "no-target" };
+  try {
     repository.initiateCombatFromTarget(turn.principalId, {
       campaignId: turn.campaignId,
       sessionId: turn.sessionId,
@@ -851,10 +862,35 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
       target: target.kind === "npc" ? { kind: "npc", npcId: target.id } : { kind: "actor", actorId: target.id },
       idempotencyKey: key("initiate-combat", turn.turnId, target.kind, target.id),
     });
-    return true;
-  } catch {
-    return false;
+    return { status: "started" };
+  } catch (error) {
+    return {
+      status: "refused",
+      targetName: target.name,
+      code: error instanceof CombatInitiationError ? error.code : "COMBAT_INITIATION_UNEXPECTED",
+    };
   }
+}
+
+/** Player-readable hold for a refused attack; never echoes internal error text. */
+function combatRefusedHold(refusal: Extract<CombatDeclarationResult, { status: "refused" }>): AdventureHold {
+  const name = refusal.targetName;
+  const [why, next] =
+    refusal.code === "COMBAT_INITIATION_ACTIVE_ENCOUNTER"
+      ? ["another fight is already under way", "Finish the current fight first"]
+      : refusal.code === "COMBAT_INITIATION_ACTOR_UNFIT"
+        ? ["someone in the fight is in no state to fight", "Recover before attacking again"]
+        : refusal.code === "COMBAT_INITIATION_NPC_UNRESOLVABLE"
+          ? [`${name} has no combat statistics in this campaign`, "Try a different approach"]
+          : refusal.code === "COMBAT_INITIATION_TARGET_NOT_FOUND"
+            ? [`${name} is not available to fight`, "Choose a target who is here"]
+            : ["the game could not set up the encounter", "Try again or choose a different approach"];
+  return {
+    reason: "combat-refused",
+    message: `Your attack on ${name} did not start a fight: ${why}.`,
+    suggestedNextStep: next,
+    suggestedCandidateId: null,
+  };
 }
 
 /**
@@ -1589,7 +1625,12 @@ export function locationBoundCandidatesAllowed(reference: DeclarationLocationRef
 /** The bounded machine description of a deliberate provider hold. */
 export interface AdventureHold {
   reason:
-    "location-mismatch" | "already-at-location" | "pending-compound-step" | "no-advertised-match" | "unknown-person";
+    | "location-mismatch"
+    | "already-at-location"
+    | "pending-compound-step"
+    | "no-advertised-match"
+    | "unknown-person"
+    | "combat-refused";
   message: string;
   suggestedNextStep: string | null;
   suggestedCandidateId: string | null;
@@ -2539,15 +2580,25 @@ export async function orchestrateAdventureTurn(
   // attacks a visible target while no encounter is active materializes and starts the encounter
   // through the existing lifecycle service. On success the snapshot is re-read so the rest of
   // this turn already sees the active encounter, its legal combat actions, and the automatic
-  // tactical map. A declaration that matches no target, an unauthorized initiator, or any typed
-  // initiation failure falls through to the unchanged non-combat flow.
-  if (
+  // tactical map. A declaration that matches no target or an unauthorized initiator falls through
+  // to the unchanged non-combat flow; any other refusal is held with a player-readable reason.
+  const combatStart: CombatDeclarationResult =
     snapshot.audience.kind === "player" &&
     snapshot.audience.actorId === turn.actorId &&
     snapshot.authority.control !== "none" &&
-    !snapshot.encounter &&
-    initiateCombatFromDeclaration(repository, turn)
-  ) {
+    !snapshot.encounter
+      ? initiateCombatFromDeclaration(repository, turn)
+      : { status: "no-target" };
+  // An unauthorized initiator falls through unchanged: a hold would confirm what the attacker may see.
+  if (combatStart.status === "refused" && combatStart.code !== "COMBAT_INITIATION_FORBIDDEN") {
+    return {
+      turn: privateTurn(repository, turn.turnId),
+      outcome: "completed",
+      limitations: ADVENTURE_TOOL_LIMITATIONS,
+      hold: combatRefusedHold(combatStart),
+    };
+  }
+  if (combatStart.status === "started") {
     try {
       selectedContext = selectAudience(repository, turn);
       snapshot = selectedContext.snapshot;

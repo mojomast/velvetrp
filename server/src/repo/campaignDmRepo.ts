@@ -881,7 +881,8 @@ export function createCampaignDmRepository(
     const graph = story?.story && "nodes" in story.story ? story.story : null;
     const safety = services.getSessionZeroSafetyPolicy(g, c);
     const encounters = (services.listEncounters(g, c) ?? []).filter((e) => e.sessionId === s);
-    const open = encounters.find((e) => e.status === "preparing" || e.status === "active");
+    // A running fight outranks a prepared, unstarted one; both may exist in one session.
+    const open = encounters.find((e) => e.status === "active") ?? encounters.find((e) => e.status === "preparing");
     const bindings: Binding[] = [],
       blockers: string[] = [];
     const add = (
