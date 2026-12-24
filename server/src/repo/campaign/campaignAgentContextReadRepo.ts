@@ -268,6 +268,8 @@ export function createCampaignAgentContextReadRepository(
           LEFT JOIN campaign_locations_v28 location ON location.campaign_id=presence.campaign_id
             AND location.location_id=presence.location_id
            WHERE presence.campaign_id=? AND presence.session_id=? AND presence.state='present'
+             AND NOT EXISTS (SELECT 1 FROM world_entity_status unavailable WHERE unavailable.campaign_id=presence.campaign_id
+               AND unavailable.entity_kind='npc' AND unavailable.entity_id=presence.npc_id AND unavailable.status<>'alive')
              AND (?='dm' OR NOT EXISTS (SELECT 1 FROM campaign_generation_accepted_artifacts_v52 generated
                WHERE generated.campaign_id=npc.campaign_id AND generated.server_resource_id=npc.npc_id
                  AND generated.artifact_kind='npc' AND generated.visibility='gm'))
@@ -294,7 +296,10 @@ export function createCampaignAgentContextReadRepository(
         audience.kind === "dm"
           ? db
               .prepare(
-                `SELECT DISTINCT location.location_id,location.public_name,location.public_description FROM campaign_actor_locations_v28 actor_location
+                `SELECT DISTINCT location.location_id,location.public_name,location.public_description,
+              (SELECT status.status FROM world_entity_status status WHERE status.campaign_id=location.campaign_id
+                AND status.entity_kind='location' AND status.entity_id=location.location_id) location_status
+            FROM campaign_actor_locations_v28 actor_location
             JOIN campaign_locations_v28 location ON location.campaign_id=actor_location.campaign_id AND location.location_id=actor_location.location_id
             WHERE actor_location.campaign_id=? AND actor_location.session_id=?
             ORDER BY location.public_name COLLATE BINARY,location.location_id COLLATE BINARY LIMIT 12`,
@@ -303,7 +308,10 @@ export function createCampaignAgentContextReadRepository(
           : audience.kind === "player" && targetActorId
             ? db
                 .prepare(
-                  `SELECT location.location_id,location.public_name,location.public_description FROM campaign_actor_locations_v28 current
+                  `SELECT location.location_id,location.public_name,location.public_description,
+                (SELECT status.status FROM world_entity_status status WHERE status.campaign_id=location.campaign_id
+                  AND status.entity_kind='location' AND status.entity_id=location.location_id) location_status
+              FROM campaign_actor_locations_v28 current
               JOIN campaign_locations_v28 location ON location.campaign_id=current.campaign_id AND location.location_id=current.location_id
               WHERE current.campaign_id=? AND current.session_id=? AND current.actor_id=?
                 AND location.visibility<>'gm' AND EXISTS(SELECT 1 FROM campaign_location_discoveries_v28 discovery
@@ -315,8 +323,11 @@ export function createCampaignAgentContextReadRepository(
                 )
                 .all(campaign, sessionId, targetActorId, principal)
             : [];
-      const visibleWorld = (locationRows as Array<{ public_name: string; public_description: string }>).map(
-        (row) => `${row.public_name}${row.public_description.trim() ? ` — ${row.public_description}` : ""}`,
+      const visibleWorld = (
+        locationRows as Array<{ public_name: string; public_description: string; location_status: string | null }>
+      ).map(
+        (row) =>
+          `${row.public_name}${row.location_status && row.location_status !== "intact" ? ` (${row.location_status})` : ""}${row.public_description.trim() ? ` — ${row.public_description}` : ""}`,
       );
       const currentActorLocation =
         audience.kind === "player" ? ((locationRows as Array<{ public_name: string }>)[0]?.public_name ?? null) : null;

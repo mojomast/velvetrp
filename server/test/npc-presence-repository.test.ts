@@ -715,3 +715,57 @@ describe("M5.1 NPC presence repository", () => {
     f.db.close();
   });
 });
+
+describe("world status gates NPC presence", () => {
+  const setNpcStatus = (f: Awaited<ReturnType<typeof fixture>>, npcId: string, status: string) => {
+    f.db.pragma("foreign_keys=OFF"); // the status command row is not needed to exercise the gate
+    f.db
+      .prepare(
+        `INSERT INTO world_entity_status VALUES(?,'npc',?,?,'status-test',?)
+        ON CONFLICT(campaign_id,entity_kind,entity_id) DO UPDATE SET status=excluded.status`,
+      )
+      .run(f.campaignId, npcId, status, times[0]);
+  };
+
+  it("refuses to place or move a dead NPC but still allows removing it from the scene", async () => {
+    const f = await fixture();
+    f.presence.mutateNpcPresence(
+      "local-owner",
+      f.command(f.npc.npcId, 0, "place-alive", { kind: "place", locationId: "public-hall" }),
+    ); // session revision 1
+    f.presence.mutateNpcPresence(
+      "local-owner",
+      f.command(f.secondNpc.npcId, 1, "place-second", { kind: "place", locationId: "public-hall" }),
+    ); // session revision 2
+    setNpcStatus(f, f.npc.npcId, "dead");
+    expect(() =>
+      f.presence.mutateNpcPresence(
+        "local-owner",
+        f.command(f.npc.npcId, 2, "move-dead", { kind: "move", locationId: "gm-vault" }),
+      ),
+    ).toThrow(WorldUnavailableError);
+    setNpcStatus(f, f.secondNpc.npcId, "dead");
+    expect(() =>
+      f.presence.mutateNpcPresence(
+        "local-owner",
+        f.command(f.secondNpc.npcId, 2, "place-dead-again", { kind: "place", locationId: "gm-vault" }),
+      ),
+    ).toThrow(WorldUnavailableError);
+    expect(
+      f.presence.mutateNpcPresence("local-owner", f.command(f.npc.npcId, 2, "remove-dead", { kind: "remove" })),
+    ).toMatchObject({ receipt: { kind: "remove", revisionAfter: 3 } });
+    f.db.close();
+  });
+
+  it("allows a captured NPC to be placed again", async () => {
+    const f = await fixture();
+    setNpcStatus(f, f.npc.npcId, "captured");
+    expect(
+      f.presence.mutateNpcPresence(
+        "local-owner",
+        f.command(f.npc.npcId, 0, "place-captured", { kind: "place", locationId: "public-hall" }),
+      ),
+    ).toMatchObject({ receipt: { kind: "place", revisionAfter: 1 } });
+    f.db.close();
+  });
+});

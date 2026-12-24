@@ -14,6 +14,7 @@ import {
   type M15Result,
 } from "../actorResourceRepo.js";
 import type { EconomyReadHelpers } from "./economyReadRepo.js";
+import { shopClosedReason } from "../worldState/worldEntityStatus.js";
 
 /** Raised when a principal is not a party authorized to change a trade. */
 export class EconomyAuthorizationError extends Error {
@@ -166,6 +167,8 @@ export function createEconomyWriteRepository(
       additionalActorIds: counterpart ? [counterpart] : [],
       apply: (_after, now, commandId) => {
         if (command.type === "request_purchase_quote") {
+          const closed = shopClosedReason(db, command.campaignId, command.shopId);
+          if (closed) throw new EconomyConflictError(closed);
           const stock = db
             .prepare(
               "SELECT * FROM rpg_shop_stock_v25 WHERE campaign_id=? AND shop_id=? AND item_pack_id=? AND item_pack_version=? AND item_definition_id=?",
@@ -215,6 +218,8 @@ export function createEconomyWriteRepository(
             )
             .get(command.quoteId, command.campaignId, actor) as any;
           if (!quote) throw new EconomyConflictError("quote unavailable");
+          const closed = shopClosedReason(db, command.campaignId, quote.shop_id);
+          if (closed) throw new EconomyConflictError(closed);
           if (quote.expires_at <= now) throw new QuoteExpiredError("quote expired");
           if (quote.available_quantity < quote.quantity) throw new ShopStockExhaustedError("shop stock exhausted");
           const existing = db
@@ -307,6 +312,8 @@ export function createEconomyWriteRepository(
             )
             .get(command.quoteId, command.campaignId, actor) as any;
           if (!quote) throw new EconomyConflictError("vendor quote unavailable");
+          const closed = shopClosedReason(db, command.campaignId, quote.shop_id);
+          if (closed) throw new EconomyConflictError(closed);
           if (quote.expires_at <= now) throw new QuoteExpiredError("quote expired");
           if (quote.inventory_revision !== command.expectedRevision)
             throw new EconomyConflictError("vendor quote inventory revision changed");
