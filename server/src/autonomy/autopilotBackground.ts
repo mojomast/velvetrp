@@ -73,7 +73,8 @@ async function runDirectorBeats(
   const gm = read.gmPrincipalOf(db, campaignId);
   if (!gm) return;
   const autonomy = repository.getCampaignAutonomy(gm, campaignId);
-  if (autonomy.level === "assisted") return;
+  // A truce or escape made this turn must not be undone by the Director.
+  if (autonomy.level === "assisted" || read.turnEndedFight(db, turnId)) return;
   for (let beat = 0; beat < autonomy.maxBeatsPerTurn; beat += 1) {
     if (read.activeEncounterOf(db, campaignId, sessionId)) return;
     const control = repository.getDmControl(gm, campaignId);
@@ -89,7 +90,7 @@ async function runDirectorBeats(
     await orchestrateCampaignDmBeat(repository, gm, run.runId, dependencies);
     const settled = repository.getDmRun(gm, campaignId, sessionId, run.runId);
     tickWorld(repository, campaignId, sessionId);
-    advanceCombat(repository, campaignId, sessionId);
+    advanceCombat(repository, campaignId, sessionId, turn.actorId);
     if (settled.state !== "completed") return;
   }
 }

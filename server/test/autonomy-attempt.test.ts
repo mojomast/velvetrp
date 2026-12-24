@@ -147,7 +147,7 @@ const relationship = (f: Fixture) =>
     f.campaign.id,
   );
 const commandCount = (f: Fixture) =>
-  query("SELECT 1 FROM world_effect_commands WHERE campaign_id=?", f.campaign.id).length;
+  query("SELECT 1 FROM world_effect_commands WHERE campaign_id=? AND origin<>'world-tick'", f.campaign.id).length;
 const links = (f: Fixture, turnId: string) =>
   (f.repo.getAdventureTurn(OWNER, turnId) as { receiptLinks: { linkId: string; commandId: string }[] }).receiptLinks;
 const receiptOf = (f: Fixture, turnId: string) =>

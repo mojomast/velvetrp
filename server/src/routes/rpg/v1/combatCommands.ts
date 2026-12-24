@@ -387,6 +387,7 @@ export const combatCommandsHttpRoutes: FastifyPluginAsync<CombatCommandsHttpOpti
           options.combatCommandRepositoryAccessor() as unknown as Repository,
           result.campaignId,
           combatId.data,
+          result.resolution.actingCombatantId,
         );
         if (
           result.encounterId !== combatId.data ||

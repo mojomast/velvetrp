@@ -33,6 +33,11 @@ export function isAutonomous(repository: Repository, campaignId: string): boolea
   }
 }
 
+export function isCombatTurnOf(campaignId: string, sessionId: string, actorId: string): boolean {
+  const encounter = read.activeEncounterOf(getRepositoryDatabase(), campaignId, sessionId);
+  return encounter?.combatants.find((value) => value.combatantId === encounter.currentCombatantId)?.actorId === actorId;
+}
+
 /** The hold a dead character's declaration receives at every autonomy level. */
 export function deadActorHold(campaignId: string, actorId: string) {
   try {
@@ -59,12 +64,53 @@ function partyDefeated(combatants: readonly read.AutopilotCombatant[]): boolean 
   );
 }
 
+/** Attacks the weakest living enemy in reach, otherwise passes. */
+function playAlly(
+  repository: Repository,
+  gm: string,
+  encounter: read.AutopilotEncounter,
+  state: ReturnType<Repository["getCombatState"]>,
+): void {
+  const { encounterId, revision } = encounter;
+  const foes = encounter.combatants
+    .filter((value) => value.team === "enemies" && value.status === "active")
+    .sort((left, right) => left.hitPoints - right.hitPoints);
+  const command = {
+    choices: [] as [],
+    expectedRevision: revision,
+    idempotencyKey: `autopilot-ally:${encounterId}:${revision}`,
+  };
+  for (const foe of foes) {
+    const attack = state?.legalActions.find(
+      (action) => action.kind === "attack" && action.targetIds.includes(foe.combatantId),
+    );
+    if (!attack) continue;
+    try {
+      repository.resolveCombatAction(gm, encounterId, {
+        ...command,
+        legalActionId: attack.legalActionId,
+        targetIds: [foe.combatantId],
+      });
+      return;
+    } catch {
+      // A refused attack (range, cover) leaves the revision unchanged; try the next foe or pass.
+    }
+  }
+  repository.resolveCombatAction(gm, encounterId, { ...command, legalActionId: "end-turn", targetIds: [] as string[] });
+}
+
 /**
  * Plays every server-owned step of the room's encounter until a player has a decision to make or the
- * fight is over: enemy turns, a dying character's death save, ending a spent player turn, then ending
- * the encounter, paying rewards and recording the world outcome.
+ * fight is over: enemy turns, a dying character's death save, ending a spent player turn, allied
+ * heroes other than the focus actor, then ending the encounter, paying rewards and recording the
+ * world outcome. Without a focus actor no ally is played.
  */
-export function advanceCombat(repository: Repository, campaignId: string, sessionId: string): void {
+export function advanceCombat(
+  repository: Repository,
+  campaignId: string,
+  sessionId: string,
+  focusActorId?: string,
+): void {
   if (!isAutonomous(repository, campaignId)) return;
   try {
     const db = getRepositoryDatabase();
@@ -96,7 +142,18 @@ export function advanceCombat(repository: Repository, campaignId: string, sessio
           : state?.turnEconomy && !state.turnEconomy.action.available
             ? { legalActionId: "end-turn", kind: "end" }
             : null;
-      if (!forced) break;
+      if (!forced) {
+        if (
+          !focusActorId ||
+          !current.actorId ||
+          current.actorId === focusActorId ||
+          current.team !== "allies" ||
+          !read.isPlayableAlly(db, campaignId, current.actorId, focusActorId)
+        )
+          break;
+        playAlly(repository, gm, encounter, state);
+        continue;
+      }
       repository.resolveCombatAction(gm, encounterId, {
         legalActionId: forced.legalActionId,
         targetIds: [],
@@ -148,7 +205,7 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
   if (!defeat) claimRewards(repository, campaignId, encounterId, gm);
   for (const enemy of combatants) {
     if (enemy.kind !== "enemy" || !["defeated", "dead"].includes(enemy.status)) continue;
-    const npcId = read.npcBehindCombatant(db, campaignId, sessionId, enemy.combatantId);
+    const npcId = read.npcBehindCombatant(db, campaignId, enemy.combatantId);
     if (npcId && repository.isNpcAvailable(campaignId, npcId))
       effects.push({ kind: "entity.status", entityKind: "npc", entityId: npcId, status: "dead" });
   }
@@ -213,16 +270,23 @@ export function tickWorld(repository: Repository, campaignId: string, sessionId:
 }
 
 /** Server work owed before a turn is planned: elapsed world time, then any unfinished combat steps. */
-export function settleRoom(repository: Repository, campaignId: string, sessionId: string): void {
+export function settleRoom(repository: Repository, campaignId: string, sessionId: string, focusActorId: string): void {
   tickWorld(repository, campaignId, sessionId);
-  advanceCombat(repository, campaignId, sessionId);
+  advanceCombat(repository, campaignId, sessionId, focusActorId);
 }
 
 /** After a player's combat command: play the opposition's reply before anyone narrates it. */
-export function afterCombatCommand(repository: Repository, campaignId: string, encounterId: string): void {
+export function afterCombatCommand(
+  repository: Repository,
+  campaignId: string,
+  encounterId: string,
+  actingCombatantId: string,
+): void {
   try {
-    const sessionId = read.sessionOfEncounter(getRepositoryDatabase(), encounterId);
-    if (sessionId) advanceCombat(repository, campaignId, sessionId);
+    const db = getRepositoryDatabase();
+    const sessionId = read.sessionOfEncounter(db, encounterId);
+    const focus = read.combatantsOf(db, encounterId).find((value) => value.combatantId === actingCombatantId)?.actorId;
+    if (sessionId) advanceCombat(repository, campaignId, sessionId, focus ?? undefined);
   } catch {
     // The committed player command stands regardless.
   }
@@ -241,20 +305,34 @@ interface EnemyResolution {
   }>;
 }
 
-/** Compact, player-safe lines describing what the driver resolved during this turn. */
-export function combatFacts(campaignId: string, sessionId: string, since: string): string[] {
+export interface CombatFact {
+  line: string;
+  /** Names the prose must mention so the player learns who was hit. */
+  hit: string[];
+  /** Names the prose must say went down. */
+  fell: string[];
+}
+
+/** Compact, player-safe facts describing what the driver resolved during this turn. */
+export function combatFacts(campaignId: string, sessionId: string, since: string): CombatFact[] {
   try {
     const db = getRepositoryDatabase();
-    const lines: string[] = [];
+    const facts: CombatFact[] = [];
+    const add = (line: string, hit: string[] = [], fell: string[] = []) => facts.push({ line, hit, fell });
     for (const receipt of read.driverCombatReceiptsSince(db, campaignId, sessionId, since)) {
       const combatants = read.combatantsOf(db, receipt.encounterId);
       const nameOf = (id: string) => combatants.find((value) => value.combatantId === id)?.name ?? "someone";
       if (receipt.key.startsWith(END_KEY)) {
-        lines.push(
-          partyDefeated(combatants)
-            ? "The party has been defeated."
-            : `The fight is over.${combatants.some((value) => value.team === "enemies" && ["defeated", "dead"].includes(value.status)) ? " Your side stands victorious." : ""}`,
+        const beaten = combatants.filter(
+          (value) => value.team === "enemies" && ["defeated", "dead"].includes(value.status),
         );
+        if (partyDefeated(combatants)) add("The party has been defeated.");
+        else
+          add(
+            `The fight is over.${beaten.length ? " Your side stands victorious." : ""}`,
+            [],
+            beaten.map((value) => value.name),
+          );
         continue;
       }
       const resolution = (receipt.result as { resolution?: EnemyResolution }).resolution;
@@ -263,17 +341,34 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
       for (const outcome of resolution.outcomes) {
         if (outcome.kind === "damage") {
           const target = nameOf(outcome.targetId);
-          const fell = outcome.statusAfter && down(outcome.statusAfter) ? ` ${target} falls.` : "";
-          lines.push(
-            outcome.hit
-              ? `${actor} hits ${target} for ${outcome.applied ?? 0} damage.${fell}`
-              : `${actor} misses ${target}.`,
-          );
-        } else if (outcome.kind === "survival") lines.push(`${actor} makes a death saving throw.`);
+          const fell = Boolean(outcome.statusAfter && down(outcome.statusAfter));
+          if (outcome.hit)
+            add(
+              `${actor} hits ${target} for ${outcome.applied ?? 0} damage.${fell ? ` ${target} falls.` : ""}`,
+              [target],
+              fell ? [target] : [],
+            );
+          else add(`${actor} misses ${target}.`);
+        } else if (outcome.kind === "survival") add(`${actor} makes a death saving throw.`);
       }
     }
-    return lines.slice(-12);
+    return facts.slice(-12);
   } catch {
     return [];
   }
+}
+
+const FALL_WORDS =
+  /\b(?:falls?|fell|fallen|drops?|dropped|collapses?|collapsed|crumples?|crumpled|down|slain|dies|died|dead|unconscious|defeated|lifeless)\b/iu;
+
+/** True when the prose leaves out somebody who was hit or who went down. */
+export function proseOmitsCombatFacts(prose: string, facts: readonly CombatFact[], selfName: string | null): boolean {
+  const sentences = prose.toLocaleLowerCase("en-US").split(/(?<=[.!?])\s+|\n+/u);
+  const mentions = (sentence: string, name: string) =>
+    sentence.includes(name.toLocaleLowerCase("en-US")) || (name === selfName && /\byou(?:r)?\b/u.test(sentence));
+  return facts.some(
+    (fact) =>
+      fact.hit.some((name) => !sentences.some((sentence) => mentions(sentence, name))) ||
+      fact.fell.some((name) => !sentences.some((sentence) => mentions(sentence, name) && FALL_WORDS.test(sentence))),
+  );
 }
