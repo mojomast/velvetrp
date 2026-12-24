@@ -20,6 +20,7 @@ import { beginDndCombatTurn } from "../combatActionPlan.js";
 import {
   advanceRevision,
   beginProtocol,
+  recordStateEvent,
   campaignInitiative,
   canonical,
   digest,
@@ -32,7 +33,12 @@ import {
   type EncounterWriteDependencies,
 } from "./shared.js";
 
-export function createCreateLifecycleEncounter(db: DatabaseDriver.Database, deps: EncounterWriteDependencies) {
+export function createCreateLifecycleEncounter(
+  db: DatabaseDriver.Database,
+  deps: EncounterWriteDependencies,
+  /** Target-initiated combat may coexist with a prepared, unstarted encounter; only a running one blocks it. */
+  options: { allowPreparedSibling?: boolean } = {},
+) {
   return (
     p: string,
     campaignId: string,
@@ -69,7 +75,11 @@ export function createCreateLifecycleEncounter(db: DatabaseDriver.Database, deps
           throw new EncounterUnavailableError("session does not belong to campaign");
         if (
           db
-            .prepare("SELECT 1 FROM encounter WHERE session_id=? AND status IN ('preparing','active')")
+            .prepare(
+              `SELECT 1 FROM encounter WHERE session_id=? AND status IN (${
+                options.allowPreparedSibling ? "'active'" : "'preparing','active'"
+              })`,
+            )
             .get(command.sessionId)
         )
           throw new EncounterConflictError("session already has an open encounter");
@@ -334,26 +344,42 @@ export function createStartLifecycleEncounter(db: DatabaseDriver.Database, deps:
         if (encounter.status !== "preparing") throw new EncounterConflictError("encounter cannot be started");
         const preparedActors = db
           .prepare(
-            `SELECT combatant.hit_points,combatant.maximum_hit_points,
+            `SELECT combatant.combatant_id,combatant.actor_id,combatant.hit_points,combatant.maximum_hit_points,
         health.current health_current,health.max health_max FROM combatant
         LEFT JOIN rpg_actor_resources health ON health.campaign_id=combatant.campaign_id
           AND health.actor_id=combatant.actor_id AND health.name='health'
         WHERE combatant.encounter_id=? AND combatant.actor_id IS NOT NULL`,
           )
           .all(encounterId) as Array<{
+          combatant_id: string;
+          actor_id: string;
           hit_points: number;
           maximum_hit_points: number;
           health_current: number | null;
           health_max: number | null;
         }>;
+        // An actor who fought another encounter after this one was prepared (an improvised fight)
+        // legitimately carries different health; the snapshot is refreshed below. Every other
+        // drift still refuses activation.
+        const foughtSince = (actorId: string): boolean =>
+          Boolean(
+            db
+              .prepare(
+                `SELECT 1 FROM combatant fought JOIN encounter other ON other.encounter_id=fought.encounter_id
+          WHERE fought.actor_id=? AND other.campaign_id=? AND other.encounter_id<>?
+            AND other.status IN ('completed','escaped') AND other.updated_at>=?`,
+              )
+              .get(actorId, encounter.campaign_id, encounterId, encounter.created_at),
+          );
+        const refreshed = preparedActors.filter((actor) => actor.hit_points !== actor.health_current);
         if (
           preparedActors.some(
             (actor) =>
               actor.health_current === null ||
               actor.health_max === null ||
               actor.health_current <= 0 ||
-              actor.hit_points !== actor.health_current ||
-              actor.maximum_hit_points !== actor.health_max,
+              actor.maximum_hit_points !== actor.health_max ||
+              (actor.hit_points !== actor.health_current && !foughtSince(actor.actor_id)),
           )
         )
           throw new EncounterConflictError("prepared actor health changed before encounter activation");
@@ -400,6 +426,22 @@ export function createStartLifecycleEncounter(db: DatabaseDriver.Database, deps:
           "encounter_state",
           0,
         );
+        for (const actor of refreshed) {
+          recordStateEvent(
+            db,
+            deps,
+            encounterId,
+            actor.combatant_id,
+            actor.health_current!,
+            "active",
+            at,
+            commandId,
+            after,
+          );
+          db.prepare(
+            "UPDATE combatant SET hit_points=?,state_revision=state_revision+1,updated_at=? WHERE combatant_id=?",
+          ).run(actor.health_current, at, actor.combatant_id);
+        }
         db.prepare(
           `UPDATE encounter SET status='active',round_number=1,current_turn_combatant_id=?,
         state_revision=state_revision+1,updated_at=? WHERE encounter_id=?`,
