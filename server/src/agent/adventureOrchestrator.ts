@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { systemOneShadowQueue } from "./systemOneShadow.js";
 import { policyRequiresConfirmation } from "./confirmationPolicy.js";
-import { advanceCombat, deadActorHold, settleRoom } from "../autonomy/autopilot.js";
+import { advanceCombat, deadActorHold, isCombatTurnOf, settleRoom } from "../autonomy/autopilot.js";
 import {
   AGENT_TOOL_REGISTRY_VERSION,
   POST_V38_AGENT_TOOL_REGISTRY_VERSION,
@@ -2578,7 +2578,7 @@ export async function orchestrateAdventureTurn(
   if (!earlyRecovery && turn.toolCalls.length === 0 && turn.receiptLinks.length === 0) {
     const dead = deadActorHold(turn.campaignId, turn.actorId);
     if (dead) return { turn, outcome: "completed", limitations: ADVENTURE_TOOL_LIMITATIONS, hold: dead };
-    settleRoom(repository, turn.campaignId, turn.sessionId);
+    settleRoom(repository, turn.campaignId, turn.sessionId, turn.actorId);
   }
   let selectedContext: ReturnType<typeof selectAudience>;
   try {
@@ -2657,7 +2657,7 @@ export async function orchestrateAdventureTurn(
   }
   if (combatStart.status === "started") {
     // Autopilot: enemies that won initiative act before the player's opening move is planned.
-    advanceCombat(repository, turn.campaignId, turn.sessionId);
+    advanceCombat(repository, turn.campaignId, turn.sessionId, turn.actorId);
     try {
       selectedContext = selectAudience(repository, turn);
       snapshot = selectedContext.snapshot;
@@ -2673,7 +2673,15 @@ export async function orchestrateAdventureTurn(
     snapshot.authority.control !== "none" &&
     !snapshot.encounter &&
     isAutonomousCampaign(repository, turn.campaignId);
-  const rawChecksAllowed = !autonomous || declarationAsksToRoll(turn.declaration);
+  // On the actor's own combat turn an improvised action is ruled on in the same way.
+  const autonomousCombatTurn =
+    snapshot.audience.kind === "player" &&
+    snapshot.audience.actorId === turn.actorId &&
+    snapshot.authority.control !== "none" &&
+    Boolean(snapshot.encounter) &&
+    isAutonomousCampaign(repository, turn.campaignId) &&
+    isCombatTurnOf(turn.campaignId, turn.sessionId, turn.actorId);
+  const rawChecksAllowed = !(autonomous || autonomousCombatTurn) || declarationAsksToRoll(turn.declaration);
   // A pure person-contact declaration that names someone the prepared campaign never defined must
   // not resolve as a skill check against a nonexistent persona. The server either materializes the
   // person through the existing receipted freeform lane or holds with a clear reason; the provider
@@ -4056,24 +4064,25 @@ export async function orchestrateAdventureTurn(
         }
         if (followOn)
           return { turn: followOn.turn, outcome: followOn.outcome, limitations: ADVENTURE_TOOL_LIMITATIONS };
-        // Looking around never needs a ruling, so it must not cost a second model call.
-        if (autonomous && !isRoutineObservationDeclaration(turn.declaration)) {
-          const policy = createAdventureTurnBudgetPolicy(provider);
-          if (policy) initializeAdventureTurnBudget(turn, policy);
-          const ruled = await resolveAttempt({
-            repository,
-            turn: privateTurn(repository, turn.turnId),
-            provider,
-            harness,
-            dependencies,
-            budgetPolicy: policy,
-            deadlineAt: planning.deadlineAt,
-            signal,
-          });
-          if (ruled) {
-            safeEnemyFallback(repository, snapshot, turn.turnId);
-            return attemptResult(repository, turn.turnId, ruled);
-          }
+      }
+      // Looking around never needs a ruling, so it must not cost a second model call.
+      if ((autonomous || autonomousCombatTurn) && !isRoutineObservationDeclaration(turn.declaration)) {
+        const policy = createAdventureTurnBudgetPolicy(provider);
+        if (policy) initializeAdventureTurnBudget(turn, policy);
+        const ruled = await resolveAttempt({
+          repository,
+          turn: privateTurn(repository, turn.turnId),
+          provider,
+          harness,
+          dependencies,
+          budgetPolicy: policy,
+          deadlineAt: planning.deadlineAt,
+          signal,
+        });
+        if (ruled) {
+          safeEnemyFallback(repository, snapshot, turn.turnId);
+          if (autonomousCombatTurn) advanceCombat(repository, turn.campaignId, turn.sessionId, turn.actorId);
+          return attemptResult(repository, turn.turnId, ruled);
         }
       }
       safeEnemyFallback(repository, snapshot, turn.turnId);

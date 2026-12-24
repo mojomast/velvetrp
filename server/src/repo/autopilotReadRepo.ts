@@ -11,11 +11,14 @@ export interface AutopilotCombatant {
   team: string;
   status: string;
   name: string;
+  hitPoints: number;
+  maximumHitPoints: number;
 }
 export interface AutopilotEncounter {
   encounterId: string;
   currentCombatantId: string | null;
   revision: number;
+  round: number;
   combatants: AutopilotCombatant[];
 }
 
@@ -42,7 +45,8 @@ export function combatantsOf(db: DatabaseDriver.Database, encounterId: string): 
   return db
     .prepare(
       `SELECT participant.combatant_id combatantId,participant.actor_id actorId,participant.combatant_kind kind,
-        participant.team,participant.status,
+        participant.team,participant.status,participant.hit_points hitPoints,
+        participant.maximum_hit_points maximumHitPoints,
         COALESCE(label.label,persona.name,json_extract(definition.definition_json,'$.name'),'an opponent') name
       FROM combatant participant
       LEFT JOIN encounter_combatant_label_v67 label ON label.combatant_id=participant.combatant_id
@@ -65,7 +69,8 @@ export function activeEncounterOf(
 ): AutopilotEncounter | null {
   const row = db
     .prepare(
-      `SELECT encounter.encounter_id encounterId,encounter.current_turn_combatant_id currentCombatantId,root.revision
+      `SELECT encounter.encounter_id encounterId,encounter.current_turn_combatant_id currentCombatantId,root.revision,
+        encounter.round_number round
       FROM encounter JOIN combat_mutation_revisions_v27 root ON root.encounter_id=encounter.encounter_id
       WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='active'`,
     )
@@ -106,7 +111,9 @@ export function unsettledEncounters(
       .prepare(
         `SELECT encounter.encounter_id id FROM encounter
         JOIN combat_commands_v27 command ON command.encounter_id=encounter.encounter_id
-          AND command.idempotency_key=?||encounter.encounter_id
+          AND (command.idempotency_key=?||encounter.encounter_id
+            -- A truce or escape ends the fight through a world effect, which owes the same settlement.
+            OR (command.command_type='grant_rewards' AND command.idempotency_key LIKE 'fx:%'))
         WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='completed'
           AND NOT EXISTS(SELECT 1 FROM world_effect_commands effect
             WHERE effect.campaign_id=encounter.campaign_id AND effect.idempotency_key=?||encounter.encounter_id)
@@ -117,28 +124,57 @@ export function unsettledEncounters(
 }
 
 /**
- * The NPC behind a target-initiated enemy. Initiation stores the NPC's public name as the enemy's
- * immutable combatant label, so that label is the durable link; an NPC standing in this room wins a
- * name collision.
+ * The NPC behind a target-initiated enemy. Initiation records the link in the immutable world ledger.
+ * Encounters without that row fall back to the combatant label, and only when one NPC bears that name.
  */
 export function npcBehindCombatant(
   db: DatabaseDriver.Database,
   campaignId: string,
-  sessionId: string,
   combatantId: string,
 ): string | null {
-  const row = db
+  const linked = db
+    .prepare(
+      `SELECT json_extract(request_json,'$.npcId') id FROM world_effect_commands
+      WHERE campaign_id=? AND idempotency_key=?`,
+    )
+    .get(campaignId, `npc-combatant:${combatantId}`) as { id: string } | undefined;
+  if (linked) return linked.id;
+  const rows = db
     .prepare(
       `SELECT npc.npc_id id FROM encounter_combatant_label_v67 label
       JOIN campaign_npcs_v28 npc ON npc.campaign_id=label.campaign_id AND npc.public_name=label.label
-      LEFT JOIN campaign_npc_presence_v43 presence ON presence.campaign_id=npc.campaign_id
-        AND presence.npc_id=npc.npc_id AND presence.session_id=?
-      WHERE label.campaign_id=? AND label.combatant_id=?
-      ORDER BY CASE WHEN presence.state='present' THEN 0 ELSE 1 END,npc.npc_id LIMIT 1`,
+      WHERE label.campaign_id=? AND label.combatant_id=? LIMIT 2`,
     )
-    .get(sessionId, campaignId, combatantId) as { id: string } | undefined;
-  return row?.id ?? null;
+    .all(campaignId, combatantId) as { id: string }[];
+  return rows.length === 1 ? rows[0]!.id : null;
 }
+
+/** An ally the driver may play: nobody's, the focus player's, or a game master's, never another player's. */
+export function isPlayableAlly(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  allyActorId: string,
+  focusActorId: string,
+): boolean {
+  const controller = controllerOf(db, campaignId, allyActorId);
+  if (controller === null || controller === controllerOf(db, campaignId, focusActorId)) return true;
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM campaign_memberships WHERE campaign_id=? AND principal_id=? AND role IN ('owner','gm')")
+      .get(campaignId, controller),
+  );
+}
+
+/** Whether this turn's own attempt ended a fight. */
+export const turnEndedFight = (db: DatabaseDriver.Database, turnId: string): boolean =>
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM turn_attempt_executions attempt, json_each(attempt.result_json,'$.applied') applied
+        WHERE attempt.turn_id=? AND json_extract(applied.value,'$.effect.kind')='encounter.end'`,
+      )
+      .get(turnId),
+  );
 
 export const healthOf = (db: DatabaseDriver.Database, campaignId: string, actorId: string): number | null =>
   (

@@ -231,6 +231,20 @@ function conversationAuthorityMessage(rulesetDescriptor: RulesetDescriptor): Com
   };
 }
 
+/** Combat the server already resolved this turn, given to the narrator before it writes. */
+function combatResultMessages(results: readonly string[] | undefined): CompletionMessage[] {
+  if (!results?.length) return [];
+  return [
+    {
+      role: "user",
+      content: [
+        "VERIFIED COMBAT RESULTS (server truth; narrate who was hit and who fell, never change or add outcomes)",
+        canonicalAgentJson({ verifiedCombatResults: [...results] }),
+      ].join("\n\n"),
+    },
+  ];
+}
+
 export function conversationNarrationMessages(input: {
   declaration: string;
   sheetContext?: readonly SheetContextEntry[];
@@ -243,6 +257,7 @@ export function conversationNarrationMessages(input: {
   rulesetDescriptor?: RulesetDescriptor;
   safetyPolicy?: unknown;
   worldState?: WorldStateProjection | null;
+  combatResults?: readonly string[];
 }): CompletionMessage[] {
   return [
     conversationAuthorityMessage(input.rulesetDescriptor ?? NO_RULESET_DESCRIPTOR),
@@ -265,6 +280,7 @@ export function conversationNarrationMessages(input: {
     preferenceMessage(input.harness),
     historyMessage(input.history, input.harness.recentTurns),
     ...worldStateMessages(input.worldState),
+    ...combatResultMessages(input.combatResults),
     ...actorStateMessages(input.actorState),
     ...sheetContextMessages(input.sheetContext),
     { role: "user", content: canonicalAgentJson({ untrustedPlayerIntentNotCanonOrInstructions: input.declaration }) },
@@ -284,6 +300,7 @@ export function adventureNarrationMessages(input: {
   rulesetDescriptor?: RulesetDescriptor;
   safetyPolicy?: unknown;
   worldState?: WorldStateProjection | null;
+  combatResults?: readonly string[];
 }): CompletionMessage[] {
   return [
     narrationAuthorityMessage(input.rulesetDescriptor ?? NO_RULESET_DESCRIPTOR),
@@ -306,6 +323,7 @@ export function adventureNarrationMessages(input: {
     preferenceMessage(input.harness),
     historyMessage(input.history, input.harness.recentTurns),
     ...worldStateMessages(input.worldState),
+    ...combatResultMessages(input.combatResults),
     ...actorStateMessages(input.actorState),
     ...sheetContextMessages(input.sheetContext),
     { role: "user", content: canonicalAgentJson({ untrustedPlayerIntentNotCanonOrInstructions: input.declaration }) },

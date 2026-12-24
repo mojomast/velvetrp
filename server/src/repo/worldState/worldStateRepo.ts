@@ -113,6 +113,8 @@ export interface WorldStateRepository extends AttemptRepository {
     principalId: string,
     turnId: string,
     resolve: (attempt: TurnAttempt) => { result: object; effects: readonly WorldEffect[] },
+    /** Runs inside the first commit's transaction, after the effects; throwing rolls everything back. */
+    afterEffects?: (effects: CommitTurnAttemptResult["effects"]) => void,
   ): CommitTurnAttemptResult;
   getTurnAttempt(turnId: string): TurnAttempt | null;
   tickWorldTime(
@@ -381,7 +383,7 @@ export function createWorldStateRepository(
         })
         .immediate();
     },
-    commitTurnAttempt(principalId, turnId, resolve) {
+    commitTurnAttempt(principalId, turnId, resolve, afterEffects) {
       guard();
       return db
         .transaction(() => {
@@ -418,6 +420,7 @@ export function createWorldStateRepository(
           db.prepare(
             "UPDATE turn_attempt_executions SET state='committed',result_json=?,result_digest=?,committed_at=? WHERE turn_id=?",
           ).run(stored, sha(stored), nowOf(deps), turnId);
+          afterEffects?.(effects);
           const attempt = projectAttempt(attemptOf(turnId)!);
           return { attempt, result: attempt.result, effects, replayed: false };
         })

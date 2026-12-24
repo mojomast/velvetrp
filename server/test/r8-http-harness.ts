@@ -88,7 +88,16 @@ export async function startQuickAdventure(app: R8App): Promise<R8Ids> {
     payload: { idempotencyKey: `r8-${Math.random()}` },
   });
   expect(created.statusCode, created.body).toBe(201);
-  return created.json() as R8Ids;
+  const ids = created.json() as R8Ids;
+  // Quick Adventure now starts on autopilot. These rounds pin the assisted planner contract (call
+  // counts, prompts and confirmations); autopilot has its own suites (autopilot, autonomy-*).
+  const assisted = await app.inject({
+    method: "PUT",
+    url: `/api/rpg/v1/campaigns/${ids.campaignId}/autonomy`,
+    payload: { level: "assisted", maxBeatsPerTurn: 0, expectedRevision: 1 },
+  });
+  expect(assisted.statusCode, assisted.body).toBe(200);
+  return ids;
 }
 
 export async function playR8Turn(app: R8App, ids: R8Ids, declaration: string) {

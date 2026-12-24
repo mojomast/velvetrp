@@ -434,6 +434,22 @@ export function initiateCombatFromTarget(
               profile.name,
               utcIsoTimestampSchema.parse(deps.clock.now().toISOString()),
             );
+            // The durable NPC link: labels can collide, and settlement must mark the right NPC dead.
+            const link = { kind: "npc-combatant", npcId: (target as { npcId: string }).npcId };
+            db.prepare(
+              `INSERT OR IGNORE INTO world_effect_commands
+            SELECT ?,id,?,active_timeline_id,?,'combat',?,?,?,?,'{}',? FROM campaigns WHERE id=?`,
+            ).run(
+              `npc-link:${digest(enemy.combatant_id).slice(0, 40)}`,
+              sessionId,
+              actorId,
+              enemy.combatant_id,
+              `npc-combatant:${enemy.combatant_id}`,
+              canonical(link),
+              digest(link),
+              utcIsoTimestampSchema.parse(deps.clock.now().toISOString()),
+              campaignId,
+            );
           }
         }
         const priorStart = db

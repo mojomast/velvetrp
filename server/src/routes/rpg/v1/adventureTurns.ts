@@ -43,7 +43,14 @@ import {
   type AdventureAgentDependencies,
   type AdventureHold,
 } from "../../../agent/adventureOrchestrator.js";
-import { advanceCombat, combatFacts, deadActorHold, tickWorld } from "../../../autonomy/autopilot.js";
+import {
+  advanceCombat,
+  combatFacts,
+  deadActorHold,
+  proseOmitsCombatFacts,
+  tickWorld,
+  type CombatFact,
+} from "../../../autonomy/autopilot.js";
 import { scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
 import type { Repository } from "../../../repo/index.js";
 import { completeWithProvider, ProviderHttpError } from "../../../provider/index.js";
@@ -328,11 +335,15 @@ export function conversationNarrationEligible(
  * claims are rejected. Naming the current location is deliberately not required, because pure
  * dialogue should not be forced to restate the scene just to be accepted.
  */
-export function conversationNarrationMatches(text: string, currentLocation: string | null = null): boolean {
+export function conversationNarrationMatches(
+  text: string,
+  currentLocation: string | null = null,
+  combatResults: readonly string[] = [],
+): boolean {
   void currentLocation;
   if (!text || text.length > CONVERSATION_NARRATION_MAX_CHARACTERS) return false;
   if (text.split(/\s+/).filter(Boolean).length > CONVERSATION_NARRATION_MAX_WORDS) return false;
-  return providerNarrationMatchesReceipts(text, [], null);
+  return providerNarrationMatchesReceipts(text, [], null, null, combatResults);
 }
 const NARRATION_TOOL_PARAMETERS: CompletionFunctionTool["parameters"] = {
   type: "object",
@@ -1295,6 +1306,8 @@ export function providerNarrationMatchesReceipts(
   values: readonly NarrationReceipt[],
   currentLocation: string | null = null,
   actorState: ActorStateContext | null = null,
+  /** Server-resolved combat lines of this turn; their damage numbers are verified facts. */
+  combatResults: readonly string[] = [],
 ): boolean {
   // An honest second-person hit-point status restates actor state; it is not a location claim and
   // not an unsupported vital. Anything that does not match actor state still fails below.
@@ -1318,13 +1331,17 @@ export function providerNarrationMatchesReceipts(
       /\b(?:heal(?:s|ed|ing)?(?:\s+(?:you|them|him|her))?\s+(?:for\s+)?|restore(?:s|d)?\s+)(\d+)\s+(?:hit points?|hp|health)\b/g,
     ),
   ].map((match) => Number(match[1]));
-  const allowedDamage = values.flatMap((value) =>
-    value.kind === "combat" && value.outcome.kind === "damage"
-      ? [value.outcome.applied]
-      : value.kind === "combat-consumable" || value.kind === "combat-power"
-        ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
-        : [],
-  );
+  const allowedDamage = values
+    .flatMap((value) =>
+      value.kind === "combat" && value.outcome.kind === "damage"
+        ? [value.outcome.applied]
+        : value.kind === "combat-consumable" || value.kind === "combat-power"
+          ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
+          : [],
+    )
+    .concat(
+      combatResults.flatMap((line) => [...line.matchAll(/\bfor (\d+) damage\b/g)].map((match) => Number(match[1]))),
+    );
   const allowedHealing = values.flatMap((value) =>
     value.kind === "combat-consumable" || value.kind === "combat-power"
       ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
@@ -1563,6 +1580,8 @@ export function narrationGateFailure(
   values: readonly NarrationReceipt[],
   currentLocation: string | null = null,
   actorState: ActorStateContext | null = null,
+  /** Server-resolved combat lines of this turn; their damage numbers are verified facts. */
+  combatResults: readonly string[] = [],
 ): string | null {
   if (deniesActiveCombatEnemy(text, actorState)) return "enemy-denied";
   const honestVitals = hpStatusMatchesActorState(text, actorState);
@@ -1583,13 +1602,17 @@ export function narrationGateFailure(
       /\b(?:heal(?:s|ed|ing)?(?:\s+(?:you|them|him|her))?\s+(?:for\s+)?|restore(?:s|d)?\s+)(\d+)\s+(?:hit points?|hp|health)\b/g,
     ),
   ].map((match) => Number(match[1]));
-  const allowedDamage = values.flatMap((value) =>
-    value.kind === "combat" && value.outcome.kind === "damage"
-      ? [value.outcome.applied]
-      : value.kind === "combat-consumable" || value.kind === "combat-power"
-        ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
-        : [],
-  );
+  const allowedDamage = values
+    .flatMap((value) =>
+      value.kind === "combat" && value.outcome.kind === "damage"
+        ? [value.outcome.applied]
+        : value.kind === "combat-consumable" || value.kind === "combat-power"
+          ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
+          : [],
+    )
+    .concat(
+      combatResults.flatMap((line) => [...line.matchAll(/\bfor (\d+) damage\b/g)].map((match) => Number(match[1]))),
+    );
   const allowedHealing = values.flatMap((value) =>
     value.kind === "combat-consumable" || value.kind === "combat-power"
       ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
@@ -1660,7 +1683,9 @@ export function narrationGateFailure(
   )
     return "unsupported-transaction";
   if (values.length === 0) return null;
-  return providerNarrationMatchesReceipts(text, values, currentLocation, actorState) ? null : "grounding-mismatch";
+  return providerNarrationMatchesReceipts(text, values, currentLocation, actorState, combatResults)
+    ? null
+    : "grounding-mismatch";
 }
 type NarrationUsage = { promptTokens: number; completionTokens: number; totalTokens: number };
 function narrationUsageTotal(results: readonly ProviderCompletionResult[]): NarrationUsage | null {
@@ -1885,6 +1910,7 @@ async function performNarration(
   signal: AbortSignal,
   hold?: AdventureHold,
   providerDisconnected = false,
+  combatResults: readonly string[] = [],
 ): Promise<NarrationResult> {
   // A dead character's turn is always the same server-stated ending, on every resume.
   const dead = turn.mode === "original" ? deadActorHold(turn.campaignId, turn.actorId) : null;
@@ -2080,6 +2106,7 @@ async function performNarration(
           rulesetDescriptor: publicContext.ruleset.descriptor,
           safetyPolicy: repo.getSessionZeroSafetyPolicy(principalId, turn.campaignId),
           worldState,
+          combatResults,
         })
       : adventureNarrationMessages({
           declaration: turn.declaration,
@@ -2094,6 +2121,7 @@ async function performNarration(
           rulesetDescriptor: publicContext.ruleset.descriptor,
           safetyPolicy: repo.getSessionZeroSafetyPolicy(principalId, turn.campaignId),
           worldState,
+          combatResults,
         }),
   };
   const providerName = provider.providerType || "openai-compatible",
@@ -2240,16 +2268,22 @@ async function performNarration(
     const gateRuleFor = (text: string): string | null => {
       if (deniesActiveCombatEnemy(text, actorState)) return "enemy-denied";
       return conversation
-        ? conversationNarrationMatches(text, publicContext.currentLocation)
+        ? conversationNarrationMatches(text, publicContext.currentLocation, combatResults)
           ? null
-          : (narrationGateFailure(text, [], null) ?? "conversation-gate")
-        : narrationGateFailure(text, safeReceipts, publicContext.currentLocation, actorState);
+          : (narrationGateFailure(text, [], null, null, combatResults) ?? "conversation-gate")
+        : narrationGateFailure(text, safeReceipts, publicContext.currentLocation, actorState, combatResults);
     };
     const gateAgainst = (text: string): boolean =>
       !deniesActiveCombatEnemy(text, actorState) &&
       (conversation
-        ? conversationNarrationMatches(text, publicContext.currentLocation)
-        : providerNarrationMatchesReceipts(text, safeReceipts, publicContext.currentLocation, actorState));
+        ? conversationNarrationMatches(text, publicContext.currentLocation, combatResults)
+        : providerNarrationMatchesReceipts(
+            text,
+            safeReceipts,
+            publicContext.currentLocation,
+            actorState,
+            combatResults,
+          ));
     let result = await completeNarrationDispatch(dispatch, completionInput, consumed);
     let providerText = narrationTextFromResult(result);
     // One bounded repair only. A syntactically valid narration that fails the local grounding gate
@@ -2500,8 +2534,9 @@ async function narrate(
   signal: AbortSignal,
   hold?: AdventureHold,
   providerDisconnected = false,
+  combatResults: readonly string[] = [],
 ): Promise<NarrationResult> {
-  return performNarration(repo, principalId, turn, dependencies, signal, hold, providerDisconnected);
+  return performNarration(repo, principalId, turn, dependencies, signal, hold, providerDisconnected, combatResults);
 }
 
 function projectTurn(turn: PrivateAdventureTurn) {
@@ -2941,7 +2976,7 @@ async function stream(
     }
     // Autopilot: the opposition replies, and elapsed time takes effect, before the turn is narrated.
     if (turn.mode === "original" && turn.state !== "completed" && turn.receiptLinks.length > 0) {
-      advanceCombat(repo as Repo & Repository, turn.campaignId, turn.sessionId);
+      advanceCombat(repo as Repo & Repository, turn.campaignId, turn.sessionId, turn.actorId);
       tickWorld(repo as Repo & Repository, turn.campaignId, turn.sessionId);
     }
     let narration = repo.getAdventureTurnNarration(principalId, turn.turnId);
@@ -2961,6 +2996,9 @@ async function stream(
           narrationStatus: "in-progress",
         });
       await yieldToEventLoop();
+      // What the server resolved for the opposition and allies is truth the narrator writes from.
+      const facts: CombatFact[] =
+        turn.mode === "original" ? combatFacts(turn.campaignId, turn.sessionId, turn.createdAt) : [];
       const narrated = await narrate(
         repo as Repo & Repository,
         principalId,
@@ -2969,12 +3007,24 @@ async function stream(
         abort.signal,
         hold,
         closed && startedNarrationHere,
+        facts.map((fact) => fact.line),
       );
       turn = narrated.turn;
       narration = narrated.text;
-      // What the server resolved for the opposition is stated even when provider prose omits it.
-      const facts = turn.mode === "original" ? combatFacts(turn.campaignId, turn.sessionId, turn.createdAt) : [];
-      if (facts.length && turn.state !== "completed") narration = `${narration}\n\n${facts.join(" ")}`.slice(0, 8000);
+      // The plain lines are added only when the prose leaves out who was hit or who fell.
+      if (turn.state !== "completed" && facts.length) {
+        const self = (repo as Repo & Repository).getCampaignAgentContextSnapshot(
+          principalId,
+          turn.campaignId,
+          turn.sessionId,
+          {
+            kind: "player",
+            actorId: turn.actorId,
+          },
+        )?.speakerPersona?.displayName;
+        if (proseOmitsCombatFacts(narration, facts, self ?? null))
+          narration = `${narration}\n\n${facts.map((fact) => fact.line).join(" ")}`.slice(0, 8000);
+      }
       if (turn.state !== "completed")
         try {
           turn = repo.updateAdventureTurnNarration(principalId, {
