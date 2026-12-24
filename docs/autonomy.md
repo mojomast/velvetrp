@@ -1,19 +1,20 @@
 # Autonomy and the living world
 
-This page describes the autonomy code on the `feat/autonomous-gm` line as of 2026-12-24. The autopilot driver is still being written on a parallel branch. Anything that belongs to it is marked as pending here, and the list at the end names the statements to re-check when it lands.
+This page describes how the AI runs a campaign without a human game master, and how player actions change the world.
 
 ## Autonomy levels
 
 Each campaign has one autonomy level. A campaign with no stored setting is `assisted`.
 
 - **assisted** keeps the original behaviour. A free-form declaration that no advertised tool covers is held with a short reason.
-- **autopilot** and **full** let the server rule on those free-form attempts. In this branch the two levels behave the same: the server only checks whether the level is anything other than `assisted`. Relaxed confirmations, combat settlement, defeat handling and background Director beats are pending.
+- **autopilot** rules on free-form attempts, plays enemies and allied heroes, ends fights, runs Director beats, and asks for confirmation only before item loss or gifts, abandoning a quest, character progression, consuming an item that has no supported effect, and GM overrides.
+- **full** does the same and asks only before GM overrides and no-effect consumes.
 
-Only the GM can change the level. The stored `maxBeatsPerTurn` (0 to 5, default 1) is saved but no server code reads it yet.
+Only the GM can change the level. The repository reads it from the database for every proposal; callers and the model cannot supply it. `maxBeatsPerTurn` (0 to 5, default 1) caps the Director beats that follow a turn. A Quick adventure starts at `autopilot` with the AI Director on.
 
 ## What happens in a turn
 
-The attempt lane runs only for a turn whose declaring actor is controlled by the player, with no active encounter, in a campaign that is not `assisted`.
+The attempt lane runs only in a campaign that is not `assisted`. Routine observation such as "I look around" skips the ruling call.
 
 1. **Attack declarations come first.** A declaration that names a valid target starts combat before planning, at every level. An attack the server refuses is held with a player-readable reason, unless the initiator is not authorized; then the turn continues unchanged.
 2. **Exact tools are offered, minus raw dice.** The planner keeps the exact tools. The raw check and dice tools are withheld unless the declaration explicitly asks to roll.
@@ -60,19 +61,21 @@ The guardrails are these:
 
 **Scheduled events** wait a set number of minutes. When `time.advance` passes their due time, each fires once.
 
-Only `time.advance` moves world time in this branch.
+Travel, rests, Director beats and `time.advance` all move world time. The server ticks clocks and events once for each stretch of elapsed time.
 
 The player-facing projection holds at most 40 facts, 20 statuses, 8 clocks and 3 recent summaries, within 6,000 bytes. The player view never includes GM rows. Facts about the current location, the acting character and the NPCs present are ranked first.
 
 ## Party defeat
 
-Party defeat is not handled yet. Combat marks a defeated combatant with the existing combat code. There is no fail-forward outcome and no hold that stops a dead character from acting. Both are pending.
+When no allied hero is left standing in an autonomous campaign, the server ends the fight. If any hero survives, eight hours pass, survivors wake with 1 hit point, and a major public fact records the defeat. If every hero is dead, a major fact records that instead.
+
+At every level, a dead character's declaration returns the `campaign-over-for-character` hold, which asks the player to create or choose another character.
 
 ## Director beats
 
-The Director's existing beat route is `POST /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/dm/beat-commands`. Beats run when requested. Background beats after each autonomous turn, limited by `maxBeatsPerTurn`, are pending.
+After a completed original turn in an autonomous campaign, with the Director in `ai` mode and no active encounter, the server runs up to `maxBeatsPerTurn` beats in the background. The first one opens the scene if it was never opened. Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. The Director rests for a turn after two ambient-only beats in a row.
 
-Scene summaries have a table and a read path, but nothing creates them yet.
+Every 12 completed turns the server writes a scene summary, and every eight scene summaries it writes an arc summary. Both have a plain deterministic fallback. The newest summaries appear in later prompts.
 
 ## HTTP endpoints
 
@@ -83,16 +86,12 @@ Scene summaries have a table and a read path, but nothing creates them yet.
 
 The full contract is in the [API reference](api.md).
 
-## Autopilot driver (pending)
+## Combat on autopilot
 
-The autopilot driver is described in the wave-two design, not in this branch. It is meant to:
-
-- relax confirmations for autopilot (only item loss or gift, quest abandonment, GM overrides and character progression still ask) and for full (only GM overrides still ask)
-- settle enemy combat turns on the server and end combat when no combatant remains
-- apply a fail-forward outcome after a party defeat
-- run Director beats after an autonomous turn
-- tick world time at the end of a turn
-- write scene summaries every 12 completed turns
+- Enemy turns and allied heroes play until the declaring hero has a real decision, up to 24 steps per call. A dying hero's death saves are rolled automatically.
+- The hero's turn ends once their action is spent, so any unused bonus action or movement is forfeited.
+- When a fight ends, rewards are claimed once and a defeated NPC is marked dead.
+- Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check, and a ruling can never kill an opponent outright.
 
 ## Known limits
 
@@ -100,13 +99,5 @@ The autopilot driver is described in the wave-two design, not in this branch. It
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
 - `VELVET_FALLBACK_MODEL` is parsed, but no adventure or Director turn passes a fallback model, so it has no effect on turns.
-
-## Statements to re-check when the autopilot driver lands
-
-- The confirmation rules per level and whether the repository re-derives them from the stored level.
-- Combat settlement, including the per-call cap and how enemies are linked to NPCs.
-- Party defeat, the time skip and the restored hit points.
-- Director beats, their limit and whether their output reaches the play page.
-- World-time ticks at the end of a turn.
-- Scene summary creation and its cadence.
-- Whether a quick adventure starts at `autopilot`.
+- An autonomous turn can use several model calls: planning, ruling, narration, detail extraction and a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
+- A journey that stops at a hazard waits for the player to continue it.
