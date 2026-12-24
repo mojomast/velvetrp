@@ -88,6 +88,12 @@ import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 import { detectAttackTarget } from "./attackIntent.js";
 import { CombatInitiationError, type CombatInitiationFailureCode } from "../repo/encounter/initiateCombat.js";
+import {
+  declarationAsksToRoll,
+  resolveAttempt,
+  settleStoredAttempt,
+  type AttemptOutcome,
+} from "../autonomy/attemptResolver.js";
 // The pure detector is a sibling module, re-exported here so callers that already import the
 // adventure orchestrator can reach the same single vocabulary and matcher.
 export { ATTACK_VERBS, declaresAttack, detectAttackTarget } from "./attackIntent.js";
@@ -941,6 +947,7 @@ function isPurePersonContactDeclaration(declaration: string): boolean {
 function resolveUnknownPersonDeclaration(
   repository: Repository,
   turn: PrivateAdventureTurn,
+  autonomous: boolean,
 ): AdventureAgentResult | null {
   let classification: ReturnType<Repository["classifyFreeformNpcIntent"]>;
   try {
@@ -974,6 +981,8 @@ function resolveUnknownPersonDeclaration(
       // A refused or unavailable materialization keeps the honest hold below; nothing is committed.
     }
   }
+  // An autonomous game master rules on the attempt instead of refusing to discuss the stranger.
+  if (!materializedName && autonomous) return null;
   const message = materializedName
     ? `A new face appears: ${materializedName}. The declaration addresses someone the campaign had not defined, so the server introduced that person instead of rolling a check against a stranger.`
     : "The declaration addresses someone who is not part of the campaign yet and cannot be introduced from the current state. No check can be rolled against a person the campaign has not defined.";
@@ -982,6 +991,34 @@ function resolveUnknownPersonDeclaration(
     outcome: "completed",
     limitations: ADVENTURE_TOOL_LIMITATIONS,
     hold: { reason: "unknown-person", message, suggestedNextStep: null, suggestedCandidateId: null },
+  };
+}
+
+/** A campaign that has not opted into autonomy, or cannot be read, behaves as assisted. */
+function isAutonomousCampaign(repository: Repository, campaignId: string): boolean {
+  try {
+    return repository.getCampaignAutonomy(OWNER, campaignId).level !== "assisted";
+  } catch {
+    return false;
+  }
+}
+
+/** Maps a ruled attempt onto the turn result; a conversation ruling carries no hold. */
+function attemptResult(repository: Repository, turnId: string, outcome: AttemptOutcome): AdventureAgentResult {
+  return {
+    turn: privateTurn(repository, turnId),
+    outcome: outcome.kind === "committed" ? "mechanics-committed" : "completed",
+    limitations: ADVENTURE_TOOL_LIMITATIONS,
+    ...(outcome.kind === "impossible" || outcome.kind === "clarify"
+      ? {
+          hold: {
+            reason: `attempt-${outcome.kind}` as const,
+            message: outcome.message,
+            suggestedNextStep: null,
+            suggestedCandidateId: null,
+          },
+        }
+      : {}),
   };
 }
 
@@ -1632,7 +1669,9 @@ export interface AdventureHold {
     | "pending-compound-step"
     | "no-advertised-match"
     | "unknown-person"
-    | "combat-refused";
+    | "combat-refused"
+    | "attempt-impossible"
+    | "attempt-clarify";
   message: string;
   suggestedNextStep: string | null;
   suggestedCandidateId: string | null;
@@ -2525,6 +2564,13 @@ export async function orchestrateAdventureTurn(
   ) {
     return { turn, outcome: "completed", limitations: ADVENTURE_TOOL_LIMITATIONS };
   }
+  // A durable ruling owns the turn: resume it without any further provider call.
+  if (repository.getTurnAttempt?.(turn.turnId)) {
+    const settled = settleStoredAttempt(repository, turn);
+    return settled
+      ? attemptResult(repository, turn.turnId, settled)
+      : { turn, outcome: "fallback", limitations: ADVENTURE_TOOL_LIMITATIONS };
+  }
   let selectedContext: ReturnType<typeof selectAudience>;
   try {
     const persistedAudience = (
@@ -2609,6 +2655,14 @@ export async function orchestrateAdventureTurn(
     }
     if (!snapshot.ruleset) return { turn, outcome: "fallback", limitations: ADVENTURE_TOOL_LIMITATIONS };
   }
+  // Autonomous campaigns adjudicate free-form attempts themselves outside combat.
+  const autonomous =
+    snapshot.audience.kind === "player" &&
+    snapshot.audience.actorId === turn.actorId &&
+    snapshot.authority.control !== "none" &&
+    !snapshot.encounter &&
+    isAutonomousCampaign(repository, turn.campaignId);
+  const rawChecksAllowed = !autonomous || declarationAsksToRoll(turn.declaration);
   // A pure person-contact declaration that names someone the prepared campaign never defined must
   // not resolve as a skill check against a nonexistent persona. The server either materializes the
   // person through the existing receipted freeform lane or holds with a clear reason; the provider
@@ -2620,7 +2674,7 @@ export async function orchestrateAdventureTurn(
     !snapshot.encounter &&
     isPurePersonContactDeclaration(turn.declaration)
   ) {
-    const unknownPerson = resolveUnknownPersonDeclaration(repository, turn);
+    const unknownPerson = resolveUnknownPersonDeclaration(repository, turn, autonomous);
     if (unknownPerson) return unknownPerson;
   }
   let provider: ProviderSettings;
@@ -2805,7 +2859,7 @@ export async function orchestrateAdventureTurn(
     snapshot.currentActorLocation,
   );
   const providerQuest = labeled(questCandidates, candidateLabels.questObjective),
-    providerChecks = labeled(checkCandidates, candidateLabels.check),
+    providerChecks = labeled(rawChecksAllowed ? checkCandidates : [], candidateLabels.check),
     providerInventory = labeled(inventoryCandidates, candidateLabels.inventory),
     providerCommerce = labeled(commerceCandidates, candidateLabels.commerce),
     providerPowers = labeled(powerCandidates, candidateLabels.power),
@@ -2834,7 +2888,7 @@ export async function orchestrateAdventureTurn(
   // removes the only remaining whole-check shortcut; navigation stays advertised. Recovery keeps
   // the persisted tool set untouched so an in-flight settlement never changes shape.
   // Routine observation must not acquire a fabricated check through the raw-roll shortcut either.
-  const allowDice = locationAllowed && !isRoutineObservationDeclaration(turn.declaration);
+  const allowDice = rawChecksAllowed && locationAllowed && !isRoutineObservationDeclaration(turn.declaration);
   const gatedTools = allowDice ? currentTools : currentTools.filter((tool) => tool.name !== "actor_dice.roll");
   const persistedToolNames =
     earlyRecovery?.response?.status === "succeeded" && Array.isArray((earlyRecovery.request as any)?.advertisedTools)
@@ -2932,6 +2986,10 @@ export async function orchestrateAdventureTurn(
     history,
     rulesetDescriptor: snapshot.ruleset.descriptor,
     safetyPolicy: repository.getSessionZeroSafetyPolicy(OWNER, turn.campaignId),
+    worldState:
+      snapshot.audience.kind === "player"
+        ? repository.getActorWorldState?.(OWNER, turn.campaignId, turn.sessionId, turn.actorId)
+        : null,
   });
   const priorIds = new Set<string>();
   const existingPlanning = repository.getDurableAgentPlanningState(OWNER, turn.turnId);
@@ -3951,6 +4009,7 @@ export async function orchestrateAdventureTurn(
           heldDestinations,
         );
         if (
+          !autonomous &&
           locationBoundCandidatesAllowed(heldReference) &&
           resolveHeldDeclarationAsCheck(repository, turn, checkCandidates, dependencies.now())
         ) {
@@ -3986,6 +4045,24 @@ export async function orchestrateAdventureTurn(
         }
         if (followOn)
           return { turn: followOn.turn, outcome: followOn.outcome, limitations: ADVENTURE_TOOL_LIMITATIONS };
+        if (autonomous) {
+          const policy = createAdventureTurnBudgetPolicy(provider);
+          if (policy) initializeAdventureTurnBudget(turn, policy);
+          const ruled = await resolveAttempt({
+            repository,
+            turn: privateTurn(repository, turn.turnId),
+            provider,
+            harness,
+            dependencies,
+            budgetPolicy: policy,
+            deadlineAt: planning.deadlineAt,
+            signal,
+          });
+          if (ruled) {
+            safeEnemyFallback(repository, snapshot, turn.turnId);
+            return attemptResult(repository, turn.turnId, ruled);
+          }
+        }
       }
       safeEnemyFallback(repository, snapshot, turn.turnId);
       const hold = describeHeldDeclaration({

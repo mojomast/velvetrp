@@ -15,6 +15,7 @@ import {
   WorldStaleError,
   WorldUnavailableError,
 } from "../world/worldErrors.js";
+import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
   activeTimelineId,
@@ -47,6 +48,8 @@ export {
   type WorldTickInput,
   type WorldTickResult,
 } from "./worldEffects.js";
+
+export type { AttemptContext, AttemptNarrationReceipt, AttemptPublicReceipt } from "./attemptRepo.js";
 
 const MAX_FACTS = 40;
 const MAX_STATE_BYTES = 6000;
@@ -91,7 +94,7 @@ export interface SceneSummary extends SceneSummaryInput {
   createdAt: string;
 }
 
-export interface WorldStateRepository {
+export interface WorldStateRepository extends AttemptRepository {
   getCampaignAutonomy(principalId: string, campaignId: string): CampaignAutonomy;
   setCampaignAutonomy(principalId: string, campaignId: string, input: SetCampaignAutonomyRequest): CampaignAutonomy;
   applyWorldEffects(principalId: string, input: ApplyWorldEffectsInput): ApplyWorldEffectsResult;
@@ -304,6 +307,7 @@ export function createWorldStateRepository(
   }
 
   return {
+    ...createAttemptRepository(db, deps, guard, getWorldStateForPrompt),
     getCampaignAutonomy,
     setCampaignAutonomy(principalId, campaignId, raw) {
       guard();

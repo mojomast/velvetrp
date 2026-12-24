@@ -226,6 +226,7 @@ export {
   type WorldEffectOrigin,
   type WorldStateDependencies,
   type WorldStateRepository,
+  type AttemptNarrationReceipt,
   type WorldTickInput,
   type WorldTickResult,
 } from "./worldState/index.js";

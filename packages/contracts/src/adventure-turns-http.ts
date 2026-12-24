@@ -144,6 +144,8 @@ export const adventureNarrationHoldReasonSchema = z.enum([
   "location-mismatch",
   "already-at-location",
   "pending-compound-step",
+  "attempt-impossible",
+  "attempt-clarify",
   "no-advertised-match",
   "unknown-person",
   "combat-refused",

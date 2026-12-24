@@ -657,6 +657,9 @@ export function createAdventureTurnWriteRepository(
         .get(row.campaign_id, row.id) ||
       db
         .prepare("SELECT 1 FROM world_actor_journey_executions_v1 WHERE campaign_id=? AND turn_id=?")
+        .get(row.campaign_id, row.id) ||
+      db
+        .prepare("SELECT 1 FROM turn_attempt_executions WHERE campaign_id=? AND turn_id=? AND state='committed'")
         .get(row.campaign_id, row.id),
     );
 

@@ -457,6 +457,26 @@ export const campaignHistoryHttpPublicReceiptSchema = z.discriminatedUnion("kind
     }),
   z
     .object({
+      kind: z.literal("attempt"),
+      summary: z.string().trim().min(1).max(200),
+      ruling: z.enum(["automatic", "check"]),
+      check: z
+        .object({
+          ability: z.string().trim().min(1).max(40),
+          skill: z.string().trim().min(1).max(40).nullable(),
+          difficulty: z.string().trim().min(1).max(40),
+          dc: z.number().int().min(1).max(40),
+          total: z.number().int().min(-20).max(60),
+          outcome: z.enum(["success", "failure"]),
+        })
+        .strict()
+        .nullable(),
+      effects: z.array(z.string().min(1).max(600)).max(100),
+      occurredAt: z.string().datetime({ offset: false, precision: 3 }),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("quest"),
       title: z.string().trim().min(1).max(200),
       objectiveDescription: z.string().trim().min(1).max(2_000),
