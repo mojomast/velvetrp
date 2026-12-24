@@ -120,6 +120,7 @@ import {
   getDirectCombatPowerResult,
   getCampaignContextInspectionReferences,
   getCampaignContextInspection,
+  getCampaignWorldState,
   generateSceneImage,
   getSceneImageGallery,
   getSceneImageJob,
@@ -347,6 +348,7 @@ const campaignImportApi: CampaignImportApi = { dryRun: dryRunCampaignImport, app
 const campaignExportApi: CampaignExportApi = { export: getCampaignExport };
 const campaignPlayApi: CampaignPlayApi = {
   dm: { ...campaignDmApi, getCampaignContextInspectionReferences, getCampaignContextInspection },
+  getCampaignWorldState,
   getCampaignPlayBootstrap,
   getReadyCheck: getCampaignReadyCheck,
   commandReadyCheck: commandCampaignReadyCheck,
