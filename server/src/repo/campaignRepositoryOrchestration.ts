@@ -1195,6 +1195,8 @@ function createRepositoryComposition<T>(
                     turn,
                     command,
                   ) ?? adventurePowerRestRepository.getAdventurePowerRestNarrationReceipt(principal, turn, command)),
+    getAttemptPublicReceipt: (principal, campaign, command) =>
+      worldRepository.getAttemptPublicReceipt(principal, campaign, command),
     getMechanicReceipt: (principal, campaign, command) => {
       const receipt = campaignEventReadRepository.getCommandReceipt(principal, campaign, command);
       return receipt ? receipt.events.map((event) => ({ type: event.type, data: event.data })) : null;

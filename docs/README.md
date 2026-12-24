@@ -32,6 +32,7 @@ Documents are grouped by their primary role. Normative documents describe curren
 - [System One decision review](system-one-decision-review.md) - Read-only human review of the immutable System One decision log, turning incorrect verdicts into negative examples for a lane's evaluation corpus.
 - [System One Director disagreement report](system-one-disagreement-report.md) - Read-only, deterministic comparison of the shadow Director lane's would-be selections against the authoritative provider composition, producing a review queue of divergent cases.
 - [Administration UX](administration-ux.md) - Campaign administration interaction guidance.
+- [Autonomy and the living world](autonomy.md) - Autonomy levels, the turn's attempt ruling, bounded world effects, facts, statuses, clocks, scheduled events, known limits and the pending autopilot driver.
 - [Adventure Table and campaign control plane](frontend-control-plane.md) - Story-first gameplay, editable first moves, character attachments, Story/Map navigation, automatic readiness reads, preparation, and recovery.
 - [Campaign hydration CLI](hydration-cli.md) - Reviewed recipe execution over HTTP, durable ledgers, and generation reconciliation.
 - [SRD 5.1 hydration review](srd-5.1-hydration.md) - Source-checked equipment, composite ancestry and spell additions, compatible campaign hydration, and remaining source gaps.

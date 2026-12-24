@@ -71,6 +71,7 @@ Velvet loads `.env` itself at startup: `VELVET_ENV_FILE` when set, otherwise `.e
 | `OPENAI_BASE_URL` | server-runtime | `https://api.openai.com/v1` | Provider URL fallback. |
 | `OPENAI_MODEL` | server-runtime | `gpt-4o-mini` | Model fallback. |
 | `OPENAI_API_KEY` | server-runtime | Blank | Key fallback. Keep empty in examples. |
+| `VELVET_FALLBACK_MODEL` | server-runtime | Unset | Same-provider fallback model for the transient-retry wrapper. No adventure or Director turn passes it, so it has no effect on turns; see [provider configuration](provider-configuration.md). |
 | `VELVET_PROVIDER_KEY_STORAGE` | server-runtime | Unset | Set to `database` to allow `PUT /api/provider` to store a key in plain text in the database; otherwise keys come only from the environment. See [provider configuration](provider-configuration.md#credentials-and-backups). |
 | `FEATURE_VOICE` | server-runtime | Disabled | Voice discovery flag; exact lowercase `true` only. |
 | `VELVET_VOICE_ENABLED` | server-runtime | Disabled | Exact `true` opts into optional campaign narration playback; separate from discovery-only `FEATURE_VOICE`. Requires campaign/mechanics and configured voices. |
