@@ -396,6 +396,13 @@ describe("drinking a held healing potion consumes it", () => {
       });
       expect(created.statusCode, created.body).toBe(201);
       const ids = created.json() as { campaignId: string; sessionId: string; actorId: string };
+      // Quick Adventure starts on autopilot, which drinks without asking; this test covers the approval path.
+      const assisted = await app.inject({
+        method: "PUT",
+        url: `/api/rpg/v1/campaigns/${ids.campaignId}/autonomy`,
+        payload: { level: "assisted", maxBeatsPerTurn: 1, expectedRevision: 1 },
+      });
+      expect(assisted.statusCode, assisted.body).toBe(200);
       const invUrl = `/api/rpg/v1/campaigns/${ids.campaignId}/actors/${ids.actorId}/inventory`;
       const before = (await app.inject({ method: "GET", url: invUrl })).json();
       expect(potionQty(before), JSON.stringify(before).slice(0, 800)).toBeGreaterThan(0);

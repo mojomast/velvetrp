@@ -43,6 +43,8 @@ import {
   type AdventureAgentDependencies,
   type AdventureHold,
 } from "../../../agent/adventureOrchestrator.js";
+import { advanceCombat, combatFacts, deadActorHold, tickWorld } from "../../../autonomy/autopilot.js";
+import { scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
 import type { Repository } from "../../../repo/index.js";
 import { completeWithProvider, ProviderHttpError } from "../../../provider/index.js";
 import { getPromptPreset } from "../../../presets.js";
@@ -1826,6 +1828,17 @@ async function performNarration(
   hold?: AdventureHold,
   providerDisconnected = false,
 ): Promise<NarrationResult> {
+  // A dead character's turn is always the same server-stated ending, on every resume.
+  const dead = turn.mode === "original" ? deadActorHold(turn.campaignId, turn.actorId) : null;
+  if (dead && turn.receiptLinks.length === 0) {
+    recordNarrationDebug(turn.turnId, {
+      holdReason: dead.reason,
+      gateRule: null,
+      narrationOutcome: "hold-skipped-provider",
+      repairAttempted: false,
+    });
+    return { turn, text: dead.message, source: "deterministic-fallback" };
+  }
   const safeReceipts = narrationReceipts(repo, principalId, turn);
   const reachablePlaces = narrationReachablePlaces(repo, principalId, turn);
   // A deliberate mechanical hold is the turn's own deterministic narration. It is computed from
@@ -2863,6 +2876,11 @@ async function stream(
       send({ type: "mechanics_committed", payload: { receipts: receipts(turn) } });
       await yieldToEventLoop();
     }
+    // Autopilot: the opposition replies, and elapsed time takes effect, before the turn is narrated.
+    if (turn.mode === "original" && turn.state !== "completed" && turn.receiptLinks.length > 0) {
+      advanceCombat(repo as Repo & Repository, turn.campaignId, turn.sessionId);
+      tickWorld(repo as Repo & Repository, turn.campaignId, turn.sessionId);
+    }
     let narration = repo.getAdventureTurnNarration(principalId, turn.turnId);
     // True only when this request durably completed the narration; a resume or
     // a lost settlement race never re-fires the post-narration side hook.
@@ -2891,6 +2909,9 @@ async function stream(
       );
       turn = narrated.turn;
       narration = narrated.text;
+      // What the server resolved for the opposition is stated even when provider prose omits it.
+      const facts = turn.mode === "original" ? combatFacts(turn.campaignId, turn.sessionId, turn.createdAt) : [];
+      if (facts.length && turn.state !== "completed") narration = `${narration}\n\n${facts.join(" ")}`.slice(0, 8000);
       if (turn.state !== "completed")
         try {
           turn = repo.updateAdventureTurnNarration(principalId, {
@@ -2941,6 +2962,11 @@ async function stream(
       await yieldToEventLoop();
     }
     finish(requirePrivate(repo.getAdventureTurn(principalId, turn.turnId)), "done");
+    // After the terminal event: Director beats and summaries never delay or change this turn.
+    if (narrationSettledHere && turn.mode === "original") {
+      tickWorld(repo as Repo & Repository, turn.campaignId, turn.sessionId);
+      scheduleAutopilotBackground(repo as Repo & Repository, turn, agentDependencies);
+    }
   } catch (error) {
     if (closed || abort.signal.aborted) return;
     request.log.error(

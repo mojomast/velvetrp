@@ -583,7 +583,7 @@ export function createAdventureCommerceRepository(
               )
               .get(turnId, proposalId) as any,
             s = scope(db, principal, turnId);
-          if (!bound || !s || !bound.requires_confirmation || bound.decision !== "approved")
+          if (!bound || !s || (bound.requires_confirmation && bound.decision !== "approved"))
             throw new Error("commerce proposal is not executable");
           const args = JSON.parse(bound.arguments_json),
             selection = adventureCommerceSelectionSchema.parse({ candidateId: args.candidateId, digest: args.digest });

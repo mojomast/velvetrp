@@ -17,13 +17,13 @@ import type { ProviderCompletionInput, ProviderCompletionResult } from "../../sr
 
 export async function dmFixture(
   dnd = false,
-  repositoryOptions: Pick<CreateRepositoryOptions, "dataDir" | "contextInspectionProvenance"> = {},
+  repositoryOptions: Pick<CreateRepositoryOptions, "dataDir" | "contextInspectionProvenance" | "rng"> = {},
 ) {
   let time = Date.parse("2036-01-01T00:00:00.000Z");
   const options = {
-    ...repositoryOptions,
     clock: { now: () => new Date(time) },
     rng: { integer: (min: number, _max: number) => min },
+    ...repositoryOptions,
   };
   const repo = createRepository(options);
   const campaign = repo.createCampaign("local-owner", { name: "Director campaign" });
