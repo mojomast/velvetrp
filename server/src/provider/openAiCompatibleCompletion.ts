@@ -605,25 +605,8 @@ function isRedirectFailure(error: unknown): boolean {
   return false;
 }
 
-/**
- * Executes one real, non-stream OpenAI-compatible completion request.
- *
- * Function tools and strict JSON Schema constraints are sent exactly as
- * requested. Function declarations omit provider-specific strict mode so
- * compatible routers may select fallback models. The owning orchestrator must
- * still parse and locally validate tool arguments and schema content.
- * Redirects are refused so scoped credentials cannot be forwarded.
- *
- * @throws {ProviderConfigurationError} For invalid settings, capabilities, or transcripts.
- * @throws {ProviderCallerAbortError} When the caller aborts the request.
- * @throws {ProviderTimeoutError} When the configured deadline expires.
- * @throws {ProviderRedirectError} When the provider attempts a redirect.
- * @throws {ProviderHttpError} For non-success HTTP responses.
- * @throws {ProviderResponseError} For provider-declared errors.
- * @throws {ProviderProtocolError} For malformed or capability-incompatible responses.
- * @throws {ProviderTransportError} For other transport failures.
- */
-export async function completeWithProvider(input: ProviderCompletionInput): Promise<ProviderCompletionResult> {
+/** Validates the input and builds the one request body shared by the plain and streaming paths. */
+function prepareCompletion(input: ProviderCompletionInput) {
   const baseUrl = input.provider.baseUrl.trim().replace(/\/+$/, "");
   const validation = validateProviderBaseUrl(baseUrl);
   if (!baseUrl || !validation.ok || !canUseProvider({ ...input.provider, baseUrl })) {
@@ -644,8 +627,24 @@ export async function completeWithProvider(input: ProviderCompletionInput): Prom
   applyJsonSchema(body, input.jsonSchema);
   applyBodyOverrides(body, input.bodyOverrides);
   const effectiveToolChoice = adaptCompletionBodyForKnownEndpoint(body, baseUrl) ?? input.toolChoice;
-  const requestedModel = String(body.model);
+  const policy: ResponseToolPolicy = {
+    advertisedNames,
+    decodeName: codec.decode,
+    toolChoice: effectiveToolChoice,
+    priorCallIds: transcript.priorCallIds,
+  };
+  return { baseUrl, timeoutMs, body, requestedModel: String(body.model), policy };
+}
 
+type PreparedCompletion = ReturnType<typeof prepareCompletion>;
+
+/** One bounded POST with redirect refusal, deadline, and classified failures; `read` consumes the body. */
+async function sendCompletion(
+  input: ProviderCompletionInput,
+  prepared: PreparedCompletion,
+  read: (response: Response) => Promise<unknown>,
+): Promise<ProviderCompletionResult> {
+  const { baseUrl, timeoutMs, body, requestedModel, policy } = prepared;
   const timeout = new AbortController();
   const startedAt = performance.now();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
@@ -668,16 +667,11 @@ export async function completeWithProvider(input: ProviderCompletionInput): Prom
         response.headers.get("retry-after"),
       );
     }
-    const payload = await readBoundedSuccessPayload(response);
+    const payload = await read(response);
     return parseResponse(
       payload,
       requestedModel,
-      {
-        advertisedNames,
-        decodeName: codec.decode,
-        toolChoice: effectiveToolChoice,
-        priorCallIds: transcript.priorCallIds,
-      },
+      policy,
       input.provider.apiKey,
       response,
       Math.max(0, Math.round(performance.now() - startedAt)),
@@ -693,5 +687,277 @@ export async function completeWithProvider(input: ProviderCompletionInput): Prom
     throw new ProviderTransportError("Provider completion transport failed", { cause: error });
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Executes one real, non-stream OpenAI-compatible completion request.
+ *
+ * Function tools and strict JSON Schema constraints are sent exactly as
+ * requested. Function declarations omit provider-specific strict mode so
+ * compatible routers may select fallback models. The owning orchestrator must
+ * still parse and locally validate tool arguments and schema content.
+ * Redirects are refused so scoped credentials cannot be forwarded.
+ *
+ * @throws {ProviderConfigurationError} For invalid settings, capabilities, or transcripts.
+ * @throws {ProviderCallerAbortError} When the caller aborts the request.
+ * @throws {ProviderTimeoutError} When the configured deadline expires.
+ * @throws {ProviderRedirectError} When the provider attempts a redirect.
+ * @throws {ProviderHttpError} For non-success HTTP responses.
+ * @throws {ProviderResponseError} For provider-declared errors.
+ * @throws {ProviderProtocolError} For malformed or capability-incompatible responses.
+ * @throws {ProviderTransportError} For other transport failures.
+ */
+export async function completeWithProvider(input: ProviderCompletionInput): Promise<ProviderCompletionResult> {
+  return sendCompletion(input, prepareCompletion(input), readBoundedSuccessPayload);
+}
+
+/** Fragments observed while a completion streams. Display hints only; the returned result is authoritative. */
+export interface CompletionStreamHandlers {
+  onContentDelta?: (delta: string) => void;
+  onToolArgumentsDelta?: (delta: string, call: { index: number; name: string }) => void;
+}
+
+/** Upper bound on raw event-stream bytes; framing costs far more than the text it carries. */
+export const PROVIDER_STREAM_WIRE_BYTE_LIMIT = 8_388_608;
+const STREAM_TOOL_CALL_LIMIT = 16;
+/** Endpoints that rejected a streaming request in this process; they are asked without it afterwards. */
+const nonStreamingEndpoints = new Set<string>();
+
+interface StreamedToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+/** Folds `chat.completion.chunk` events into the shape of one ordinary completion response. */
+function createChunkAssembler(prepared: PreparedCompletion, handlers: CompletionStreamHandlers, apiKey: string) {
+  const calls: StreamedToolCall[] = [];
+  let content: string | null = null;
+  let finishReason: string | null = null;
+  let usage: unknown = null;
+  let id: unknown;
+  let model: unknown;
+  let fingerprint: unknown;
+  let size = 0;
+  let done = false;
+  const malformed = (what: string) => new ProviderProtocolError(`Provider stream ${what}`);
+  const grow = (text: string) => {
+    size += Buffer.byteLength(text);
+    if (size > PROVIDER_SUCCESS_BODY_BYTE_LIMIT) throw malformed("exceeded the byte limit");
+  };
+  /** A handler failure must never turn a paid completion into a failed one. */
+  const notify = (deliver: () => void) => {
+    try {
+      deliver();
+    } catch {
+      /* preview only */
+    }
+  };
+  const setOnce = (current: string, next: unknown, what: string): string => {
+    if (next === undefined || next === null || next === "") return current;
+    if (typeof next !== "string" || (current !== "" && current !== next)) throw malformed(`had an invalid ${what}`);
+    grow(current === "" ? next : "");
+    return next;
+  };
+  const toolCall = (raw: unknown, position: number) => {
+    if (!isObject(raw)) throw malformed("tool call was malformed");
+    const index = raw.index ?? position;
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= STREAM_TOOL_CALL_LIMIT)
+      throw malformed("tool call index was invalid");
+    if (index > calls.length) throw malformed("tool calls were out of order");
+    const call = (calls[index] ??= { id: "", name: "", arguments: "" });
+    if (raw.type !== undefined && raw.type !== null && raw.type !== "function") throw malformed("tool call type");
+    call.id = setOnce(call.id, raw.id, "tool call id");
+    if (raw.function === undefined || raw.function === null) return;
+    if (!isObject(raw.function)) throw malformed("tool call function was malformed");
+    call.name = setOnce(call.name, raw.function.name, "tool name");
+    const fragment = raw.function.arguments;
+    if (fragment === undefined || fragment === null || fragment === "") return;
+    if (typeof fragment !== "string") throw malformed("tool arguments were not text");
+    grow(fragment);
+    call.arguments += fragment;
+    notify(() => handlers.onToolArgumentsDelta?.(fragment, { index, name: prepared.policy.decodeName(call.name) }));
+  };
+  return {
+    get done() {
+      return done;
+    },
+    event(data: string) {
+      if (data.trim() === "[DONE]") {
+        done = true;
+        return;
+      }
+      let chunk: unknown;
+      try {
+        chunk = JSON.parse(data);
+      } catch (error) {
+        throw new ProviderProtocolError("Provider stream chunk was not valid JSON", { cause: error });
+      }
+      if (!isObject(chunk)) throw malformed("chunk was not an object");
+      if (chunk.error !== undefined && chunk.error !== null)
+        throw new ProviderResponseError(providerErrorMessage(chunk.error), apiKey);
+      id ??= chunk.id;
+      model ??= chunk.model;
+      fingerprint ??= chunk.system_fingerprint;
+      if (isObject(chunk.usage)) usage = chunk.usage;
+      if (chunk.choices === undefined && isObject(chunk.usage)) return;
+      if (!Array.isArray(chunk.choices)) throw malformed("chunk had no choices");
+      const choice: unknown = chunk.choices[0];
+      if (choice === undefined) return;
+      if (!isObject(choice)) throw malformed("choice was malformed");
+      if (choice.error !== undefined && choice.error !== null)
+        throw new ProviderResponseError(providerErrorMessage(choice.error), apiKey);
+      if (choice.index !== undefined && choice.index !== 0) throw malformed("choice index was unexpected");
+      if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason;
+      const delta = choice.delta;
+      if (delta === undefined || delta === null) return;
+      if (!isObject(delta)) throw malformed("delta was malformed");
+      if (delta.role !== undefined && delta.role !== null && delta.role !== "assistant")
+        throw malformed("delta role was unexpected");
+      if (delta.content !== undefined && delta.content !== null) {
+        const fragment = delta.content;
+        if (typeof fragment !== "string") throw malformed("content was not text");
+        grow(fragment);
+        content = (content ?? "") + fragment;
+        if (fragment) notify(() => handlers.onContentDelta?.(fragment));
+      }
+      if (delta.tool_calls !== undefined && delta.tool_calls !== null) {
+        if (!Array.isArray(delta.tool_calls)) throw malformed("tool_calls was not an array");
+        delta.tool_calls.forEach(toolCall);
+      }
+    },
+    payload(): unknown {
+      if (!done && finishReason === null)
+        throw new ProviderTransportError("Provider stream ended before the completion finished");
+      return {
+        id,
+        model,
+        system_fingerprint: fingerprint,
+        usage,
+        choices: [
+          {
+            finish_reason: finishReason,
+            message: {
+              role: "assistant",
+              content: content === "" && calls.length > 0 ? null : content,
+              ...(calls.length > 0
+                ? {
+                    tool_calls: calls.map((call) => ({
+                      id: call.id,
+                      type: "function",
+                      function: { name: call.name, arguments: call.arguments },
+                    })),
+                  }
+                : {}),
+            },
+          },
+        ],
+      };
+    },
+  };
+}
+
+/**
+ * Reads an event stream. A server that ignored `stream` and answered with one JSON object is read
+ * as that ordinary response, so the request is never sent a second time.
+ */
+async function readStreamedPayload(
+  response: Response,
+  assembler: ReturnType<typeof createChunkAssembler>,
+): Promise<unknown> {
+  if (!response.body) throw new ProviderProtocolError("Provider completion response had no body");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decode = (value?: Uint8Array) => {
+    try {
+      return value ? decoder.decode(value, { stream: true }) : decoder.decode();
+    } catch (error) {
+      throw new ProviderProtocolError("Provider completion response was not valid UTF-8", { cause: error });
+    }
+  };
+  let buffer = "";
+  let data: string[] = [];
+  let mode: "unknown" | "events" | "json" = "unknown";
+  let bytes = 0;
+  const flush = () => {
+    if (data.length === 0) return;
+    const event = data.join("\n");
+    data = [];
+    assembler.event(event);
+  };
+  const line = (raw: string) => {
+    const text = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (text === "") return flush();
+    if (text.startsWith("data:")) data.push(text.slice(5).replace(/^ /, ""));
+    else if (!/^(?::|event:|id:|retry:)/.test(text))
+      throw new ProviderProtocolError("Provider stream contained a malformed line");
+  };
+  try {
+    while (!assembler.done) {
+      const { done, value } = await reader.read();
+      const text = decode(done ? undefined : value);
+      bytes += value?.byteLength ?? 0;
+      buffer += text;
+      if (mode === "unknown" && buffer.trim()) mode = buffer.trimStart().startsWith("{") ? "json" : "events";
+      if (bytes > (mode === "json" ? PROVIDER_SUCCESS_BODY_BYTE_LIMIT : PROVIDER_STREAM_WIRE_BYTE_LIMIT))
+        throw new ProviderProtocolError("Provider completion response exceeded the byte limit");
+      if (mode === "events") {
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1 && !assembler.done) {
+          line(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+          newline = buffer.indexOf("\n");
+        }
+        if (buffer.length > PROVIDER_SUCCESS_BODY_BYTE_LIMIT)
+          throw new ProviderProtocolError("Provider stream line exceeded the byte limit");
+      }
+      if (done) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  if (mode === "json") {
+    try {
+      return JSON.parse(buffer);
+    } catch (error) {
+      throw new ProviderProtocolError("Provider completion response was not valid JSON", { cause: error });
+    }
+  }
+  // A final line without its newline is only trusted if it is a whole chunk; a cut one raises.
+  if (!assembler.done && buffer) line(buffer);
+  if (!assembler.done) flush();
+  return assembler.payload();
+}
+
+/**
+ * {@link completeWithProvider} with `stream: true`: same request rules, limits, redirect refusal,
+ * deadline, error classes and result shape, plus fragment callbacks. An endpoint that rejects the
+ * streaming request itself (400/422 naming it, so nothing was generated or billed) is retried once
+ * without streaming and remembered. No other failure is ever retried here.
+ */
+export async function completeWithProviderStreaming(
+  input: ProviderCompletionInput,
+  handlers: CompletionStreamHandlers = {},
+): Promise<ProviderCompletionResult> {
+  const prepared = prepareCompletion(input);
+  const endpoint = `${prepared.baseUrl}\n${prepared.requestedModel}`;
+  if (nonStreamingEndpoints.has(endpoint)) return completeWithProvider(input);
+  const assembler = createChunkAssembler(prepared, handlers, input.provider.apiKey);
+  const streamed: PreparedCompletion = {
+    ...prepared,
+    body: { stream_options: { include_usage: true }, ...prepared.body, stream: true },
+  };
+  try {
+    return await sendCompletion(input, streamed, (response) => readStreamedPayload(response, assembler));
+  } catch (error) {
+    if (
+      !(error instanceof ProviderHttpError) ||
+      (error.status !== 400 && error.status !== 422) ||
+      !/stream/i.test(error.detail)
+    )
+      throw error;
+    nonStreamingEndpoints.add(endpoint);
+    return completeWithProvider(input);
   }
 }
