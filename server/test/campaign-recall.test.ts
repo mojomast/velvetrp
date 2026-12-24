@@ -190,8 +190,63 @@ describe("bounded source-attributed campaign recall", () => {
       f.repo.getCampaignRecall("local-owner", { ...request, audience: { actorId: f.actorId, kind: "player" } }),
     ).toEqual(recall);
     expect(f.repo.getCampaignRecall("local-owner", query(f, "quartz zeppelin"))!.hits).toEqual([]);
-    expect(f.repo.getCampaignRecall("local-owner", query(f, "what did we do?"))!.hits).toEqual([]);
+    // Zero usable terms fall back to the most recent eligible records instead of nothing.
+    expect(f.repo.getCampaignRecall("local-owner", query(f, "what did we do?"))!.hits).toHaveLength(8);
     expect(f.repo.getCampaignRecall("local-owner", query(f, "her"))!.hits).toEqual([]);
+    f.repo.close();
+  });
+
+  it("breaks equal-score ties by recency, newest first, and keeps the order deterministic", async () => {
+    const f = await dmFixture();
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      f.advance();
+      ids.push(declare(f, "I study the copper compass", `tie-${i}`).turnId);
+    }
+    const request = query(f, "copper compass");
+    const hits = f.repo.getCampaignRecall("local-owner", request)!.hits.map((hit) => hit.rootTurnId);
+    expect(hits).toEqual([...ids].reverse());
+    expect(f.repo.getCampaignRecall("local-owner", request)!.hits.map((hit) => hit.rootTurnId)).toEqual(hits);
+    f.repo.close();
+  });
+
+  it("returns the most recent eligible records for a non-empty query with no usable term", async () => {
+    const f = await dmFixture();
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      f.advance();
+      ids.push(declare(f, `I inspect the gate number ${i}`, `fallback-${i}`).turnId);
+    }
+    const result = f.repo.getCampaignRecall("local-owner", query(f, "what happened?"))!;
+    expect(result.hits.map((hit) => hit.rootTurnId)).toEqual([...ids].reverse().slice(0, 8));
+    expect(result.incomplete).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(CAMPAIGN_RECALL_MAX_BYTES);
+    expect(f.repo.getCampaignRecall("local-owner", query(f, "?!"))!.hits).toEqual([]);
+    expect(f.repo.getCampaignRecall("local-owner", query(f, ""))!.hits).toEqual([]);
+    f.repo.close();
+  });
+
+  it("keeps the zero-term fallback inside visibility rules and never exposes GM-only recaps to players", async () => {
+    const f = await dmFixture();
+    declare(f, "I rest by the fire", "rest");
+    f.repo.createCampaignRecap("local-owner", f.campaign.id, {
+      timelineId: f.campaign.activeTimelineId,
+      throughRevision: 0,
+      selectedSessionIds: [],
+      visibility: "gm-only",
+      text: "FALLBACK_GM_SECRET",
+      expectedRevision: f.repo.getCampaignAdministration("local-owner", f.campaign.id)!.revision,
+      idempotencyKey: "fallback-private",
+    });
+    const player = f.repo.getCampaignRecall("local-owner", query(f, "what happened?"))!;
+    expect(JSON.stringify(player)).not.toContain("FALLBACK_GM_SECRET");
+    expect(player.hits.map((hit) => hit.text)).toContain("I rest by the fire");
+    const dm = f.repo.getCampaignRecall("local-owner", {
+      ...query(f, "what happened?"),
+      audience: { kind: "dm" },
+      purpose: "dm-planning",
+    })!;
+    expect(JSON.stringify(dm)).toContain("FALLBACK_GM_SECRET");
     f.repo.close();
   });
 

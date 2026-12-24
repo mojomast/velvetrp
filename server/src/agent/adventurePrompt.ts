@@ -70,8 +70,12 @@ function preferenceMessage(harness: HarnessSettings): CompletionMessage {
   };
 }
 
+/** Upper bounds for the serialized prior-exchange block; the harness recentTurns setting still limits the count. */
+export const ADVENTURE_HISTORY_MAX_EXCHANGES = 8;
+export const ADVENTURE_HISTORY_MAX_BYTES = 12_000;
+
 function historyMessage(history: readonly AdventureTurnTranscriptEntry[], recentTurns: number): CompletionMessage {
-  const count = Math.max(1, Math.min(2, Math.trunc(recentTurns)));
+  const count = Math.max(1, Math.min(ADVENTURE_HISTORY_MAX_EXCHANGES, Math.trunc(recentTurns)));
   const recent = history.slice(-count).map((turn) => ({
     historicalActorId: turn.actorId,
     completedAt: turn.completedAt,
@@ -89,7 +93,7 @@ function historyMessage(history: readonly AdventureTurnTranscriptEntry[], recent
   // Budget the complete serialized message; never split an intent from its response.
   for (const turn of recent.reverse()) {
     const candidate = [turn, ...turns];
-    if (Buffer.byteLength(render(candidate), "utf8") <= 4_000) turns = candidate;
+    if (Buffer.byteLength(render(candidate), "utf8") <= ADVENTURE_HISTORY_MAX_BYTES) turns = candidate;
   }
   return { role: "user", content: render(turns) };
 }
