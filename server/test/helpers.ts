@@ -241,3 +241,22 @@ export async function startFakeProvider(
       }),
   };
 }
+
+/**
+ * Turns a freshly created store back into the pre-versioning shape that legacy upgrade fixtures
+ * describe: no objects from registered migrations and no version stamp.
+ */
+export function downgradeToPreVersionedSchema(db: import("better-sqlite3").Database): void {
+  for (const table of [
+    "turn_attempt_executions",
+    "campaign_scene_summaries",
+    "world_scheduled_events",
+    "world_clocks",
+    "world_entity_status",
+    "world_facts",
+    "world_effect_commands",
+    "campaign_autonomy",
+  ])
+    db.exec(`DROP TABLE IF EXISTS ${table}`);
+  db.pragma("user_version = 0");
+}

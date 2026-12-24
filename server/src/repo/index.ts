@@ -212,6 +212,24 @@ export {
   type WorldRepository,
 } from "./worldRepo.js";
 export {
+  applyWorldEffectsInTransaction,
+  tickWorldTimeInTransaction,
+  type AppliedWorldEffect,
+  type ApplyWorldEffectsInput,
+  type ApplyWorldEffectsResult,
+  type CommitTurnAttemptResult,
+  type RecordTurnAttemptRulingInput,
+  type RejectedWorldEffect,
+  type SceneSummary,
+  type SceneSummaryInput,
+  type TurnAttempt,
+  type WorldEffectOrigin,
+  type WorldStateDependencies,
+  type WorldStateRepository,
+  type WorldTickInput,
+  type WorldTickResult,
+} from "./worldState/index.js";
+export {
   MAX_FREEFORM_DESTINATION_LENGTH,
   FREEFORM_LOCATION_FEATURES,
   FREEFORM_LOCATION_MOODS,
