@@ -4056,7 +4056,8 @@ export async function orchestrateAdventureTurn(
         }
         if (followOn)
           return { turn: followOn.turn, outcome: followOn.outcome, limitations: ADVENTURE_TOOL_LIMITATIONS };
-        if (autonomous) {
+        // Looking around never needs a ruling, so it must not cost a second model call.
+        if (autonomous && !isRoutineObservationDeclaration(turn.declaration)) {
           const policy = createAdventureTurnBudgetPolicy(provider);
           if (policy) initializeAdventureTurnBudget(turn, policy);
           const ruled = await resolveAttempt({
