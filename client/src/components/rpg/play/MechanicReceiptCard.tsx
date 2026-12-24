@@ -572,6 +572,15 @@ function ReceiptBody({ receipt }: { receipt: Receipt | AttemptReceipt }) {
             <dd>{receipt.recipient}</dd>
           </div>
         )}
+        {receipt.healing && (
+          <div>
+            <dt>Healing</dt>
+            <dd>
+              {receipt.healing.applied} hit points ({receipt.healing.healthBefore} → {receipt.healing.healthAfter},
+              rolled {receipt.healing.rolled})
+            </dd>
+          </div>
+        )}
         <div>
           <dt>Inventory revision</dt>
           <dd>
@@ -918,7 +927,7 @@ function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
   if (receipt.kind === "rest")
     return `Rest ${receipt.restName} · ${receipt.recovery.map((delta) => `${delta.label} ${delta.before}→${delta.after}`).join(", ")}`;
   if (receipt.kind === "inventory")
-    return `Inventory ${receipt.action} ${receipt.quantity}× ${receipt.itemLabel}${receipt.slot ? ` (${receipt.slot})` : ""}${receipt.recipient ? ` → ${receipt.recipient}` : ""}`;
+    return `Inventory ${receipt.action} ${receipt.quantity}× ${receipt.itemLabel}${receipt.slot ? ` (${receipt.slot})` : ""}${receipt.recipient ? ` → ${receipt.recipient}` : ""}${receipt.healing ? `, healed ${receipt.healing.applied} HP` : ""}`;
   if (receipt.kind === "check") {
     const rolls = receipt.rolls.map((roll) => `${roll.value}${roll.kept ? "" : "✗"}`).join(",");
     const sign = receipt.abilityModifier >= 0 ? "+" : "";

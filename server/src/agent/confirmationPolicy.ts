@@ -19,6 +19,8 @@ type ProposalPolicyInput = {
   autonomousEnemy?: boolean;
   /** Read from durable campaign state by the repository; never taken from a caller or the model. */
   autonomyLevel?: CampaignAutonomyLevel;
+  /** Server-derived for item consumes: the healing it will apply, or null when it has no supported effect. */
+  consumeHealing?: string | null;
   at: string;
 };
 
@@ -99,7 +101,11 @@ export function confirmationCategoryFor(toolName: string): ConfirmationPolicyCat
   return "ambiguous-consequential-change";
 }
 
-type ConfirmationOptions = { autonomousEnemy?: boolean; autonomyLevel?: CampaignAutonomyLevel };
+type ConfirmationOptions = {
+  autonomousEnemy?: boolean;
+  autonomyLevel?: CampaignAutonomyLevel;
+  consumeHealing?: string | null;
+};
 
 /** Campaign autonomy narrows confirmation to the choices a player would never delegate. */
 const AUTOPILOT_CONFIRMED_CATEGORIES: readonly ConfirmationPolicyCategory[] = [
@@ -116,6 +122,8 @@ export function requiresConfirmationFor(
   options: ConfirmationOptions = {},
 ): boolean {
   if (AUTO_COMMIT_CATEGORIES.includes(category)) return false;
+  // Spending an item for nothing is never delegated, at any autonomy level.
+  if (category === "important-item-consume" && options.consumeHealing === null) return true;
   if (options.autonomyLevel === "full") return category === "gm-override";
   if (options.autonomyLevel === "autopilot") return AUTOPILOT_CONFIRMED_CATEGORIES.includes(category);
   if (category === "combat-action-consequential" && options.autonomousEnemy === true) return false;
@@ -143,6 +151,7 @@ export function deriveConfirmationPolicy(input: ProposalPolicyInput): Confirmati
   const requiresConfirmation = requiresConfirmationFor(category, {
     ...(input.autonomousEnemy === undefined ? {} : { autonomousEnemy: input.autonomousEnemy }),
     ...(input.autonomyLevel === undefined ? {} : { autonomyLevel: input.autonomyLevel }),
+    ...(input.consumeHealing === undefined ? {} : { consumeHealing: input.consumeHealing }),
   });
   const requiredAuthorizer = requiredAuthorizerFor(category);
   const itemLabel =
@@ -209,7 +218,9 @@ export function deriveConfirmationPolicy(input: ProposalPolicyInput): Confirmati
         : category === "important-item-loss"
           ? `Drop ${quantity} ${itemLabel}.`
           : category === "important-item-consume"
-            ? `Consume ${quantity} ${itemLabel}; this removes it without applying an item effect.`
+            ? input.consumeHealing
+              ? `Consume ${quantity} ${itemLabel}; this removes it and restores ${input.consumeHealing} hit points, up to your maximum.`
+              : `Consume ${quantity} ${itemLabel}; this removes it without applying an item effect.`
             : category === "important-item-gift"
               ? `Gift ${quantity} ${itemLabel} to ${recipient}.`
               : category === "purchase"

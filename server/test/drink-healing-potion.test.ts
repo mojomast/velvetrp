@@ -335,6 +335,26 @@ describe("drinking a held healing potion consumes it", () => {
     f.repo.close();
   });
 
+  it("still asks before consuming an item with no supported effect in an autonomous campaign", async () => {
+    for (const level of ["autopilot", "full"] as const) {
+      const f = fixture();
+      f.repo.setCampaignAutonomy("local-owner", f.campaign.id, {
+        level,
+        maxBeatsPerTurn: 1,
+        expectedRevision: f.repo.getCampaignAutonomy("local-owner", f.campaign.id).revision,
+      });
+      const turn = makeTurn(f, "I drink a healing potion.");
+      const result = await orchestrateAdventureTurn(
+        f.repo,
+        turn.turnId,
+        deps(async () => narration(STAY_PUT)),
+      );
+      expect(result.outcome, JSON.stringify(result.turn)).toBe("awaiting-confirmation");
+      expect(JSON.stringify(result.turn)).toContain("without applying an item effect");
+      f.repo.close();
+    }
+  });
+
   it("commits the consume over HTTP after the player approves the proposal", async () => {
     // Live miss after #55 on a quick adventure: stream proposed inventory_item_consume
     // and POST confirm returned 200, but the turn stayed declared with no receipts;

@@ -63,6 +63,13 @@ describe("conditional potion wording", () => {
     const fake = fakeProvider({ narrate: () => "You tip the vial back." });
     const app = buildApp({ adventureAgentDependencies: fake.dependencies });
     const ids = await startQuickAdventure(app);
+    // Quick Adventure starts on autopilot, which drinks without asking; this test covers the proposal.
+    const assisted = await app.inject({
+      method: "PUT",
+      url: `/api/rpg/v1/campaigns/${ids.campaignId}/autonomy`,
+      payload: { level: "assisted", maxBeatsPerTurn: 1, expectedRevision: 1 },
+    });
+    expect(assisted.statusCode, assisted.body).toBe(200);
     const boot = await app.inject({
       method: "GET",
       url: `/api/rpg/v1/campaigns/${ids.campaignId}/rooms/${encodeURIComponent(ids.sessionId)}/play-bootstrap`,
