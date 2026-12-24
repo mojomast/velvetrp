@@ -25,7 +25,8 @@ export interface CampaignRecallHit {
     | "travel-receipt"
     | "mechanic-receipt"
     | "combat-receipt"
-    | "quest-receipt";
+    | "quest-receipt"
+    | "attempt-receipt";
   authority: "intent" | "noncanonical-presentation" | "authored-recap" | "committed-outcome";
   sourceId: string;
   digest: string;
@@ -84,6 +85,7 @@ export function createCampaignRecallReadRepository(
       kind: CampaignRecallHit["sourceKind"],
     ): unknown;
     getMechanicReceipt(principal: string, campaign: string, command: string): unknown;
+    getAttemptPublicReceipt(principal: string, campaign: string, command: string): unknown;
   },
 ): CampaignRecallReadRepository {
   return {
@@ -214,6 +216,14 @@ export function createCampaignRecallReadRepository(
         JOIN combat_receipts_v27 receipt ON receipt.encounter_id=link.encounter_id AND receipt.command_id=link.command_id
           AND receipt.resulting_revision=link.revision_after WHERE NOT @publicOnly
         UNION ALL
+        SELECT 'attempt-receipt','committed-outcome',attempt.command_id,turn.session_id,turn.timeline_id,turn.id,turn.actor_id,
+          json_extract(attempt.result_json,'$.result.summary')||' '||coalesce(json_extract(attempt.result_json,'$.result.check.outcome'),'')
+            ||' '||coalesce((SELECT group_concat(json_extract(applied.value,'$.summary'),' ') FROM json_each(attempt.result_json,'$.applied') applied
+              WHERE json_extract(applied.value,'$.summary') IS NOT NULL),''),attempt.committed_at
+        FROM eligible turn JOIN turn_attempt_executions attempt ON attempt.campaign_id=turn.campaign_id AND attempt.turn_id=turn.id
+          AND attempt.state='committed' AND attempt.session_id=turn.session_id AND attempt.actor_id IS turn.actor_id
+        WHERE NOT @publicOnly
+        UNION ALL
         SELECT 'quest-receipt','committed-outcome',command.command_id,turn.session_id,turn.timeline_id,turn.id,turn.actor_id,
           json_object('questTitle',json_extract(candidate.value,'$.questTitle'),'objectiveDescription',objective.description),command.created_at
         FROM eligible turn JOIN agent_provider_responses_v39 response ON response.campaign_id=turn.campaign_id AND response.turn_id=turn.id
@@ -312,6 +322,10 @@ export function createCampaignRecallReadRepository(
             }
             if (row.sourceKind === "check-receipt") {
               const receipt = services.getAdventureCheckPublicReceipt(principal, input.campaignId, row.sourceId);
+              if (!receipt) continue;
+              row.text = JSON.stringify(receipt);
+            } else if (row.sourceKind === "attempt-receipt") {
+              const receipt = services.getAttemptPublicReceipt(principal, input.campaignId, row.sourceId);
               if (!receipt) continue;
               row.text = JSON.stringify(receipt);
             } else if (row.sourceKind === "mechanic-receipt") {
