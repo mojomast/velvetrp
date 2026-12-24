@@ -913,6 +913,7 @@ function createRepositoryComposition<T>(
       if (transactionDepth > 0) throw new Error("M2.10 quest operation cannot run inside a repository transaction");
     },
     dependencies,
+    rawCharacterProgressionRepository,
   );
   const questRepository = new Proxy(rawQuestRepository, {
     get(target, property, receiver) {

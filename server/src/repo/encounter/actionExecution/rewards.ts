@@ -32,7 +32,11 @@ import {
 export function ensureRewardCurrency(
   db: DatabaseDriver.Database,
   campaignId: string,
-): { code: string; reference: { kind: "currency"; packId: string; packVersion: string; definitionId: string } } {
+): {
+  code: string;
+  symbol: string;
+  reference: { kind: "currency"; packId: string; packVersion: string; definitionId: string };
+} {
   const boundRows = db
     .prepare(
       `SELECT currency.currency_code,definition.pack_id,definition.pack_version,
@@ -101,7 +105,7 @@ export function ensureRewardCurrency(
       (campaign_id,pack_id,pack_version,kind,definition_id) VALUES(?,?,?,'currency',?)`,
     ).run(campaignId, reference.packId, reference.packVersion, reference.definitionId);
   }
-  if (row.currency_code) return { code: row.currency_code, reference };
+  if (row.currency_code) return { code: row.currency_code, symbol: definition.mechanics.symbol, reference };
   const existing = db
     .prepare(
       `SELECT currency_code FROM rpg_currency_references_v25 WHERE campaign_id=?
@@ -109,7 +113,7 @@ export function ensureRewardCurrency(
     )
     .get(campaignId, reference.packId, reference.packVersion, reference.definitionId) as
     { currency_code: string } | undefined;
-  if (existing) return { code: existing.currency_code, reference };
+  if (existing) return { code: existing.currency_code, symbol: definition.mechanics.symbol, reference };
   if (
     db
       .prepare("SELECT 1 FROM rpg_currency_references_v25 WHERE campaign_id=? AND currency_code=?")
@@ -120,7 +124,7 @@ export function ensureRewardCurrency(
     `INSERT INTO rpg_currency_references_v25
     (campaign_id,currency_code,pack_id,pack_version,kind,definition_id) VALUES(?,?,?,?,'currency',?)`,
   ).run(campaignId, code, reference.packId, reference.packVersion, reference.definitionId);
-  return { code, reference };
+  return { code, symbol: definition.mechanics.symbol, reference };
 }
 
 export function createEndCombat(db: DatabaseDriver.Database, deps: EncounterWriteDependencies) {
