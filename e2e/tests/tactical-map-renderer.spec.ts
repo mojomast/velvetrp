@@ -1,0 +1,510 @@
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
+// Software WebGL2 for headless Chromium. Set here, not in the config, so that other specs run unchanged.
+test.use({
+  launchOptions: {
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  },
+});
+
+const DESKTOP = { width: 1440, height: 1000 };
+const LAPTOP = { width: 1280, height: 720 };
+const MOBILE = { width: 390, height: 844 };
+
+const canvasOf = (page: Page) => page.locator("canvas.tactical-map-canvas");
+
+async function open(page: Page, query: string, renderer: "pixi" | "canvas2d" = "pixi") {
+  await page.goto(`/map-fixture.html?${query}${renderer === "canvas2d" ? "&renderer=2d" : ""}`);
+  await expect(canvasOf(page)).toHaveAttribute("data-renderer", renderer);
+}
+
+/** Total Pixi draws on the current canvas, exposed by the development build only. */
+const frames = (page: Page) => canvasOf(page).evaluate((canvas) => Number(canvas.dataset.frameCount ?? 0));
+
+/** Waits until no draw has happened for half a second, and returns the count. */
+async function settled(page: Page): Promise<number> {
+  let last = -1;
+  await expect
+    .poll(
+      async () => {
+        const previous = last;
+        last = await frames(page);
+        return last > 0 && last === previous;
+      },
+      { intervals: [500], timeout: 15_000 },
+    )
+    .toBe(true);
+  return last;
+}
+
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  return errors;
+}
+
+/**
+ * Puts the canvas on whole pixels, without its outline, corners or shadow. The panel places it at a fraction of a
+ * pixel, so screenshots would otherwise be resampled and could not be compared exactly.
+ */
+async function pinCanvas(page: Page) {
+  await page.addStyleTag({
+    content:
+      ".tactical-map-panel canvas.tactical-map-canvas { position: fixed; left: 780px; top: 0; width: 640px; height: 360px;" +
+      " z-index: 10; outline: none; border-radius: 0; box-shadow: none; }",
+  });
+  await expect.poll(() => canvasOf(page).evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBe(640);
+}
+
+/**
+ * The colours inside each map cell of a zoom 100%, pan 0,0 view, from what is actually on screen. The outermost pixel
+ * ring is left out: both renderers centre a present cell's 1px grid line on its edge, so half of it is antialiased
+ * onto an absent neighbour.
+ */
+async function cellColours(page: Page, cells: readonly (readonly [number, number])[]): Promise<string[][]> {
+  const png = (await canvasOf(page).screenshot()).toString("base64");
+  return page.evaluate(
+    async ({ png, cells }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const copy = document.createElement("canvas");
+      copy.width = image.width;
+      copy.height = image.height;
+      const context = copy.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return cells.map(([x, y]) => {
+        const { data } = context.getImageData(x! * 40 + 1, y! * 40 + 1, 38, 38);
+        const colours = new Set<string>();
+        for (let i = 0; i < data.length; i += 4)
+          colours.add(
+            `#${[data[i]!, data[i + 1]!, data[i + 2]!].map((c) => c.toString(16).padStart(2, "0")).join("")}`,
+          );
+        return [...colours];
+      });
+    },
+    { png, cells },
+  );
+}
+
+async function tabOrder(page: Page, stops: number): Promise<string[]> {
+  const order: string[] = [];
+  for (let i = 0; i < stops; i += 1) {
+    await page.keyboard.press("Tab");
+    order.push(
+      await page.evaluate(() => {
+        const element = document.activeElement!;
+        const name = element.getAttribute("aria-label") ?? element.textContent ?? "";
+        return `${element.tagName} ${name.trim()}`;
+      }),
+    );
+  }
+  return order;
+}
+
+test.describe("tactical map renderer", () => {
+  test.use({ viewport: DESKTOP });
+
+  test("R-MAP-02 E1 draws with Pixi on the only canvas, without console errors", async ({ page }) => {
+    const errors = watchErrors(page);
+    await open(page, "scene=combat");
+    await settled(page);
+    await expect(page.locator("canvas")).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+
+  test("R-MAP-04 starts at 100% and one Zoom in gives 125%", async ({ page }) => {
+    await open(page, "scene=idle");
+    const camera = page.getByLabel("Map camera", { exact: true });
+    await expect(camera).toContainText("Zoom: 100%. Pan: 0, 0 pixels.");
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await expect(camera).toContainText("Zoom: 125%.");
+  });
+
+  test("R-MAP-10 E2 an idle map and an identical refresh draw nothing", async ({ page }) => {
+    await open(page, "scene=idle");
+    const before = await settled(page);
+    await page.waitForTimeout(2_000);
+    expect(await frames(page)).toBe(before);
+    await page.getByRole("button", { name: "Refresh tactical map", exact: true }).click();
+    await page.waitForTimeout(500);
+    expect(await frames(page)).toBe(before);
+  });
+
+  test("R-MAP-10 a pan draws", async ({ page }) => {
+    await open(page, "scene=idle");
+    const before = await settled(page);
+    const box = (await canvasOf(page).boundingBox())!;
+    await page.mouse.move(box.x + 100, box.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 160, box.y + 130, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.getByLabel("Map camera", { exact: true })).toContainText("Pan: 60, 30 pixels.");
+    expect(await settled(page)).toBeGreaterThan(before);
+  });
+
+  test("R-MAP-09 a confirmed move animates and then stops", async ({ page }) => {
+    await open(page, "scene=move");
+    const before = await settled(page);
+    await page.getByRole("button", { name: "Confirm move", exact: true }).click();
+    const after = await settled(page);
+    // More than the single draw of a jump, then quiet.
+    expect(after - before).toBeGreaterThan(3);
+    await page.waitForTimeout(1_000);
+    expect(await frames(page)).toBe(after);
+  });
+
+  test("R-MAP-09 reduced motion goes straight to the end of the move", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "scene=move");
+    const before = await settled(page);
+    await page.getByRole("button", { name: "Confirm move", exact: true }).click();
+    await expect.poll(() => frames(page)).toBe(before + 1);
+    const first = await canvasOf(page).screenshot();
+    await page.waitForTimeout(1_200);
+    expect(await frames(page)).toBe(before + 1);
+    expect((await canvasOf(page).screenshot()).equals(first)).toBe(true);
+  });
+
+  test("R-MAP-03 E2 a context restored in time stays on Pixi and redraws the same picture", async ({ page }) => {
+    await open(page, "scene=terrains");
+    await pinCanvas(page);
+    const before = await settled(page);
+    const picture = await canvasOf(page).screenshot();
+    const canvas = (await canvasOf(page).elementHandle())!;
+    const context = await page.evaluateHandle(() =>
+      document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!,
+    );
+    await context.evaluate((extension) => extension.loseContext());
+    await page.waitForTimeout(500);
+    await context.evaluate((extension) => extension.restoreContext());
+    await expect.poll(() => frames(page)).toBeGreaterThan(before);
+    // Past the deadline, to show that the fallback was called off.
+    await page.waitForTimeout(3_500);
+    await expect(canvasOf(page)).toHaveAttribute("data-renderer", "pixi");
+    expect(await canvas.evaluate((element) => element.isConnected)).toBe(true);
+    expect((await canvasOf(page).screenshot()).equals(picture)).toBe(true);
+  });
+
+  test("R-MAP-03 E2 a context not restored falls back to 2D on one new canvas", async ({ page }) => {
+    await open(page, "scene=terrains");
+    await settled(page);
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    const canvas = (await canvasOf(page).elementHandle())!;
+    await page.evaluate(() =>
+      document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext(),
+    );
+    await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d", { timeout: 10_000 });
+    await expect(page.locator("canvas")).toHaveCount(1);
+    expect(await canvas.evaluate((element) => element.isConnected)).toBe(false);
+    await expect(page.getByLabel("Map camera", { exact: true })).toContainText("Zoom: 125%.");
+  });
+
+  test("R-MAP-03 a blocked lazy chunk leaves a working 2D map", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let blocked = 0;
+    await page.route(/\/render\/pixi\/index\.ts/, (route) => {
+      blocked += 1;
+      return route.abort();
+    });
+    // Not through open(): WebGL2 is available here, and only the chunk is missing.
+    await page.goto("/map-fixture.html?scene=terrains");
+    await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d");
+    expect(blocked).toBeGreaterThan(0);
+    await expect(page.locator("canvas")).toHaveCount(1);
+    await pinCanvas(page);
+    const [floor] = await cellColours(page, [[0, 0]]);
+    expect(floor).toContain("#b4a58e");
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await expect(page.getByLabel("Map camera", { exact: true })).toContainText("Zoom: 125%.");
+    expect(errors).toEqual([]);
+  });
+
+  for (const viewport of [DESKTOP, LAPTOP, MOBILE]) {
+    test(`R-MAP-11 canvas size and no horizontal overflow at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await open(page, "scene=path");
+      await settled(page);
+      const size = await canvasOf(page).evaluate((canvas: HTMLCanvasElement) => ({
+        width: canvas.clientWidth,
+        height: canvas.clientHeight,
+        parent: canvas.parentElement!.clientWidth,
+        backingWidth: canvas.width,
+        backingHeight: canvas.height,
+        document: document.documentElement.scrollWidth,
+        viewport: document.documentElement.clientWidth,
+      }));
+      const [min, share, max] = viewport.width <= 720 ? [280, 0.52, 520] : [360, 0.62, 760];
+      const height = Math.min(max, Math.max(min, viewport.height * share));
+      expect(Math.abs(size.height - height)).toBeLessThanOrEqual(1);
+      expect(size.width).toBe(size.parent);
+      expect(size.backingWidth).toBe(size.width);
+      expect(size.backingHeight).toBe(size.height);
+      expect(size.document).toBeLessThanOrEqual(size.viewport);
+    });
+  }
+
+  test.describe("at device pixel ratio 3", () => {
+    test.use({ deviceScaleFactor: 3 });
+    test("R-MAP-11 E1 Pixi clamps the backing ratio to 2", async ({ page }) => {
+      await open(page, "scene=idle");
+      await settled(page);
+      const size = await canvasOf(page).evaluate((canvas: HTMLCanvasElement) => [
+        canvas.width,
+        canvas.clientWidth,
+        canvas.height,
+        canvas.clientHeight,
+      ]);
+      expect(size[0]).toBe(size[1]! * 2);
+      expect(size[2]).toBe(size[3]! * 2);
+    });
+  });
+
+  test("R-MAP-11 E2 hidden then shown keeps the same canvas and size, and draws once", async ({ page }) => {
+    await open(page, "scene=idle");
+    await pinCanvas(page);
+    const before = await settled(page);
+    const canvas = (await canvasOf(page).elementHandle())!;
+    const size = () => canvas.evaluate((element: HTMLCanvasElement) => [element.width, element.height]);
+    const shown = await size();
+    const picture = await canvasOf(page).screenshot();
+    await page.locator("main").evaluate((main) => (main.hidden = true));
+    await page.waitForTimeout(500);
+    expect(await frames(page)).toBe(before);
+    expect(await size()).toEqual(shown);
+    await page.locator("main").evaluate((main) => (main.hidden = false));
+    await expect.poll(() => frames(page)).toBe(before + 1);
+    expect(await canvas.evaluate((element) => element === document.querySelector("canvas"))).toBe(true);
+    expect(await size()).toEqual(shown);
+    expect((await canvasOf(page).screenshot()).equals(picture)).toBe(true);
+  });
+
+  test("R-MAP-12 E2 tab order is unchanged and the same for both renderers", async ({ page }) => {
+    const expected = [
+      "BUTTON Zoom in",
+      "BUTTON Zoom out",
+      "BUTTON Fit map",
+      "BUTTON Center controlled token",
+      "DIV Tactical map controls",
+      "SUMMARY Camera controls and movement help",
+      "SUMMARY Map legend",
+      "SUMMARY Accessible cells and tokens",
+      "SUMMARY Movement allowance and map revisions",
+      "BUTTON Refresh tactical map",
+    ];
+    for (const renderer of ["pixi", "canvas2d"] as const) {
+      await open(page, "scene=idle", renderer);
+      expect(await tabOrder(page, expected.length), renderer).toEqual(expected);
+    }
+  });
+
+  for (const [renderer, theme, background] of [
+    ["pixi", "default", "#11151a"],
+    ["pixi", "contrast", "#000000"],
+    // The fallback keeps the original look, whose background does not change with the theme.
+    ["canvas2d", "default", "#11151a"],
+    ["canvas2d", "contrast", "#11151a"],
+  ] as const) {
+    test(`R-MAP-01 absent cells are exactly the background (${renderer}, ${theme})`, async ({ page }) => {
+      await open(page, `scene=terrains&theme=${theme}`, renderer);
+      await pinCanvas(page);
+      if (renderer === "pixi") await settled(page);
+      // A hole among visible cells beside the glowing token, then cells next to explored ones and in the open.
+      const absent = [
+        [3, 4],
+        [7, 5],
+        [5, 6],
+        [6, 7],
+      ] as const;
+      const [present, ...colours] = await cellColours(page, [[0, 0], ...absent]);
+      expect(present).not.toEqual([background]);
+      expect(colours).toEqual(absent.map(() => [background]));
+    });
+  }
+});
+
+interface DrawLog {
+  __draws: number[];
+}
+
+/** Times every animation-frame callback that drew, from outside the app, so production code carries no hook. */
+async function timeDraws(page: Page) {
+  await page.addInitScript(() => {
+    const log = window as unknown as DrawLog;
+    log.__draws = [];
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) =>
+      request((now) => {
+        const canvas = document.querySelector<HTMLCanvasElement>("canvas.tactical-map-canvas");
+        const before = canvas?.dataset.frameCount;
+        const start = performance.now();
+        callback(now);
+        const elapsed = performance.now() - start;
+        if (canvas && canvas.dataset.frameCount !== before) log.__draws.push(elapsed);
+      });
+  });
+}
+
+const percentile = (values: readonly number[], share: number) =>
+  [...values].sort((a, b) => a - b)[Math.ceil(values.length * share) - 1]!;
+const summary = (values: readonly number[]) =>
+  `n=${values.length} median=${percentile(values, 0.5).toFixed(1)} p95=${percentile(values, 0.95).toFixed(1)} ` +
+  `max=${Math.max(...values).toFixed(1)} ms`;
+
+function report(testInfo: TestInfo, line: string) {
+  testInfo.annotations.push({ type: "timing", description: line });
+  console.log(`\n[tactical-map timing] ${line}`);
+}
+
+test.describe("tactical map timing, 64x64 cells and 64 tokens", () => {
+  test.use({ viewport: DESKTOP });
+  test.setTimeout(120_000);
+
+  for (const view of ["zoom 100%", "whole map"]) {
+    test(`R-MAP-10 p95 draw over 200 pans is within 16 ms (${view})`, async ({ page }, testInfo) => {
+      await timeDraws(page);
+      await open(page, "scene=large");
+      await settled(page);
+      if (view === "whole map") {
+        await page.getByRole("button", { name: "Fit map", exact: true }).click();
+        await settled(page);
+      }
+      const draws = await page.evaluate(async () => {
+        const log = window as unknown as DrawLog;
+        const buttons = [...document.querySelectorAll("button")];
+        const left = buttons.find((button) => button.textContent === "Pan left")!;
+        const right = buttons.find((button) => button.textContent === "Pan right")!;
+        const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        log.__draws = [];
+        for (let pan = 0; pan < 200; pan += 1) {
+          (pan % 20 < 10 ? left : right).click();
+          await nextFrame();
+          await nextFrame();
+        }
+        return log.__draws;
+      });
+      report(testInfo, `pan draw, ${view}: ${summary(draws)}`);
+      expect(draws.length).toBeGreaterThanOrEqual(200);
+      expect(percentile(draws, 0.95)).toBeLessThanOrEqual(16);
+    });
+  }
+
+  test("R-MAP-10 a full frame rebuild is within 150 ms", async ({ page }, testInfo) => {
+    await timeDraws(page);
+    await open(page, "scene=large");
+    await settled(page);
+    report(
+      testInfo,
+      `first draw after load: ${(await page.evaluate(() => (window as never as DrawLog).__draws))[0]} ms`,
+    );
+    const result = await page.evaluate(async () => {
+      const log = window as unknown as DrawLog;
+      // Served by the dev server. The variables keep TypeScript from resolving the paths itself.
+      const [frameUrl, sceneUrl] = ["/src/components/rpg/map/render/frame.ts", "/src/dev/mapFixtureScenes.ts"];
+      const { buildMapFrame } = await import(/* @vite-ignore */ frameUrl!);
+      const { buildScene } = await import(/* @vite-ignore */ sceneUrl!);
+      const { projection } = buildScene("large");
+      const change = [...document.querySelectorAll("button")].find((b) => b.textContent === "Change one tile")!;
+      const builds: number[] = [];
+      const draws: number[] = [];
+      const updates: number[] = [];
+      for (let run = 0; run < 10; run += 1) {
+        let start = performance.now();
+        buildMapFrame(projection, "t0");
+        builds.push(performance.now() - start);
+        log.__draws = [];
+        start = performance.now();
+        change.click();
+        while (log.__draws.length === 0) await new Promise((resolve) => requestAnimationFrame(resolve));
+        updates.push(performance.now() - start);
+        draws.push(log.__draws[0]!);
+      }
+      return { builds, draws, updates };
+    });
+    const rebuilds = result.draws.map((draw, run) => draw + result.builds[run]!);
+    report(testInfo, `buildMapFrame: ${summary(result.builds)}`);
+    report(testInfo, `rebuild draw: ${summary(result.draws)}`);
+    report(testInfo, `rebuild (frame + draw): ${summary(rebuilds)}`);
+    // Includes React and the 4096-row text table, which are outside the renderer's budget.
+    report(testInfo, `click to drawn, whole component: ${summary(result.updates)}`);
+    expect(Math.max(...rebuilds)).toBeLessThanOrEqual(150);
+  });
+});
+
+// Review pictures, written only on request: TACTICAL_SHOTS_DIR=<dir> npx playwright test <this file> -g screenshots
+const shots = process.env.TACTICAL_SHOTS_DIR;
+if (shots) {
+  test.describe("tactical map screenshots", () => {
+    test.setTimeout(120_000);
+    for (const viewport of [DESKTOP, LAPTOP, MOBILE]) {
+      test.describe(`${viewport.width}px`, () => {
+        test.use({ viewport });
+        const file = (name: string) => path.join(shots, `${viewport.width}x${viewport.height}-${name}.png`);
+        // Pressing Confirm scrolls it into view; the picture is of the map.
+        const toTop = (page: Page) => page.evaluate(() => window.scrollTo(0, 0));
+        const fit = async (page: Page) => {
+          await page.getByRole("button", { name: "Fit map", exact: true }).click();
+          await page.waitForTimeout(600);
+        };
+
+        for (const [name, query, renderer] of [
+          ["exploration", "scene=idle", "pixi"],
+          ["path", "scene=path", "pixi"],
+          ["combat", "scene=combat", "pixi"],
+          ["contrast", "scene=combat&theme=contrast", "pixi"],
+          ["contrast-path", "scene=path&theme=contrast", "pixi"],
+          ["2d", "scene=combat", "canvas2d"],
+          ["2d-path", "scene=path", "canvas2d"],
+          ["terrains", "scene=terrains", "pixi"],
+          ["large", "scene=large", "pixi"],
+        ] as const) {
+          test(`screenshot ${name}`, async ({ page }) => {
+            mkdirSync(shots, { recursive: true });
+            await open(page, query, renderer);
+            await page.waitForTimeout(500);
+            // As first shown, then fitted, so that both label states are seen.
+            if (name === "exploration" || name === "large") await page.screenshot({ path: file(`${name}-100`) });
+            await fit(page);
+            await page.screenshot({ path: file(name) });
+            if (name === "combat" || name === "terrains") {
+              await page.addStyleTag({ content: "html { filter: grayscale(1); }" });
+              await page.screenshot({ path: file(`${name}-grey`) });
+            }
+          });
+        }
+
+        test("screenshot mid-move", async ({ page }) => {
+          mkdirSync(shots, { recursive: true });
+          await page.clock.install();
+          await open(page, "scene=move");
+          await page.waitForTimeout(1_000);
+          await fit(page);
+          await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+          await page.getByRole("button", { name: "Confirm move", exact: true }).click();
+          await page.clock.runFor(32);
+          await page.clock.runFor(420);
+          await toTop(page);
+          await page.screenshot({ path: file("move-middle") });
+        });
+
+        test("screenshot reduced-motion end", async ({ page }) => {
+          mkdirSync(shots, { recursive: true });
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          await open(page, "scene=move");
+          await page.waitForTimeout(500);
+          await fit(page);
+          await page.getByRole("button", { name: "Confirm move", exact: true }).click();
+          await page.waitForTimeout(500);
+          await toTop(page);
+          await page.screenshot({ path: file("move-reduced-end") });
+        });
+      });
+    }
+  });
+}
