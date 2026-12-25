@@ -6332,22 +6332,93 @@ button:disabled {
 :root[data-theme="contrast"] .primary {
   color: #000;
 }
-.tactical-map-panel {
+/* Element qualifiers outrank the context drawer's generic `section` padding and divider. */
+section.tactical-map-panel {
+  min-width: 0;
   margin-block: 1rem;
   padding: 0.8rem;
   border: 1px solid color-mix(in srgb, var(--border, #777) 75%, transparent);
   border-radius: 0.6rem;
   background: color-mix(in srgb, var(--surface, #17191d) 92%, #396b57);
+  overflow-wrap: break-word;
+}
+:root[data-theme="contrast"] .tactical-map-panel {
+  border-color: var(--border);
+  background: var(--surface);
+}
+.tactical-map-panel .tactical-map-stage {
+  padding: 0;
+  border-top: 0;
 }
 .tactical-map-panel > header {
   display: flex;
-  align-items: start;
+  align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
 }
+.tactical-map-panel > header h2 {
+  min-width: 0;
+  margin-block: 0 0.5rem;
+  font-size: 1.15rem;
+}
+.tactical-map-panel > header span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.tactical-map-panel button {
+  min-height: 44px;
+}
+.tactical-map-panel > button {
+  margin: 0 0.5rem 0.5rem 0;
+}
+/* Equal columns that shrink together, so the four camera buttons stay on one row at 390px. The extra class outranks the atlas button rules. */
+.tactical-map-panel .tactical-map-stage .tactical-camera-toolbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 8rem));
+  align-items: stretch;
+  gap: 0.35rem;
+  margin-block: 0 0.5rem;
+}
+.tactical-map-panel .tactical-map-stage button {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--control-border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+/* The board stays dark in every theme; an outline frames it without shrinking the drawing area. */
 .tactical-map-panel canvas {
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  max-width: 100%;
   border-radius: 0.35rem;
+  outline: 1px solid #62747a;
+  background: #11151a;
+  box-shadow: 0 0.4rem 1.2rem rgba(0, 0, 0, 0.3);
+}
+:root[data-theme="contrast"] .tactical-map-panel canvas {
+  outline: 2px solid var(--border);
+  background: #000;
+  box-shadow: none;
+}
+.tactical-map-canvas {
+  display: block;
+  width: 100%;
+  height: clamp(360px, 62vh, 760px);
+  height: clamp(360px, 62dvh, 760px);
+  touch-action: none;
+}
+.tactical-map-stage [role="group"]:focus-visible {
+  border-radius: 0.35rem;
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.tactical-map-stage > p {
+  margin-block: 0.5rem;
+  font-size: 0.9rem;
+}
+.tactical-map-panel details > summary {
+  padding-block: 0.7rem;
+  cursor: pointer;
 }
 .tactical-map-panel table {
   width: 100%;
@@ -6361,22 +6432,54 @@ button:disabled {
   border-bottom: 1px solid rgba(127, 127, 127, 0.25);
   text-align: left;
 }
-.tactical-map-panel fieldset,
-.tactical-map-confirm {
+.tactical-map-panel fieldset {
   display: grid;
   gap: 0.6rem;
+  min-width: 0;
   margin-top: 0.75rem;
+}
+.tactical-map-panel input,
+.tactical-map-panel select {
+  max-width: 100%;
+}
+/*
+ * It follows the collapsed help, legend and table in the DOM, so stick it to the viewport edge rather than reorder it
+ * and split visual order from focus order.
+ */
+.tactical-map-confirm {
+  position: sticky;
+  bottom: 0.5rem;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block: 0.6rem;
+  padding: 0.6rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--surface-2);
+}
+.tactical-map-panel .tactical-map-confirm p {
+  flex: 1 1 14rem;
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
 }
 .tactical-map-panel label {
   display: grid;
   gap: 0.25rem;
 }
 @media (max-width: 720px) {
-  .tactical-map-panel canvas {
-    min-height: 240px !important;
-  }
-  .tactical-map-panel {
+  section.tactical-map-panel {
     padding: 0.55rem;
+  }
+  .tactical-map-canvas {
+    height: clamp(280px, 52vh, 520px);
+    height: clamp(280px, 52dvh, 520px);
+  }
+  .tactical-map-confirm button {
+    flex: 1 1 8rem;
   }
 }
 
