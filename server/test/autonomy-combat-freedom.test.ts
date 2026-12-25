@@ -441,3 +441,84 @@ describe("durable NPC link", () => {
     expect(f.repo.isNpcAvailable(f.campaign.id, first!)).toBe(true);
   }, 60_000);
 });
+
+describe("limits a player ruling cannot slip past", () => {
+  const present = (f: Fixture, npcId: string) =>
+    f.repo.mutateNpcPresence(OWNER, {
+      campaignId: f.campaign.id,
+      sessionId: f.session.id,
+      npcId,
+      expectedRevision: 0,
+      idempotencyKey: `place:${npcId}`,
+      mutation: { kind: "place", locationId: "ford" },
+    });
+  const dead = (entityId: string) => ({ kind: "entity.status", entityKind: "npc", entityId, status: "dead" });
+  const later = (effects: unknown[]) => ({
+    kind: "event.schedule",
+    afterMinutes: 1,
+    summary: "Something follows",
+    visibility: "public",
+    effects,
+  });
+  const wait = { kind: "time.advance", minutes: 5 };
+  async function rule(f: Fixture, effects: unknown[], declaration: string) {
+    const provider = scripted(f, { ruling: ruling({ effectsOnSuccess: effects }) });
+    await say(f, provider.dependencies, declaration, "ruled");
+    return provider;
+  }
+
+  it("does not kill the enemy being fought through a scheduled consequence", async () => {
+    const f = await fixture();
+    f.fight();
+    await rule(f, [later([dead(f.npc.npcId)]), wait], "I curse Old Hob so that he drops dead.");
+    expect(f.repo.isNpcAvailable(f.campaign.id, f.npc.npcId)).toBe(true);
+  });
+
+  it("does not reach an absent NPC through a scheduled consequence", async () => {
+    const f = await fixture();
+    const away = f.createNpc("Sister Ansel", "npc-ansel");
+    await rule(f, [later([dead(away.npcId)]), wait], "I poison the well for someone far away.");
+    expect(f.repo.isNpcAvailable(f.campaign.id, away.npcId)).toBe(true);
+  });
+
+  it("does not start a fight and kill the opponent in the same ruling", async () => {
+    const f = await fixture();
+    present(f, f.npc.npcId);
+    await rule(
+      f,
+      [{ kind: "encounter.start", npcId: f.npc.npcId }, dead(f.npc.npcId)],
+      "I provoke the ferryman until something breaks.",
+    );
+    expect(activeEncounters()).toBe(1);
+    expect(f.repo.isNpcAvailable(f.campaign.id, f.npc.npcId)).toBe(true);
+  });
+
+  it("labels secret clocks as private in the ruling request", async () => {
+    const f = await fixture();
+    f.repo.applyWorldEffects(OWNER, {
+      campaignId: f.campaign.id,
+      sessionId: f.session.id,
+      actorId: null,
+      origin: "gm",
+      sourceId: "secret",
+      idempotencyKey: "secret-clock",
+      effects: [
+        {
+          kind: "clock.create",
+          name: "The regent poisons the duke",
+          segments: 4,
+          visibility: "gm",
+          minutesPerSegment: null,
+          onCompleteText: "The duke is dead.",
+        },
+      ],
+    });
+    const provider = await rule(f, [], "I kick over the mooring post.");
+    const messages = provider.calls[0]!.messages.map((message) => String(message.content));
+    const scene = messages.find((content) => content.startsWith("CURRENT SCENE"))!;
+    expect(scene).not.toContain("The regent poisons the duke");
+    expect(messages.find((content) => content.startsWith("PRIVATE GAME MASTER FACTS"))).toContain(
+      "The regent poisons the duke",
+    );
+  });
+});
