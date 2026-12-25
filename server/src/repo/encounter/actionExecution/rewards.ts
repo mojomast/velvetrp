@@ -194,10 +194,17 @@ export function createEndCombat(db: DatabaseDriver.Database, deps: EncounterWrit
         const living = isDndCombat(db, row.campaign_id) ? "IN ('active','unconscious','stable')" : "='active'";
         if (row.status !== "active") throw new EncounterConflictError("combat is not active");
 
+        // Two sides can both be living: a truce leaves enemies standing, a defeat leaves heroes dying.
+        // The party keeps the field, and its pay, while a hero stands or no enemy does.
         const activeTeam =
           (
-            db.prepare(`SELECT team FROM combatant WHERE encounter_id=? AND status ${living} LIMIT 1`).get(combatId) as
-              { team: string } | undefined
+            db
+              .prepare(
+                `SELECT team FROM combatant WHERE encounter_id=? AND status ${living}
+         ORDER BY CASE WHEN team='allies' AND status='active' THEN 0
+           WHEN team<>'allies' AND status='active' THEN 1 ELSE 2 END,team,combatant_id LIMIT 1`,
+              )
+              .get(combatId) as { team: string } | undefined
           )?.team ?? null;
         const recipients =
           activeTeam === "allies"
