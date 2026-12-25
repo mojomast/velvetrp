@@ -83,6 +83,30 @@ describe("createDrawScheduler", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("R-MAP-01: drawNow draws at once in place of the pending frame, also while paused", () => {
+    const { scheduler, frames, draw } = setup();
+    scheduler.invalidate();
+    scheduler.drawNow();
+    expect(draw).toHaveBeenCalledOnce();
+    expect(frames.size).toBe(0);
+    scheduler.setPaused(true);
+    scheduler.drawNow();
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect(frames.size).toBe(0);
+    scheduler.destroy();
+    scheduler.drawNow();
+    expect(draw).toHaveBeenCalledTimes(2);
+  });
+
+  it("R-MAP-10: drawNow continues a running motion, but not while paused", () => {
+    const { scheduler, frames } = setup(() => true);
+    scheduler.drawNow();
+    expect(frames.size).toBe(1);
+    scheduler.setPaused(true);
+    scheduler.drawNow();
+    expect(frames.size).toBe(0);
+  });
+
   it("R-MAP-10: draws nothing after destroy", () => {
     const { scheduler, frames } = setup();
     scheduler.invalidate();

@@ -10,6 +10,8 @@ export interface DrawSchedulerOptions {
 export interface DrawScheduler {
   /** Asks for one draw in the next animation frame. Repeated calls before it combine. */
   invalidate(): void;
+  /** Draws before returning, in place of any pending frame, even while paused. */
+  drawNow(): void;
   /** Pausing cancels any pending frame. Resuming always requests exactly one draw. Repeating a state does nothing. */
   setPaused(paused: boolean): void;
   /** Idempotent. Nothing is drawn afterwards. */
@@ -23,13 +25,14 @@ export function createDrawScheduler(options: DrawSchedulerOptions): DrawSchedule
   let paused = false;
   let destroyed = false;
 
+  const run = (nowMs: number) => {
+    // Cleared first, so that an invalidation made while drawing asks for a further frame.
+    pending = null;
+    if (options.draw(nowMs)) invalidate();
+  };
   const invalidate = () => {
     if (pending !== null || paused || destroyed) return;
-    pending = requestFrame((nowMs) => {
-      // Cleared first, so that an invalidation made while drawing asks for a further frame.
-      pending = null;
-      if (options.draw(nowMs)) invalidate();
-    });
+    pending = requestFrame(run);
   };
   const cancel = () => {
     if (pending === null) return;
@@ -39,6 +42,11 @@ export function createDrawScheduler(options: DrawSchedulerOptions): DrawSchedule
 
   return {
     invalidate,
+    drawNow() {
+      if (destroyed) return;
+      cancel();
+      run(performance.now());
+    },
     setPaused(next) {
       if (next === paused || destroyed) return;
       paused = next;

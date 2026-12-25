@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -124,8 +125,9 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
     const attached = attachedRef.current;
     if (!attached) return;
     const { renderer } = attached;
-    // The 2D renderer has no loop to stop, so until the first real size it draws at the default one, as it always did.
-    const paused = document.hidden || (!hasArea && (renderer.kind === "pixi" || laidOutRef.current));
+    // The 2D renderer has no loop to stop. Until the first real size it draws at the default one, as it always did, and
+    // in a hidden document it keeps drawing, so that the browser cannot present an old picture on return (R-MAP-01).
+    const paused = renderer.kind === "pixi" ? document.hidden || !hasArea : !hasArea && laidOutRef.current;
     const applyPaused = () => {
       if (paused === attached.paused) return;
       attached.paused = paused;
@@ -174,8 +176,9 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
     applyPaused();
   }, [viewRef]);
 
-  // Declared before the lifecycle effect, so a renderer created there finds the frame ready.
-  useEffect(() => {
+  // A layout effect, because the ResizeObserver that reports the map being shown can run before passive effects do; it
+  // would then draw the old frame. It also runs before the lifecycle effect, whose renderer finds the frame ready.
+  useLayoutEffect(() => {
     const previous = planRef.current;
     // StrictMode runs this twice for one frame.
     if (previous?.frame === frame) return;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FrameToken, MapFrame, MapRendererOptions, TokenMotion } from "../types";
+import type { FrameToken, MapFrame, MapRenderer, MapRendererOptions, TokenMotion } from "../types";
 import type { LayerUpdate, PixiLayerContext } from "./layer";
 
 const pixi = vi.hoisted(() => {
@@ -333,6 +333,104 @@ describe("createPixiRenderer", () => {
     nextFrame();
     expect(pixi.log.slice(0, LAYER_ORDER.length)).toEqual(LAYER_ORDER.map((name) => `theme ${name} contrast`));
     expect(app.renderer!.background).toEqual({ color: "#000000" });
+  });
+});
+
+describe("old pixels after a newer frame", () => {
+  const lastFrame = () => pixi.updates.at(-1)!.update as LayerUpdate;
+  async function shown() {
+    const made = await create();
+    made.renderer.setFrame(frame(), []);
+    nextFrame();
+    expect(draws()).toBe(1);
+    return made;
+  }
+  const zero = { width: 0, height: 0, devicePixelRatio: 1 };
+
+  it.each([
+    {
+      cause: "zero size",
+      hide: (r: MapRenderer) => r.setSize(zero),
+      show: (r: MapRenderer) => r.setSize(size),
+    },
+    {
+      cause: "setPaused",
+      hide: (r: MapRenderer) => r.setPaused(true),
+      show: (r: MapRenderer) => r.setPaused(false),
+    },
+    { cause: "hidden document", hide: () => setHidden(true), show: () => setHidden(false) },
+  ])("R-MAP-01: $cause: a new frame replaces the old pixels at once, and showing draws at once", async (blocked) => {
+    const { renderer } = await shown();
+    blocked.hide(renderer);
+    const next = frame("map-1", []);
+    renderer.setFrame(next, [appear()]);
+    // No time passes: an animation frame would come after the old picture was presented.
+    expect(draws()).toBe(2);
+    expect(lastFrame().frame).toBe(next);
+    renderer.setCamera({ panX: 7, panY: 0, zoom: 1 });
+    vi.advanceTimersByTime(2_000);
+    expect(draws()).toBe(2);
+    blocked.show(renderer);
+    expect(draws()).toBe(3);
+    vi.advanceTimersByTime(2_000);
+    expect(draws()).toBe(3);
+  });
+
+  it("R-MAP-01: hiding before a new frame's draw does not leave the old pixels behind", async () => {
+    const { renderer } = await shown();
+    const next = frame("map-1", []);
+    renderer.setFrame(next, []);
+    setHidden(true);
+    expect(draws()).toBe(2);
+    expect(lastFrame().frame).toBe(next);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("R-MAP-01: a frame given in the same tick as the show is in the first draw", async () => {
+    const { renderer } = await shown();
+    renderer.setPaused(true);
+    const next = frame("map-1", []);
+    renderer.setFrame(next, []);
+    renderer.setPaused(false);
+    expect(lastFrame().frame).toBe(next);
+    vi.advanceTimersByTime(100);
+    expect(draws()).toBe(3);
+  });
+
+  it("R-MAP-01: a renderer that became ready while hidden draws only when shown, and at once", async () => {
+    const { renderer } = await create({ size: zero });
+    renderer.setFrame(frame(), []);
+    const next = frame("map-1", []);
+    renderer.setFrame(next, []);
+    expect(draws()).toBe(0);
+    renderer.setSize(size);
+    expect(draws()).toBe(1);
+    expect(lastFrame().frame).toBe(next);
+    vi.advanceTimersByTime(100);
+    expect(draws()).toBe(1);
+  });
+
+  it("R-MAP-01: a frame given while the context is lost is drawn within the restore event", async () => {
+    const { renderer, canvas } = await shown();
+    lose(canvas);
+    const next = frame("map-1", []);
+    renderer.setFrame(next, []);
+    expect(draws()).toBe(1);
+    restore(canvas);
+    expect(draws()).toBe(2);
+    expect(lastFrame().frame).toBe(next);
+    vi.advanceTimersByTime(100);
+    expect(draws()).toBe(2);
+  });
+
+  it("R-MAP-10: hiding and showing with nothing new draws exactly once, on return", async () => {
+    await shown();
+    setHidden(true);
+    vi.advanceTimersByTime(2_000);
+    expect(draws()).toBe(1);
+    setHidden(false);
+    vi.advanceTimersByTime(2_000);
+    expect(draws()).toBe(2);
   });
 });
 

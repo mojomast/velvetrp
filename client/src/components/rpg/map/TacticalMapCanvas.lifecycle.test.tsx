@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useLayoutEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TacticalMapProjection } from "./models";
 import type { MapFrame, MapRenderer, MapRendererOptions } from "./render/types";
@@ -530,6 +530,40 @@ describe("size, theme and visibility", () => {
     expect(renderer.setPaused).toHaveBeenLastCalledWith(false);
   });
 
+  it("R-MAP-01 a frame committed together with the show reaches the renderer before it resumes", async () => {
+    // The browser reports the new size before it paints, which can be ahead of React's passive effects.
+    const ReportSize = ({ children }: { children: ReactNode }) => {
+      useLayoutEffect(() => resizeObservers.forEach(({ targets, notify }) => targets.length > 0 && notify()));
+      return children;
+    };
+    const { rerender } = render(<Hero />, { wrapper: ReportSize });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(created).toHaveLength(1);
+    });
+    const renderer = created[0]!;
+    resizeTo(0, 0);
+    renderer.log.length = 0;
+    clientSize = { width: 800, height: 400 };
+    rerender(<Hero projection={heroAt(2)} />);
+    expect(renderer.log).toEqual(["setFrame", "setPaused"]);
+  });
+
+  it("R-MAP-01 the 2D canvas replaces its picture while the document is hidden", async () => {
+    vi.stubGlobal("WebGL2RenderingContext", undefined);
+    const { rerender } = render(<Hero />);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    context.clearRect.mockClear();
+    context.ellipse.mockClear();
+    rerender(<Hero projection={{ ...projection, tokens: [] }} />);
+    expect(context.clearRect).toHaveBeenCalledTimes(1);
+    expect(context.ellipse).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    expect(context.ellipse).not.toHaveBeenCalled();
+  });
+
   it("R-MAP-06 follows the contrast theme until unmounted", async () => {
     const { renderer, unmount } = await renderPixi();
     expect(renderer.options.theme).toBe("default");
@@ -541,6 +575,49 @@ describe("size, theme and visibility", () => {
     delete document.documentElement.dataset.theme;
     await settle();
     expect(renderer.setTheme).not.toHaveBeenCalled();
+  });
+});
+
+describe("pressing the canvas", () => {
+  const press = (canvas: HTMLCanvasElement, dx: number, dy: number) => {
+    const at = { clientX: 150, clientY: 45, pointerId: 1 };
+    const end = { clientX: at.clientX + dx, clientY: at.clientY + dy, pointerId: 1 };
+    fireEvent.pointerDown(canvas, at);
+    fireEvent.pointerMove(canvas, end);
+    fireEvent.pointerUp(canvas, end);
+  };
+  async function pressable() {
+    const onSelectionChange = vi.fn();
+    const view = await renderPixi({ onSelectionChange });
+    // Away from the page's corner, so that a missing offset would pick another cell.
+    vi.spyOn(view.canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 30, 800, 400));
+    return { ...view, onSelectionChange };
+  }
+
+  it.each([
+    [0, 0],
+    [3, 3],
+    [-3, -3],
+  ])("R-MAP-04 a press that moves %i,%i px selects the cell under it", async (dx, dy) => {
+    const { canvas, renderer, onSelectionChange } = await pressable();
+    press(canvas, dx, dy);
+    // (150 - 20) / 40 = 3.25 across, (45 - 30) / 40 = 0.375 down.
+    expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({ x: 3, y: 0 }, projection.tiles[3]);
+    expect(renderer.setCursor).toHaveBeenLastCalledWith({ x: 3, y: 0 });
+    expect(screen.getByLabelText("Selected cell details").textContent).toContain("Cell 4, 1");
+  });
+
+  it.each([
+    [4, 0],
+    [0, 4],
+    [-4, 0],
+    [0, -4],
+  ])("R-MAP-04 a press that moves %i,%i px pans and does not select", async (dx, dy) => {
+    const { canvas, renderer, onSelectionChange } = await pressable();
+    press(canvas, dx, dy);
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(renderer.setCamera).toHaveBeenLastCalledWith({ panX: dx, panY: dy, zoom: 1 });
+    expect(screen.getByLabelText("Selected cell details").textContent).toBe("No cell selected.");
   });
 });
 
