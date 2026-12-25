@@ -46,6 +46,7 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T14-11 | A projection arriving in the same commit as the map being shown costs two Pixi draws, both of the new picture | Resuming first would briefly show the old one |
 | T14-12 | Clearance for the Confirm bar is a scroll margin on the map's contents, not scroll padding on the page | Padding also applied to the bar's own buttons, so focusing Confirm by keyboard made the page jump |
 | T14-13 | In combat, on the Map tab, in windows under 1,200px high, the page scrolls instead of the map pane, so the composer sits below the map | The pane was 36px high at 1280x720 (also in the original), which made G2 impossible to pass. Other tabs are unchanged. This is a play-page layout change |
+| T14-14 | The clearance for the Confirm bar follows its measured height | CI, whose fonts are wider, showed the bar wrapping onto another line on phones and covering the destination by 13px |
 
 ## Rules, tests and screenshots
 
