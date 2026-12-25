@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- An empty icon, so no favicon request can add noise to the console that E2E watches. -->
+    <link rel="icon" href="data:," />
+    <title>Tactical map fixture (development only)</title>
+    <script>
+      // Forces the 2D fallback without a production switch: the app then finds no WebGL2 at all.
+      if (new URLSearchParams(location.search).get("renderer") === "2d") delete window.WebGL2RenderingContext;
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/dev/mapFixture.tsx"></script>
+  </body>
+</html>
