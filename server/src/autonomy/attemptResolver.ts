@@ -17,6 +17,7 @@ import type { CompletionMessage, ProviderCompletionInput, ProviderCompletionResu
 import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
+import type { AttemptSecret } from "../repo/worldState/attemptRepo.js";
 import type { HarnessSettings, ProviderSettings } from "../types.js";
 
 /** The server-side GM principal that may read private context. */
@@ -125,6 +126,7 @@ const RULING_RULES = [
   "kind: conversation = only talk, a question or routine observation that changes nothing. automatic = it simply works, no roll. check = success is uncertain and matters. impossible = it cannot happen in this world (say why in reason). clarify = the intent is genuinely unclear (reason is the question to ask).",
   "One ruling covers the whole declaration, even with several steps: the check is for the hardest step and the effects cover every step.",
   "summary describes the attempt, not its outcome. summary and reason are shown to the player: never put private facts in them.",
+  "An NPC can be made dead or captured only in effectsOnSuccess of a check ruling. The server drops that status everywhere else, including inside event.schedule.",
   "Never supply dice, totals, DCs or modifiers. The server rolls and applies effectsOnSuccess or effectsOnFailure. automatic uses effectsOnSuccess.",
   "Effects are the only lasting changes, at most 6 per list, using only ids from the supplied data:",
   [
@@ -175,8 +177,10 @@ function sceneMessages(input: {
   const known = new Set(input.publicState.facts.map((fact) => canonicalAgentJson(fact)));
   // Secret clocks keep their ids, so the ruling can advance them, but only under the private label.
   const secretClocks = input.context.activeClocks.filter((clock) => clock.visibility === "gm");
+  // Hidden NPCs keep their ids for effects, but only under the private label.
+  const { hiddenPresentNpcs, ...scene } = input.context;
   const context = {
-    ...input.context,
+    ...scene,
     activeClocks: input.context.activeClocks.filter((clock) => clock.visibility !== "gm"),
   };
   return [
@@ -196,6 +200,7 @@ function sceneMessages(input: {
         facts: input.gmState.facts.filter((fact) => !known.has(canonicalAgentJson(fact))),
         clocks: input.gmState.clocks,
         secretClocks,
+        hiddenPresentNpcs,
       } as never)}`,
     },
   ];
@@ -225,6 +230,95 @@ function combatSituation(turn: PrivateAdventureTurn): CombatSituation | null {
         health: healthWords(value.hitPoints, value.maximumHitPoints),
       })),
     },
+  };
+}
+
+/**
+ * Killing or capturing someone is never taken for granted: only a successful check may do it, now or
+ * through a scheduled consequence.
+ */
+function fateEffects(effects: readonly WorldEffect[], succeededCheck: boolean): WorldEffect[] {
+  if (succeededCheck) return [...effects];
+  return effects.flatMap((effect): WorldEffect[] => {
+    if (effect.kind === "event.schedule")
+      return [{ ...effect, effects: fateEffects(effect.effects, false) as ScheduledWorldEffect[] }];
+    if (
+      effect.kind === "entity.status" &&
+      effect.entityKind === "npc" &&
+      (effect.status === "dead" || effect.status === "captured")
+    )
+      return [];
+    return [effect];
+  });
+}
+
+const folded = (text: string) => text.normalize("NFKC").toLocaleLowerCase("en-US").replace(/\s+/gu, " ").trim();
+
+/** Names match as whole words; a secret fact value matches verbatim. */
+function revealed(text: string, secrets: readonly AttemptSecret[]): AttemptSecret[] {
+  const haystack = folded(text);
+  return secrets.filter((secret) => {
+    const needle = folded(secret.text);
+    if (!needle) return false;
+    if (secret.match === "verbatim") return haystack.includes(needle);
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(haystack);
+  });
+}
+
+/** The words of an effect that players would be able to read. */
+function playerTexts(effect: WorldEffect): string[] {
+  if (effect.kind === "fact.set")
+    return effect.visibility === "public" ? [effect.value, effect.predicate.replaceAll("-", " ")] : [];
+  if (effect.kind === "item.gain") return [effect.label];
+  if (effect.kind === "clock.create") return effect.visibility === "public" ? [effect.name, effect.onCompleteText] : [];
+  if (effect.kind === "event.schedule") return effect.visibility === "public" ? [effect.summary] : [];
+  return [];
+}
+
+/**
+ * Drops effects that would publish a secret. A successful check may deliberately set a public fact
+ * about the very subject the secret belongs to: that is a discovery.
+ */
+function discreetEffects(
+  effects: readonly WorldEffect[],
+  secrets: readonly AttemptSecret[],
+  succeededCheck: boolean,
+): WorldEffect[] {
+  return effects.flatMap((effect): WorldEffect[] => {
+    const leaked = playerTexts(effect).flatMap((text) => revealed(text, secrets));
+    const discovery =
+      succeededCheck &&
+      effect.kind === "fact.set" &&
+      leaked.every((secret) => secret.subject?.kind === effect.subjectKind && secret.subject.id === effect.subjectId);
+    if (leaked.length && !discovery) return [];
+    // A secret event never surfaces its consequences, so only a public one is searched further.
+    if (effect.kind === "event.schedule" && effect.visibility === "public")
+      return [
+        { ...effect, effects: discreetEffects(effect.effects, secrets, succeededCheck) as ScheduledWorldEffect[] },
+      ];
+    return [effect];
+  });
+}
+
+/** Replaces player-visible ruling text that names something the player must not know yet. */
+function discreetRuling(ruling: AttemptRuling, secrets: readonly AttemptSecret[]): AttemptRuling {
+  const created = [...ruling.effectsOnSuccess, ...ruling.effectsOnFailure].flatMap((effect): AttemptSecret[] =>
+    effect.kind === "clock.create" && effect.visibility === "gm"
+      ? [{ text: effect.name, match: "name", subject: null }]
+      : [],
+  );
+  const all = [...secrets, ...created];
+  const neutralReason =
+    ruling.kind === "impossible"
+      ? "That cannot be done as described."
+      : ruling.kind === "clarify"
+        ? "What exactly are you trying to do?"
+        : "";
+  return {
+    ...ruling,
+    summary: revealed(ruling.summary, all).length ? "You make your attempt." : ruling.summary,
+    reason: revealed(ruling.reason, all).length ? neutralReason : ruling.reason,
   };
 }
 
@@ -317,7 +411,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
   try {
     const context = repository.getAttemptContext(OWNER, turn.turnId);
     if (!context) return null;
-    const present = new Set(context.presentNpcs.map((npc) => npc.id));
+    const present = new Set([...context.presentNpcs, ...context.hiddenPresentNpcs].map((npc) => npc.id));
     const stored = storedRulingSchema.parse(repository.getTurnAttempt(turn.turnId)!.ruling);
     // The turn change shares the commit's transaction: both land or neither does.
     repository.commitTurnAttempt(
@@ -329,12 +423,14 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
           : null;
         if (ruling.check && !check) throw new Error("attempt check is not supported by the sheet");
         const chosen = check?.outcome === "failure" ? ruling.effectsOnFailure : ruling.effectsOnSuccess;
+        const succeeded = ruling.kind === "check" && check?.outcome === "success";
+        const scoped = fateEffects(sceneEffects(chosen, turn.actorId, present), succeeded);
         return {
           result: { summary: ruling.summary, ruling: ruling.kind, check },
           effects: fightEffects(
-            sceneEffects(chosen, turn.actorId, present),
+            discreetEffects(scoped, repository.getAttemptSecrets(OWNER, turn.turnId), succeeded),
             turn,
-            ruling.kind === "check" && check?.outcome === "success",
+            succeeded,
           ),
         };
       },
@@ -418,7 +514,7 @@ export function recordAttemptRuling(
     actorId: turn.actorId,
     turnId: turn.turnId,
     ruling: {
-      ruling,
+      ruling: discreetRuling(ruling, repository.getAttemptSecrets(OWNER, turn.turnId)),
       ...(combat ? { combat: { encounterId: combat.encounterId } } : {}),
       ...(usage ? { usage } : {}),
     },

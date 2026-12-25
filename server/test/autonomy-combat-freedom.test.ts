@@ -7,6 +7,7 @@ import { buildApp } from "../src/app.js";
 import { advanceCombat, proseOmitsCombatFacts } from "../src/autonomy/autopilot.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../src/defaults.js";
+import { deliberateHoldNarration } from "../src/routes/rpg/v1/adventureTurns.js";
 import type { ProviderCompletionInput, ProviderCompletionResult } from "../src/provider/index.js";
 import { closeRepo, SRD_5_1_STARTER_CATALOG } from "../src/repo/index.js";
 import { dmFixture } from "./fixtures/dmCampaign.js";
@@ -386,6 +387,84 @@ describe("allied heroes", () => {
     advanceCombat(f.repo, f.campaign.id, f.session.id, f.actorId);
     expect(combatCommandCount()).toBe(before);
     expect(commandKeys("autopilot-ally:%")).toEqual([]);
+    const provider = scripted(f, {});
+    const result = await orchestrateAdventureTurn(f.repo, f.turn("I attack Old Hob.").turnId, provider.dependencies);
+    expect(result.hold).toMatchObject({ reason: "combat-waiting", message: expect.stringContaining("Brenna's turn") });
+    expect(provider.calls).toEqual([]);
+  });
+});
+
+describe("a game master's own hero", () => {
+  /** Plays on until the second hero, run by the campaign owner, is the one to act. */
+  async function reachSecondHero(declaredBefore: boolean) {
+    const f = await fixture();
+    const owners = f.secondHero();
+    query("INSERT INTO principals(id,display_name,is_local) VALUES('player-two','Second player',0)");
+    query("INSERT INTO campaign_memberships VALUES(?,'player-two','player',?)", f.campaign.id, AT);
+    query("UPDATE campaign_actor_private_state SET controller_principal_id='player-two' WHERE actor_id=?", f.actorId);
+    if (declaredBefore) {
+      query(
+        `INSERT INTO session_characters(session_id,character_id,position)
+        SELECT ?,cc.character_id,9 FROM campaign_actors actor JOIN campaign_characters cc
+          ON cc.id=actor.campaign_character_id WHERE actor.id=?`,
+        f.session.id,
+        owners,
+      );
+      f.repo.createAdventureTurn(OWNER, {
+        campaignId: f.campaign.id,
+        timelineId: f.campaign.activeTimelineId,
+        sessionId: f.session.id,
+        actorId: owners,
+        declaration: "I look around.",
+        expectedCampaignRevision: f.repo.getCampaignAdministration(OWNER, f.campaign.id)!.revision,
+        idempotencyKey: "owner-hero-turn",
+      });
+    }
+    const combat = f.start();
+    const current = () => {
+      const state = f.repo.getCombatState(OWNER, combat.combatId)!;
+      const up = state.combatants.find((v) => v.combatantId === state.currentCombatant)!;
+      return { state, actorId: up.kind === "actor" ? up.actorId : null };
+    };
+    for (let step = 0; step < 4 && current().actorId !== owners; step += 1) {
+      advanceCombat(f.repo, f.campaign.id, f.session.id);
+      if (current().actorId === owners) break;
+      f.repo.resolveCombatAction(OWNER, combat.combatId, {
+        legalActionId: "end-turn",
+        targetIds: [],
+        choices: [],
+        expectedRevision: current().state.revision,
+        idempotencyKey: `pass-${step}`,
+      });
+    }
+    expect(current().actorId).toBe(owners);
+    return f;
+  }
+
+  it("is played while their person has never declared here", async () => {
+    const f = await reachSecondHero(false);
+    advanceCombat(f.repo, f.campaign.id, f.session.id, f.actorId);
+    expect(commandKeys("autopilot-ally:%").length).toBeGreaterThan(0);
+  });
+
+  it("waits for a person who has declared, and tells the other player whose turn it is", async () => {
+    const f = await reachSecondHero(true);
+    const before = combatCommandCount();
+    const turn = f.repo.createAdventureTurn("player-two", {
+      campaignId: f.campaign.id,
+      timelineId: f.campaign.activeTimelineId,
+      sessionId: f.session.id,
+      actorId: f.actorId,
+      declaration: "I attack Old Hob.",
+      expectedCampaignRevision: f.repo.getCampaignAdministration(OWNER, f.campaign.id)!.revision,
+      idempotencyKey: "waiting-turn",
+    });
+    const provider = scripted(f, {});
+    const result = await orchestrateAdventureTurn(f.repo, turn.turnId, provider.dependencies);
+    expect(result.hold).toMatchObject({ reason: "combat-waiting", message: expect.stringContaining("Brenna's turn") });
+    expect(deliberateHoldNarration(result.hold, "I attack Old Hob.", [])).toContain("Brenna's turn");
+    expect(provider.calls).toEqual([]);
+    expect(combatCommandCount()).toBe(before);
   });
 });
 

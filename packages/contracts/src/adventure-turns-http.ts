@@ -149,6 +149,7 @@ export const adventureNarrationHoldReasonSchema = z.enum([
   "no-advertised-match",
   "unknown-person",
   "combat-refused",
+  "combat-waiting",
   "campaign-over-for-character",
 ]);
 /** Closed narration outcome vocabulary used by playtests to separate holds from gate failures. */

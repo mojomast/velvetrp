@@ -40,6 +40,8 @@ export interface AppliedWorldEffect {
 export interface RejectedWorldEffect {
   effect: WorldEffect;
   reason: string;
+  /** Present when the player should be told: player-safe text for the receipt. */
+  playerNotice?: string;
 }
 export interface ApplyWorldEffectsResult {
   commandId: string;
@@ -127,10 +129,63 @@ export const isNpcAlive = (db: DatabaseDriver.Database, campaignId: string, npcI
   );
 
 /** A reason an individual effect cannot be committed. */
-class EffectRejected extends Error {}
-const reject = (reason: string): never => {
-  throw new EffectRejected(reason);
+class EffectRejected extends Error {
+  constructor(
+    reason: string,
+    readonly playerNotice?: string,
+  ) {
+    super(reason);
+  }
+}
+const reject = (reason: string, playerNotice?: string): never => {
+  throw new EffectRejected(reason, playerNotice);
 };
+
+/** An unequipped, mundane item cheaper than this may leave the pack by ruling. */
+const IMPORTANT_ITEM_GOLD = 10;
+
+/**
+ * The confirmation policy counts any dropped or given item as `important-item-loss`. A ruling cannot
+ * ask for confirmation, so only items that are equipped, magical or worth 10 gold or more are held
+ * back. The catalog records no rarity; rare items are caught by their magic binding or their price.
+ */
+function isImportantItem(
+  db: DatabaseDriver.Database,
+  entry: { packId: string; packVersion: string; definitionId: string; equipped: number },
+): boolean {
+  if (entry.equipped) return true;
+  const definition = (packId: string, packVersion: string, kind: string, id: string) => {
+    const row = db
+      .prepare(
+        `SELECT definition_json json FROM rpg_catalog_definitions
+        WHERE pack_id=? AND pack_version=? AND kind=? AND definition_id=?`,
+      )
+      .get(packId, packVersion, kind, id) as { json: string } | undefined;
+    return row
+      ? (JSON.parse(row.json) as {
+          mechanics?: {
+            magic?: unknown;
+            price?: { amount: number; currency: { packId: string; packVersion: string; definitionId: string } };
+            minorPerMajor?: number;
+          };
+        })
+      : null;
+  };
+  const mechanics = definition(entry.packId, entry.packVersion, "item", entry.definitionId)?.mechanics;
+  // An item whose definition cannot be read is not assumed to be worthless.
+  if (!mechanics?.price || mechanics.magic) return true;
+  const { amount, currency } = mechanics.price;
+  const perGold = definition(currency.packId, currency.packVersion, "currency", currency.definitionId)?.mechanics
+    ?.minorPerMajor;
+  return amount / (perGold ?? 1) >= IMPORTANT_ITEM_GOLD;
+}
+
+/** At `full` the player has delegated item loss; below it a ruling may not spend what matters. */
+const mayTakeImportantItems = (db: DatabaseDriver.Database, campaignId: string): boolean =>
+  (
+    db.prepare("SELECT level FROM campaign_autonomy WHERE campaign_id=?").get(campaignId) as
+      { level: string } | undefined
+  )?.level === "full";
 
 interface Scope {
   db: DatabaseDriver.Database;
@@ -138,6 +193,7 @@ interface Scope {
   campaignId: string;
   sessionId: string;
   actorId: string | null;
+  origin: WorldEffectOrigin;
   commandId: string;
   sourceId: string;
   at: string;
@@ -392,14 +448,19 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       const actorId = requireActor(scope);
       const entry = db
         .prepare(
-          `SELECT item_pack_id packId,item_pack_version packVersion,item_definition_id definitionId,quantity
+          `SELECT item_pack_id packId,item_pack_version packVersion,item_definition_id definitionId,quantity,equipped
           FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND entry_id=?`,
         )
         .get(campaignId, actorId, effect.itemId) as
-        { packId: string; packVersion: string; definitionId: string; quantity: number } | undefined;
+        { packId: string; packVersion: string; definitionId: string; quantity: number; equipped: number } | undefined;
       if (!entry) return reject("the character does not carry that item");
       if (effect.quantity > entry.quantity) reject("the character does not carry that many");
       const item = named(scope, "item", effect.itemId);
+      if (scope.origin === "player-attempt" && !mayTakeImportantItems(db, campaignId) && isImportantItem(db, entry))
+        reject(
+          "important items need an explicit drop or gift",
+          `${named(scope, "actor", actorId).name} still has ${item.name}. To part with it, say that you drop it or give it to someone`,
+        );
       createInventoryRepository(db, scope.deps, () => {}).mutateInventoryForActor(
         gmPrincipal(scope),
         campaignId,
@@ -558,6 +619,7 @@ function applyEach(
       rejected.push({
         effect: parsed.data,
         reason: error instanceof Error && error.name !== "ZodError" ? error.message : "effect could not be applied",
+        ...(error instanceof EffectRejected && error.playerNotice ? { playerNotice: error.playerNotice } : {}),
       });
     }
   }
@@ -627,6 +689,7 @@ export function applyWorldEffectsInTransaction(
       campaignId,
       sessionId,
       actorId,
+      origin,
       commandId: newId(deps),
       sourceId: input.sourceId,
       at: nowOf(deps),
@@ -671,6 +734,7 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
       campaignId,
       sessionId,
       actorId: null,
+      origin: "world-tick",
       commandId: newId(deps),
       sourceId,
       at: nowOf(deps),

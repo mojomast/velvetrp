@@ -14,6 +14,8 @@ type Named = { id: string; name: string };
 export interface AttemptContext {
   currentLocation: Named | null;
   presentNpcs: Named[];
+  /** GM-only NPCs who are here: never part of anything a player may read. */
+  hiddenPresentNpcs: Named[];
   reachableLocations: (Named & { routeId: string })[];
   actor: { id: string; name: string; items: (Named & { quantity: number })[] };
   activeClocks: (Named & { filled: number; segments: number; visibility: string })[];
@@ -37,7 +39,19 @@ export interface AttemptNarrationReceipt {
 }
 export type AttemptPublicReceipt = Omit<AttemptNarrationReceipt, "effectKinds">;
 
+/** Something a player must not learn from a ruling, and the subject it belongs to. */
+export interface AttemptSecret {
+  text: string;
+  /** `name` matches whole words; `verbatim` matches the exact wording anywhere. */
+  match: "name" | "verbatim";
+  subject: { kind: WorldSubjectKind; id: string } | null;
+}
+/** Shorter GM-only fact values are ordinary words that would match innocent prose. */
+const MIN_SECRET_VALUE_LENGTH = 12;
+
 export interface AttemptRepository {
+  /** Server-side only: hidden NPC and location names, GM-only clock names and fact values. */
+  getAttemptSecrets(principalId: string, turnId: string): AttemptSecret[];
   getActorWorldState(principalId: string, campaignId: string, sessionId: string, actorId: string): WorldStateProjection;
   getAttemptContext(principalId: string, turnId: string): AttemptContext | null;
   /** Applies fact.set effects only where no active fact exists; an existing fact is never superseded. */
@@ -93,13 +107,16 @@ export function createAttemptRepository(
     const stored = JSON.parse(row.json) as {
       result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check">;
       applied: ApplyWorldEffectsResult["applied"];
+      rejected?: ApplyWorldEffectsResult["rejected"];
     };
     const visible = stored.applied.filter((entry) => entry.summary !== null);
+    // A refused change the player should know about, so nothing narrates it as done.
+    const refused = (stored.rejected ?? []).flatMap((entry) => (entry.playerNotice ? [entry.playerNotice] : []));
     return {
       summary: stored.result.summary,
       ruling: stored.result.ruling,
       check: stored.result.check,
-      effects: visible.map((entry) => entry.summary!),
+      effects: [...visible.map((entry) => entry.summary!), ...refused],
       effectKinds: visible.map((entry) => entry.effect.kind),
       occurredAt: row.at,
     };
@@ -139,9 +156,13 @@ export function createAttemptRepository(
           ORDER BY entry_id LIMIT 60`,
         )
         .all(campaignId, actorId) as { id: string; quantity: number }[];
+      const here = present.map(({ id }) => ({ id, ...publicNameOf(db, campaignId, "npc", id)! }));
+      const npcs = (hidden: boolean) =>
+        here.filter((npc) => npc.hidden === hidden).map((npc) => ({ id: npc.id, name: npc.name }));
       return {
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
-        presentNpcs: present.map(({ id }) => ({ id, name: name(campaignId, "npc", id) })),
+        presentNpcs: npcs(false),
+        hiddenPresentNpcs: npcs(true),
         reachableLocations: routes.flatMap(({ id, routeId }) => {
           const place = publicNameOf(db, campaignId, "location", id);
           return place && !place.hidden ? [{ id, routeId, name: place.name }] : [];
@@ -158,6 +179,44 @@ export function createAttemptRepository(
           )
           .all(campaignId) as AttemptContext["activeClocks"],
       };
+    },
+    getAttemptSecrets(principalId, turnId) {
+      guard();
+      const turn = db
+        .prepare("SELECT campaign_id campaignId,session_id sessionId,actor_id actorId FROM adventure_turns WHERE id=?")
+        .get(turnId) as { campaignId: string; sessionId: string; actorId: string } | undefined;
+      if (!turn || !isMember(db, principalId, turn.campaignId)) return [];
+      const { campaignId } = turn;
+      // The place the actor stands in is already in front of the player.
+      const here = locationOf(campaignId, turn.sessionId, turn.actorId);
+      const hiddenNames = (kind: "npc" | "location", sql: string) =>
+        (db.prepare(sql).all(campaignId) as { id: string }[]).flatMap(({ id }): AttemptSecret[] => {
+          const entity = publicNameOf(db, campaignId, kind, id);
+          return entity?.hidden && !(kind === "location" && id === here)
+            ? [{ text: entity.name, match: "name", subject: { kind, id } }]
+            : [];
+        });
+      const clocks = db
+        .prepare("SELECT name FROM world_clocks WHERE campaign_id=? AND visibility='gm' AND status='active'")
+        .all(campaignId) as { name: string }[];
+      const facts = db
+        .prepare(
+          `SELECT value_text value,subject_kind kind,subject_id id FROM world_facts
+          WHERE campaign_id=? AND visibility='gm' AND superseded_at IS NULL`,
+        )
+        .all(campaignId) as { value: string; kind: WorldSubjectKind; id: string }[];
+      return [
+        ...hiddenNames("npc", "SELECT npc_id id FROM campaign_npcs_v28 WHERE campaign_id=?"),
+        ...hiddenNames("location", "SELECT location_id id FROM campaign_locations_v28 WHERE campaign_id=?"),
+        ...clocks.map((clock): AttemptSecret => ({ text: clock.name, match: "name", subject: null })),
+        ...facts
+          .filter((fact) => fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH)
+          .map((fact): AttemptSecret => ({
+            text: fact.value,
+            match: "verbatim",
+            subject: { kind: fact.kind, id: fact.id },
+          })),
+      ];
     },
     recordMinorFacts(principalId, input) {
       guard();
