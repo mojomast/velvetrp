@@ -79,8 +79,9 @@ const DEFAULT_PALETTE: MapPalette = {
   path: "#f6d365",
   pathCasing: "#11151a",
   tokenDisc: "#1c2129",
-  tokenRing: { friendly: "#4db2f0", neutral: "#e0b04f", hostile: "#e05a55" },
-  tokenCasing: "#11151a",
+  // Bright rings cover dark terrain and the black casing covers the rest; a dimmer red leaves mid tones at under 3:1.
+  tokenRing: { friendly: "#5cbcf7", neutral: "#e0b04f", hostile: "#ff857d" },
+  tokenCasing: "#000000",
   tokenShadow: { color: "#000000", alpha: 0.4 },
   controlledRing: "#fff2ad",
   tokenRingWidth: 3,
@@ -91,7 +92,7 @@ const DEFAULT_PALETTE: MapPalette = {
   cursorCasing: "#11151a",
 };
 
-/** Starting values. T4 may tune them while keeping the contrast ratios in both themes. */
+/** theme.test.ts holds the contrast ratios that any change to these values must keep. */
 export const MAP_PALETTES: Readonly<Record<MapTheme, MapPalette>> = {
   default: DEFAULT_PALETTE,
   contrast: {
@@ -104,24 +105,41 @@ export const MAP_PALETTES: Readonly<Record<MapTheme, MapPalette>> = {
     reachableCasing: "#000000",
     pathCasing: "#000000",
     tokenDisc: "#000000",
-    tokenCasing: "#000000",
     tokenRingWidth: 5,
     labelCasing: "#000000",
     cursorCasing: "#000000",
   },
 };
 
+function channels(color: HexColor): [number, number, number] {
+  const value = Number.parseInt(color.slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
 /** WCAG 2 relative luminance, 0..1. */
-export function relativeLuminance(_color: HexColor): number {
-  throw new Error("not implemented: relativeLuminance");
+export function relativeLuminance(color: HexColor): number {
+  const [red, green, blue] = channels(color).map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 /** WCAG 2 contrast ratio, 1..21, independent of argument order. */
-export function contrastRatio(_first: HexColor, _second: HexColor): number {
-  throw new Error("not implemented: contrastRatio");
+export function contrastRatio(first: HexColor, second: HexColor): number {
+  const a = relativeLuminance(first);
+  const b = relativeLuminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
 /** The opaque colour seen when `paint` is drawn over `backdrop`. */
-export function compositeOver(_paint: MapPaint, _backdrop: HexColor): HexColor {
-  throw new Error("not implemented: compositeOver");
+export function compositeOver(paint: MapPaint, backdrop: HexColor): HexColor {
+  const alpha = Math.max(0, Math.min(1, paint.alpha));
+  const under = channels(backdrop);
+  const mixed = channels(paint.color).map((channel, index) =>
+    Math.round(channel * alpha + under[index]! * (1 - alpha))
+      .toString(16)
+      .padStart(2, "0"),
+  );
+  return `#${mixed.join("")}`;
 }
