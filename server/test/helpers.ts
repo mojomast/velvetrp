@@ -1,4 +1,5 @@
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import DatabaseDriver from "better-sqlite3";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type Server } from "node:http";
@@ -247,6 +248,7 @@ export async function startFakeProvider(
  * describe: no objects from registered migrations and no version stamp.
  */
 export function downgradeToPreVersionedSchema(db: import("better-sqlite3").Database): void {
+  downgradeToSchemaV2(db);
   for (const table of [
     "turn_attempt_executions",
     "campaign_scene_summaries",
@@ -259,4 +261,20 @@ export function downgradeToPreVersionedSchema(db: import("better-sqlite3").Datab
   ])
     db.exec(`DROP TABLE IF EXISTS ${table}`);
   db.pragma("user_version = 0");
+}
+
+/** Removes the v3 rewind objects and puts the baseline guards it replaced back. */
+export function downgradeToSchemaV2(db: import("better-sqlite3").Database): void {
+  const sql = (name: string) => readFileSync(new URL(`../src/repo/db/${name}`, import.meta.url), "utf8");
+  const baseline = new DatabaseDriver(":memory:");
+  baseline.exec(sql("currentSchema.sql"));
+  for (const [, trigger] of sql("rewindSchema.sql").matchAll(/^DROP TRIGGER (\w+);$/gm)) {
+    const original = baseline.prepare("SELECT sql FROM sqlite_master WHERE name=?").get(trigger) as { sql: string };
+    db.exec(`DROP TRIGGER IF EXISTS ${trigger}`);
+    db.exec(original.sql);
+  }
+  baseline.close();
+  for (const table of ["campaign_checkpoint_state_snapshots", "campaign_rewound_records", "campaign_restore_windows"])
+    db.exec(`DROP TABLE IF EXISTS ${table}`);
+  db.pragma("user_version = 2");
 }

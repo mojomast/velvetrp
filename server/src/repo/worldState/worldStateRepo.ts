@@ -461,6 +461,13 @@ export function createWorldStateRepository(
               .get(input.campaignId, input.sessionId, input.tier, input.lastTurnId) as SceneSummary | undefined;
           const existing = find();
           if (existing) return existing;
+          // A summary written while the campaign was rewound would describe events that no longer happened.
+          if (
+            db
+              .prepare("SELECT 1 FROM adventure_turns WHERE id=? AND campaign_id=? AND timeline_id<>?")
+              .get(input.lastTurnId, input.campaignId, activeTimelineId(db, input.campaignId))
+          )
+            throw new WorldConflictError("summary describes a rewound timeline");
           db.prepare("INSERT INTO campaign_scene_summaries VALUES(?,?,?,?,?,?,?,?,?,?)").run(
             newId(deps),
             input.campaignId,

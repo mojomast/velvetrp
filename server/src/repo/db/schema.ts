@@ -199,7 +199,11 @@ const baselineSchemaSql =
 
 /** Baseline plus every registered migration. */
 const currentSchemaSql =
-  baselineSchemaSql + "\n" + readFileSync(new URL("./autonomySchema.sql", import.meta.url), "utf8");
+  baselineSchemaSql +
+  "\n" +
+  readFileSync(new URL("./autonomySchema.sql", import.meta.url), "utf8") +
+  "\n" +
+  readFileSync(new URL("./rewindSchema.sql", import.meta.url), "utf8");
 
 interface SchemaObject {
   type: string;

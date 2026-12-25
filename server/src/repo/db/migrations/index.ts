@@ -37,6 +37,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "autonomy and living world state",
     up: (db) => db.exec(readFileSync(new URL("../autonomySchema.sql", import.meta.url), "utf8")),
   },
+  {
+    version: 3,
+    name: "campaign rewind",
+    up: (db) => db.exec(readFileSync(new URL("../rewindSchema.sql", import.meta.url), "utf8")),
+  },
 ];
 
 /** The schema version a fully migrated database reports. */

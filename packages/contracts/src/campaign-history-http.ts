@@ -4,6 +4,8 @@ import {
   campaignAdministrationEventSchema,
   campaignAdministrationEventTypeSchema,
   campaignCheckpointSchema,
+  campaignCheckpointRestoreSchema,
+  restoreCampaignCheckpointInputSchema,
   campaignRecapSchema,
   campaignTimelineHistorySchema,
   createCampaignCheckpointInputSchema,
@@ -537,6 +539,17 @@ export const campaignHistoryHttpForkRequestSchema = forkCampaignTimelineInputSch
 export const campaignHistoryHttpForkResponseSchema = z
   .object({
     timeline: campaignHistoryHttpTimelineSchema,
+    receipt: campaignHistoryHttpCommandReceiptSchema,
+  })
+  .strict();
+
+export const campaignHistoryHttpRestoreRequestSchema = restoreCampaignCheckpointInputSchema;
+export const campaignHistoryHttpRestoreResponseSchema = z
+  .object({
+    checkpointId: campaignCheckpointRestoreSchema.shape.checkpointId,
+    timeline: campaignHistoryHttpTimelineSchema,
+    restored: campaignCheckpointRestoreSchema.shape.restored,
+    notRestored: campaignCheckpointRestoreSchema.shape.notRestored,
     receipt: campaignHistoryHttpCommandReceiptSchema,
   })
   .strict();

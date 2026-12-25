@@ -13,6 +13,8 @@ import {
   type CampaignAdministrationPatch,
   type CampaignAdministrationReceipt,
   type CampaignCheckpoint,
+  type CampaignCheckpointRestore,
+  type RestoreCampaignCheckpointInput,
   type CampaignExportManifest,
   type CampaignImportDryRun,
   type CampaignMembership,
@@ -31,6 +33,7 @@ import {
   type CreateCampaignRecapInput,
   type ForkCampaignTimelineInput,
 } from "@velvet/contracts";
+import type { AutomaticCheckpointInput } from "./campaignAdmin/automaticCheckpoints.js";
 import type { RepositoryDependencies } from "./campaign/campaignTypes.js";
 import {
   createAdministrationAccessRepo,
@@ -129,6 +132,12 @@ export interface CampaignAdministrationRepository {
     campaignId: string,
     input: ForkCampaignTimelineInput,
   ): MutationResult<CampaignTimelineHistory>;
+  restoreCampaignCheckpoint(
+    actor: string,
+    campaignId: string,
+    input: RestoreCampaignCheckpointInput,
+  ): MutationResult<CampaignCheckpointRestore>;
+  createAutomaticCheckpoint(input: AutomaticCheckpointInput): string | null;
   createCampaignRecap(
     actor: string,
     campaignId: string,
@@ -271,6 +280,11 @@ export function createCampaignAdministrationRepository(
     createCampaignCheckpoint: commands.createCampaignCheckpoint,
     listCampaignCheckpoints: commands.listCampaignCheckpoints,
     forkCampaignTimeline: commands.forkCampaignTimeline,
+    restoreCampaignCheckpoint: commands.restoreCampaignCheckpoint,
+    createAutomaticCheckpoint: (input) => {
+      assertCanMutate();
+      return commands.createAutomaticCheckpoint(input);
+    },
     createCampaignRecap: commands.createCampaignRecap,
     listCampaignRecaps: commands.listCampaignRecaps,
     listCampaignTimelineHistory: timelines.listCampaignTimelineHistory,

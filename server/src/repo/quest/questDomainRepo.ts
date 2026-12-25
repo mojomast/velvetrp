@@ -284,7 +284,10 @@ export function createQuestDomainRepository(
     }
     const journalRows = db
       .prepare(
-        `SELECT * FROM quest_journal_v33 WHERE campaign_id=? AND (?=1 OR visibility='public') ORDER BY occurred_at,entry_id`,
+        `SELECT * FROM quest_journal_v33 journal WHERE campaign_id=? AND (?=1 OR visibility='public')
+          AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound WHERE rewound.campaign_id=journal.campaign_id
+            AND rewound.kind='quest-journal' AND rewound.record_id=journal.entry_id)
+        ORDER BY occurred_at,entry_id`,
       )
       .all(campaignId, privileged ? 1 : 0) as any[];
     const journal = journalRows

@@ -115,6 +115,9 @@ export function unsettledEncounters(
             -- A truce or escape ends the fight through a world effect, which owes the same settlement.
             OR (command.command_type='grant_rewards' AND command.idempotency_key LIKE 'fx:%'))
         WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='completed'
+          -- Fights of a rewound timeline owe nothing.
+          AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound WHERE rewound.campaign_id=encounter.campaign_id
+            AND rewound.kind='encounter' AND rewound.record_id=encounter.encounter_id)
           AND NOT EXISTS(SELECT 1 FROM world_effect_commands effect
             WHERE effect.campaign_id=encounter.campaign_id AND effect.idempotency_key=?||encounter.encounter_id)
         ORDER BY encounter.rowid`,
@@ -254,19 +257,17 @@ export const lastTickedMinutes = (db: DatabaseDriver.Database, campaignId: strin
     db
       .prepare(
         `SELECT MAX(json_extract(request_json,'$.toMinutes')) value FROM world_effect_commands
-        WHERE campaign_id=? AND session_id=? AND origin='world-tick'`,
+        WHERE campaign_id=? AND session_id=? AND origin='world-tick'
+          AND timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=world_effect_commands.campaign_id)`,
       )
       .get(campaignId, sessionId) as { value: number | null }
   ).value;
 
+/** Any timeline counts: a rewound campaign has already been opened and must not be introduced again. */
 export const hasCompletedOpening = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): boolean =>
   Boolean(
     db
-      .prepare(
-        `SELECT 1 FROM dm_runs run JOIN campaigns campaign ON campaign.id=run.campaign_id
-        WHERE run.campaign_id=? AND run.session_id=? AND run.timeline_id=campaign.active_timeline_id
-          AND run.intent='open' AND run.state='completed'`,
-      )
+      .prepare("SELECT 1 FROM dm_runs WHERE campaign_id=? AND session_id=? AND intent='open' AND state='completed'")
       .get(campaignId, sessionId),
   );
 
@@ -283,6 +284,7 @@ export function previousCompletedTurnId(
   const row = db
     .prepare(
       `SELECT id FROM adventure_turns WHERE campaign_id=? AND session_id=? AND mode='original' AND state='completed'
+        AND timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=adventure_turns.campaign_id)
         AND rowid<(SELECT rowid FROM adventure_turns WHERE id=?) ORDER BY rowid DESC LIMIT 1`,
     )
     .get(campaignId, sessionId, turnId) as { id: string } | undefined;
@@ -412,6 +414,27 @@ export const turnAttemptChanged = (db: DatabaseDriver.Database, turnId: string):
       .get(turnId),
   );
 
+export const completedTurnCount = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): number =>
+  (
+    db
+      .prepare(
+        `SELECT count(*) count FROM adventure_turns turn JOIN campaigns campaign
+          ON campaign.id=turn.campaign_id AND campaign.active_timeline_id=turn.timeline_id
+        WHERE turn.campaign_id=? AND turn.session_id=? AND turn.mode='original' AND turn.state='completed'`,
+      )
+      .get(campaignId, sessionId) as { count: number }
+  ).count;
+
+export const isTurnOnActiveTimeline = (db: DatabaseDriver.Database, turnId: string): boolean =>
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM adventure_turns turn JOIN campaigns campaign
+          ON campaign.id=turn.campaign_id AND campaign.active_timeline_id=turn.timeline_id WHERE turn.id=?`,
+      )
+      .get(turnId),
+  );
+
 export const hasDirectorRunFor = (
   db: DatabaseDriver.Database,
   campaignId: string,
@@ -423,3 +446,6 @@ export const hasDirectorRunFor = (
       .prepare("SELECT 1 FROM dm_runs WHERE campaign_id=? AND session_id=? AND idempotency_key LIKE ?")
       .get(campaignId, sessionId, `director:${turnId}:%`),
   );
+
+export const activeTimelineOf = (db: DatabaseDriver.Database, campaignId: string): string =>
+  (db.prepare("SELECT active_timeline_id id FROM campaigns WHERE id=?").get(campaignId) as { id: string }).id;

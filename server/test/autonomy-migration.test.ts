@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openRepositoryDatabase } from "../src/repo/db/connection.js";
-import { downgradeToPreVersionedSchema } from "./helpers.js";
+import { downgradeToPreVersionedSchema, downgradeToSchemaV2 } from "./helpers.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,7 +38,7 @@ describe("schema v2 migration", () => {
     const dir = v1Store(version);
     const db = openRepositoryDatabase(dir);
     try {
-      expect(db.pragma("user_version", { simple: true })).toBe(2);
+      expect(db.pragma("user_version", { simple: true })).toBe(3);
       for (const table of V2_TABLES)
         expect(db.prepare(`SELECT count(*) count FROM ${table}`).get()).toEqual({ count: 0 });
       expect(db.prepare("SELECT display_name name FROM principals WHERE id='kept'").get()).toEqual({ name: "Kept" });
@@ -57,5 +57,32 @@ describe("schema v2 migration", () => {
     db.pragma("user_version = 1");
     db.close();
     expect(() => openRepositoryDatabase(dir)).toThrow(/does not match the current development schema/);
+  });
+});
+
+const V3_TABLES = ["campaign_checkpoint_state_snapshots", "campaign_rewound_records", "campaign_restore_windows"];
+
+describe("schema v3 migration", () => {
+  it.each([0, 1, 2])("upgrades a store stamped %i to the rewind schema and keeps its data", (version) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "velvet-rewind-"));
+    dirs.push(dir);
+    const old = openRepositoryDatabase(dir);
+    const current = old.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").all();
+    if (version === 2) downgradeToSchemaV2(old);
+    else downgradeToPreVersionedSchema(old);
+    old.pragma(`user_version = ${version}`);
+    old.prepare("INSERT INTO principals(id,display_name,is_local) VALUES('kept','Kept',0)").run();
+    old.close();
+    const db = openRepositoryDatabase(dir);
+    try {
+      expect(db.pragma("user_version", { simple: true })).toBe(3);
+      for (const table of V3_TABLES)
+        expect(db.prepare(`SELECT count(*) count FROM ${table}`).get()).toEqual({ count: 0 });
+      expect(db.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").all()).toEqual(current);
+      expect(db.prepare("SELECT display_name name FROM principals WHERE id='kept'").get()).toEqual({ name: "Kept" });
+      expect(readdirSync(dir).some((name) => name.includes(".pre-v3-"))).toBe(true);
+    } finally {
+      db.close();
+    }
   });
 });

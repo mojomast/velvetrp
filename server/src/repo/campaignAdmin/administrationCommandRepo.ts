@@ -87,6 +87,7 @@ function mutation<T>(
   apply: (context: NewContext) => T,
   retry: (commandId: string, stored: unknown) => T,
   beforeCreate?: () => void,
+  options: { allowGm?: boolean } = {},
 ): MutationResult<T> {
   const { db, nextId, now, getAuthority, errors } = deps;
   const actor = resourceIdSchema.parse(actorRaw),
@@ -97,7 +98,8 @@ function mutation<T>(
   return db
     .transaction(() => {
       const auth = getAuthority(actor, campaignId);
-      if (!auth || auth.role !== "owner" || auth.ownerId !== actor) throw errors.forbidden();
+      const owner = auth?.role === "owner" && auth.ownerId === actor;
+      if (!auth || !(owner || (options.allowGm && auth.role === "gm"))) throw errors.forbidden();
       const old = db
         .prepare(
           `SELECT c.command_id,c.type,c.expected_revision,c.payload,c.created_at,
@@ -233,6 +235,7 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
     apply: (context: NewContext) => T,
     retry: (commandId: string, stored: unknown) => T,
     beforeCreate?: () => void,
+    options?: { allowGm?: boolean },
   ): MutationResult<T> => {
     assertCanMutate();
     return mutation(
@@ -246,6 +249,7 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
       apply,
       retry,
       beforeCreate,
+      options,
     );
   };
   const transitions: Record<string, readonly string[]> = {
@@ -499,7 +503,7 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
         },
       );
     },
-    ...createCampaignCheckpointRepo({ db, nextId, runMutation, conflict, checkpoint, timeline, getAuthority }),
+    ...createCampaignCheckpointRepo({ db, nextId, now, runMutation, conflict, checkpoint, timeline, getAuthority }),
     ...createCampaignRecapRepo({ db, nextId, runMutation, conflict, recap, getAuthority }),
   };
 }

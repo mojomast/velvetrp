@@ -16,6 +16,7 @@ import {
 import { getHarnessSettings, getProviderSettings, type Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
+import { AUTOMATIC_TURN_INTERVAL } from "../repo/campaignAdmin/automaticCheckpoints.js";
 import { advanceCombat, tickWorld, type AutopilotTurn } from "./autopilot.js";
 
 export const SCENE_SUMMARY_TURNS = 12;
@@ -42,6 +43,8 @@ export function scheduleAutopilotBackground(
     .then(() => runDirectorBeats(repository, turn, dependencies))
     .catch(() => {})
     .then(() => runSceneSummaries(repository, turn, dependencies))
+    .catch(() => {})
+    .then(() => checkpointEveryFewTurns(repository, turn))
     .catch(() => {})
     .finally(() => {
       if (chains.get(key) === next) chains.delete(key);
@@ -172,6 +175,8 @@ async function runDirectorBeats(
   const db = getRepositoryDatabase();
   const gm = read.gmPrincipalOf(db, campaignId);
   if (!gm) return;
+  // A rewind since the turn finished leaves nothing to continue.
+  if (!read.isTurnOnActiveTimeline(db, turnId)) return;
   const autonomy = repository.getCampaignAutonomy(gm, campaignId);
   // A truce or escape made this turn must not be undone by the Director.
   if (autonomy.level === "assisted" || read.turnEndedFight(db, turnId)) return;
@@ -198,6 +203,13 @@ async function runDirectorBeats(
     advanceCombat(repository, campaignId, sessionId, turn.actorId);
     if (settled.state !== "completed") return;
   }
+}
+
+/** A rewind point every few completed turns. The server declines in assisted campaigns. */
+function checkpointEveryFewTurns(repository: Repository, { campaignId, sessionId, actorId, turnId }: AutopilotTurn) {
+  const completed = read.completedTurnCount(getRepositoryDatabase(), campaignId, sessionId);
+  if (completed > 0 && completed % AUTOMATIC_TURN_INTERVAL === 0)
+    repository.createAutomaticCheckpoint({ campaignId, sessionId, actorId, reason: "turns", key: turnId });
 }
 
 const clip = (text: string, max: number) => {

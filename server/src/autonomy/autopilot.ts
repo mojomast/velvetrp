@@ -263,7 +263,9 @@ export function tickWorld(repository: Repository, campaignId: string, sessionId:
     if (ticked !== null && elapsed <= ticked) return;
     // The first tick of a room only records where its clock stands.
     const from = ticked ?? elapsed;
-    repository.tickWorldTime(gm, campaignId, sessionId, from, elapsed, `room:${sessionId}:${from}:${elapsed}`);
+    // A rewound timeline replays the same minutes, so the timeline is part of the tick's identity.
+    const source = `room:${sessionId}:${read.activeTimelineOf(db, campaignId)}:${from}:${elapsed}`;
+    repository.tickWorldTime(gm, campaignId, sessionId, from, elapsed, source);
   } catch {
     // The same range is retried by the next turn.
   }
