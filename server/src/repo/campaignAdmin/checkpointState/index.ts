@@ -6,6 +6,7 @@
 import type DatabaseDriver from "better-sqlite3";
 import { resourceIdSchema } from "@velvet/contracts";
 import { systemRuntime, type Clock, type IdGenerator, type RandomNumberGenerator } from "../../../runtime.js";
+import { HISTORY_MARKS_DOMAIN, historyMarks } from "../../campaign/timelineLineage.js";
 import { createEncounterRepository } from "../../encounterRepo.js";
 import { createNpcPresenceRepository } from "../../world/npcPresenceRepo.js";
 import { createWorldWriteRepository } from "../../world/worldWriteRepo.js";
@@ -67,10 +68,12 @@ function readState(db: DatabaseDriver.Database, campaignId: string): Snapshot {
 
 export function captureCheckpointState(db: DatabaseDriver.Database, campaignId: string, checkpointId: string): void {
   const insert = db.prepare("INSERT INTO campaign_checkpoint_state_snapshots VALUES(?,?,?,?)");
-  for (const [domain, rows] of readState(db, campaignId)) {
+  const save = (domain: string, rows: unknown) => {
     const json = canonical(rows);
     insert.run(checkpointId, domain, json, sha(json));
-  }
+  };
+  for (const [domain, rows] of readState(db, campaignId)) save(domain, rows);
+  save(HISTORY_MARKS_DOMAIN, [historyMarks(db, campaignId)]);
 }
 
 export const hasCheckpointState = (db: DatabaseDriver.Database, checkpointId: string): boolean =>
@@ -455,7 +458,7 @@ function recordWorldCommands(restore: Restore): void {
 function notRestored(restore: Restore): string[] {
   const notes = [
     "Characters, places, quests and storylines that were added to the campaign after the checkpoint still exist.",
-    "The story transcript and recall start fresh on the rewound timeline; earlier turns are kept but not shown.",
+    "The story transcript and recall keep everything up to the checkpoint; turns played after it are no longer shown.",
   ];
   if (restore.snapshot.get("open_encounters")!.some((row) => row.status === "active"))
     notes.push("The fight that was in progress at the checkpoint is not resumed.");

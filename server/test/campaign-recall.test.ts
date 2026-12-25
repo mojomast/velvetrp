@@ -370,7 +370,7 @@ describe("bounded source-attributed campaign recall", () => {
     f.repo.close();
   });
 
-  it("deduplicates narration retries and excludes all old turn/recap history after a timeline fork", async () => {
+  it("deduplicates narration retries and keeps history from before the checkpoint after a timeline fork", async () => {
     const f = await dmFixture();
     const original = declare(f, "I ask about the violet compass", "original");
     f.repo.updateAdventureTurnNarration("local-owner", {
@@ -409,8 +409,11 @@ describe("bounded source-attributed campaign recall", () => {
       expectedRevision: f.repo.getCampaignAdministration("local-owner", f.campaign.id)!.revision,
       idempotencyKey: "fork",
     });
-    expect(f.repo.getCampaignRecall("local-owner", query(f, "violet compass"))!.hits).toEqual([]);
-    expect(f.repo.getAdventureTurnTranscript("local-owner", f.campaign.id, f.session.id)).toEqual([]);
+    // The checkpoint came after these turns, so the forked timeline still remembers them.
+    expect(
+      f.repo.getCampaignRecall("local-owner", query(f, "violet compass"))!.hits.map((hit) => hit.rootTurnId),
+    ).toEqual([original.turnId, original.turnId]);
+    expect(f.repo.getAdventureTurnTranscript("local-owner", f.campaign.id, f.session.id)).toHaveLength(1);
     f.repo.close();
   });
 

@@ -16,6 +16,7 @@ import {
   type RoleSafeGenerationDraft,
 } from "@velvet/contracts";
 import { AdventureTurnUnavailableError } from "./errors.js";
+import { timelineLineage, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { boundAdventureQuestReceipts } from "../quest/adventureQuestBinding.js";
 
 type Database = DatabaseDriver.Database;
@@ -688,6 +689,7 @@ export function createAdventureTurnReadRepository(db: Database): AdventureTurnRe
       ) {
         throw new AdventureTurnUnavailableError("adventure transcript actor is unavailable");
       }
+      const lineage = timelineLineage(db, campaignId);
       const boundedLimit = Math.max(1, Math.min(MAX_ADVENTURE_TRANSCRIPT_TURNS, Math.trunc(limit)));
       const rows = db
         .prepare(
@@ -697,7 +699,7 @@ export function createAdventureTurnReadRepository(db: Database): AdventureTurnRe
           FROM adventure_turns turn
            WHERE turn.campaign_id=? AND turn.session_id=? AND turn.mode='original'
              AND (? IS NULL OR turn.actor_id=?)
-             AND turn.timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=turn.campaign_id)
+             AND ${visibleTurnSql("turn", "?")}
              AND (? IN ('owner','gm') OR turn.principal_id=? OR EXISTS(SELECT 1 FROM campaign_actor_private_state control
                WHERE control.campaign_id=turn.campaign_id AND control.actor_id=turn.actor_id AND control.controller_principal_id=?))
         ), ancestry(root_id,id,depth) AS (
@@ -705,7 +707,7 @@ export function createAdventureTurnReadRepository(db: Database): AdventureTurnRe
           UNION ALL
           SELECT ancestry.root_id,child.id,ancestry.depth+1 FROM ancestry JOIN adventure_turns child ON child.prior_turn_id=ancestry.id
              AND child.campaign_id=? AND child.session_id=? AND child.mode<>'original'
-             AND child.timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=child.campaign_id) AND ancestry.depth<32
+             AND ${visibleTurnSql("child", "?")} AND ancestry.depth<32
         ), completed AS (
           SELECT ancestry.root_id,turn.id,turn.updated_at,
             json_extract(command.request_json,'$.fallbackNarration') narration,
@@ -733,11 +735,13 @@ export function createAdventureTurnReadRepository(db: Database): AdventureTurnRe
           sessionId,
           actorId ?? null,
           actorId ?? null,
+          lineage,
           member.role,
           principalId,
           principalId,
           campaignId,
           sessionId,
+          lineage,
           boundedLimit,
         ) as Array<{
         turn_id: string;

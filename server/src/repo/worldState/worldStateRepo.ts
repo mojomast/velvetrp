@@ -15,6 +15,7 @@ import {
   WorldStaleError,
   WorldUnavailableError,
 } from "../world/worldErrors.js";
+import { timelineLineage, visibleSummarySql, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
@@ -211,10 +212,17 @@ export function createWorldStateRepository(
         .prepare(
           `SELECT summary_id summaryId,campaign_id campaignId,session_id sessionId,timeline_id timelineId,tier,
           first_turn_id firstTurnId,last_turn_id lastTurnId,turn_count turnCount,text,created_at createdAt
-        FROM campaign_scene_summaries WHERE campaign_id=? AND session_id=? AND timeline_id=? AND (? IS NULL OR tier=?)
-        ORDER BY created_at DESC,rowid DESC LIMIT ?`,
+        FROM campaign_scene_summaries summary WHERE campaign_id=@campaign AND session_id=@session
+          AND ${visibleSummarySql("summary", "@lineage")} AND (@tier IS NULL OR tier=@tier)
+        ORDER BY created_at DESC,rowid DESC LIMIT @limit`,
         )
-        .all(campaignId, sessionId, activeTimelineId(db, campaignId), tier, tier, limit) as SceneSummary[]
+        .all({
+          campaign: campaignId,
+          session: sessionId,
+          lineage: timelineLineage(db, campaignId),
+          tier,
+          limit,
+        }) as SceneSummary[]
     ).reverse();
 
   function getWorldStateForPrompt(
@@ -464,8 +472,10 @@ export function createWorldStateRepository(
           // A summary written while the campaign was rewound would describe events that no longer happened.
           if (
             db
-              .prepare("SELECT 1 FROM adventure_turns WHERE id=? AND campaign_id=? AND timeline_id<>?")
-              .get(input.lastTurnId, input.campaignId, activeTimelineId(db, input.campaignId))
+              .prepare(
+                `SELECT 1 FROM adventure_turns turn WHERE id=? AND campaign_id=? AND NOT ${visibleTurnSql("turn", "?")}`,
+              )
+              .get(input.lastTurnId, input.campaignId, timelineLineage(db, input.campaignId))
           )
             throw new WorldConflictError("summary describes a rewound timeline");
           db.prepare("INSERT INTO campaign_scene_summaries VALUES(?,?,?,?,?,?,?,?,?,?)").run(
