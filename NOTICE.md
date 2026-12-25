@@ -29,3 +29,31 @@ The separate `srd-5.1:starter@1.1.0+2b1f05336aac` publication preserves that 1.0
 The current `srd-5.1:starter@1.7.0+a870b31918ec` publication adds 23 mundane weapon profiles, half plate, six bounded equipment packs, nine spellcasting foci, three holy-symbol variants (SRD PDF pp. 63–70), four composite subrace-derived ancestry choices (pp. 4–6), and inert references for Forbiddance (p. 146) and Wall of Thorns (p. 191). It corrects Greatsword damage to 2d6 and removes Ring Mail's incorrect Strength requirement. Pack contents, focus component substitution, subrace choice-dependent features and the two new spells' effects are not automated. Fractional-gold weapon prices are recorded in descriptions and represented as zero under the existing integer-gold schema. Catalog inclusion does not establish executable support for every rule, feature or interaction. Earlier publications remain immutable. The [SRD coverage guide](docs/srd-5.1-coverage.md) and [versioned coverage inventory](docs/srd-5.1-coverage.v1.json) record current executable behavior and its limits.
 
 The source audit for this tranche found an inherited provenance backlog: the existing feat builder includes 38 feats beyond the SRD's Grappler, and some earlier spell entries are absent from the SRD 5.1 PDF. Their existing SRD tags are not verified source attribution. See the [hydration review](docs/srd-5.1-hydration.md) for the findings; this tranche's additions were checked directly against the official PDF.
+
+## PixiJS
+
+The tactical map renderer uses PixiJS 8.24.0, licensed under the MIT License. Its runtime dependencies that ship to the browser are earcut (ISC), eventemitter3 (MIT), gifuct-js (MIT), ismobilejs (MIT), parse-svg-path (MIT), tiny-lru (BSD-3-Clause), colord (MIT), @xmldom/xmldom (MIT), and js-binary-schema-parser (MIT). The type-only packages @types/earcut (MIT) and @webgpu/types (BSD-3-Clause) do not ship to the browser.
+
+```text
+The MIT License
+
+Copyright (c) 2013-2023 Mathew Groves, Chad Engler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
