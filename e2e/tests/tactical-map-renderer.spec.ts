@@ -377,7 +377,8 @@ test.describe("tactical map in the Adventure Table", () => {
         await open(page, "scene=preview");
         await previewMove(page);
         const height = (await confirmBar(page).boundingBox())!.height;
-        expect(height).toBeLessThanOrEqual(viewport === MOBILE ? 84 : 60);
+        // A phone's bar wraps, and into how many lines depends on the font, so it gets a share of the screen instead.
+        expect(height).toBeLessThanOrEqual(viewport === MOBILE ? viewport.height / 8 : 60);
         // The last row is the hardest one: ask the browser to bring the end of the map into view.
         await canvasOf(page).evaluate((canvas) => canvas.scrollIntoView({ block: "end" }));
         const map = (await canvasOf(page).boundingBox())!;
@@ -590,6 +591,59 @@ test.describe("a new preview and the Confirm bar", () => {
     expect(cell.bottom).toBeLessThanOrEqual(pane.bottom);
     expect(cell.bottom).toBeLessThanOrEqual(bar.y);
   };
+
+  // Letter spacing widens the text whichever fonts are installed.
+  const WIDE_FONT =
+    ".adventure-table * { font-family: 'DejaVu Sans', Verdana, sans-serif !important; letter-spacing: 0.04em; }";
+  const LARGE_TEXT = ".tactical-map-panel .tactical-map-confirm :is(p, button) { font-size: calc(0.85rem * 1.3); }";
+  /** The end of the map, the hardest part of it, can be scrolled above the bar without going much further. */
+  const expectMapEndClear = async (page: Page) => {
+    await canvasOf(page).evaluate((canvas) => canvas.scrollIntoView({ block: "end" }));
+    const map = (await canvasOf(page).boundingBox())!;
+    const space = (await confirmBar(page).boundingBox())!.y - (map.y + map.height);
+    expect(space).toBeGreaterThanOrEqual(-1);
+    expect(space).toBeLessThanOrEqual(3);
+  };
+  for (const viewport of [LAPTOP, MOBILE]) {
+    for (const [name, content] of [
+      ["a wider font", WIDE_FONT],
+      ["130% bar text", LARGE_TEXT],
+      ["a wider font and 130% bar text", WIDE_FONT + LARGE_TEXT],
+    ] as const) {
+      test(`R-MAP-12 the bar covers neither destination nor focus with ${name} (${viewport.width}px)`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(viewport);
+        await open(page, "scene=preview");
+        await page.addStyleTag({ content });
+        await placeDestination(page, (await mapPane(page)).bottom - 44);
+        await clickDestination(page);
+        // More than the stylesheet's default for phones, 88px with the gap, could clear.
+        if (viewport === MOBILE) expect((await confirmBar(page).boundingBox())!.height).toBeGreaterThan(84);
+        await expectClear(page);
+        await tabTo(page, page.locator("summary", { hasText: "Accessible cells and tokens" }));
+        const summary = (await page.locator("summary:focus").boundingBox())!;
+        expect(summary.y + summary.height).toBeLessThanOrEqual((await confirmBar(page).boundingBox())!.y);
+        const before = (await mapPane(page)).scrolled;
+        await page.keyboard.press("Tab");
+        await expect(confirmButton(page)).toBeFocused();
+        expect((await mapPane(page)).scrolled).toEqual(before);
+        await expectMapEndClear(page);
+      });
+    }
+  }
+
+  test("R-MAP-12 the clearance follows a bar that grows while the preview is open (390px)", async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await open(page, "scene=preview");
+    await previewMove(page);
+    const height = (await confirmBar(page).boundingBox())!.height;
+    // As when a web font arrives late, or the player enlarges the text.
+    await page.addStyleTag({ content: WIDE_FONT + LARGE_TEXT });
+    await expect.poll(async () => (await confirmBar(page).boundingBox())!.height).toBeGreaterThan(height + 10);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expectMapEndClear(page);
+  });
 
   for (const viewport of [DESKTOP, LAPTOP, MOBILE]) {
     test.describe(`${viewport.width}px`, () => {

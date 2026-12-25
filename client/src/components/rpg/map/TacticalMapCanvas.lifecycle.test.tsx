@@ -759,6 +759,44 @@ describe("a page that scrolls under the map", () => {
       expect(reveals).toHaveLength(1);
     });
 
+    it("R-MAP-12 the clearance follows the Confirm bar's real height while a path is shown", () => {
+      vi.stubGlobal("WebGL2RenderingContext", undefined);
+      let height = 96.9;
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return new DOMRect(0, 0, 300, this.className === "tactical-map-confirm" ? height : 0);
+      });
+      const clearances: string[] = [];
+      const Panel = ({ map }: { map: TacticalMapProjection }) => (
+        <section className="tactical-map-panel">
+          <Hero projection={map} />
+          {map.authoritativePath && <div className="tactical-map-confirm" />}
+        </section>
+      );
+      const { container, rerender } = render(<Panel map={projection} />);
+      const stage = container.querySelector<HTMLElement>(".tactical-map-stage")!;
+      const clearance = () => stage.style.getPropertyValue("--confirm-bar-clearance");
+      vi.mocked(HTMLElement.prototype.scrollIntoView).mockImplementation(() => void clearances.push(clearance()));
+      expect(clearance()).toBe("");
+      rerender(<Panel map={preview} />);
+      // Already in place when the destination is scrolled to.
+      expect(clearances).toEqual(["calc(98px + var(--confirm-bar-gap, 0.5rem))"]);
+      // Another frame of the same preview costs no layout.
+      const measured = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+      measured.mockClear();
+      rerender(<Panel map={{ ...preview, reachable: [{ x: 1, y: 0 }] }} />);
+      expect(measured).not.toHaveBeenCalled();
+      expect(clearance()).toBe("calc(98px + var(--confirm-bar-gap, 0.5rem))");
+      height = 120;
+      resizeTo(800, 400);
+      expect(clearance()).toBe("calc(121px + var(--confirm-bar-gap, 0.5rem))");
+      // Hidden: the last height still holds.
+      height = 0;
+      resizeTo(0, 0);
+      expect(clearance()).toBe("calc(121px + var(--confirm-bar-gap, 0.5rem))");
+      rerender(<Panel map={projection} />);
+      expect(clearance()).toBe("");
+    });
+
     it("R-MAP-04 StrictMode reveals a new path once", () => {
       vi.stubGlobal("WebGL2RenderingContext", undefined);
       const { rerender } = render(<Hero />, { wrapper: StrictMode });

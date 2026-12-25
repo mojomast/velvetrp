@@ -465,9 +465,12 @@
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
-/* The pane's padding insets the sticky edge; take most of it back, so that the bar covers less of the map. */
+.table-map .tactical-map-panel {
+  --confirm-bar-gap: 0.25rem;
+}
+/* The pane's 18px padding insets the sticky edge; take it back, so that the bar covers less of the map. */
 .table-map .tactical-map-confirm {
-  bottom: -14px;
+  bottom: calc(var(--confirm-bar-gap) - 18px);
 }
 .table-action {
   flex: none;
@@ -1027,7 +1030,7 @@
     --confirm-bar-clearance: 5.5rem;
   }
   .table-map .tactical-map-confirm {
-    bottom: 0.25rem;
+    bottom: var(--confirm-bar-gap);
   }
   .table-action {
     position: static;
@@ -1084,7 +1087,7 @@
     overflow: visible;
   }
   .table-map .tactical-map-confirm {
-    bottom: 0.25rem;
+    bottom: var(--confirm-bar-gap);
   }
 }
 /*
@@ -1109,7 +1112,7 @@
     overflow: visible;
   }
   .adventure-table:has(.combat-command-bar) .table-map .tactical-map-confirm {
-    bottom: 0.25rem;
+    bottom: var(--confirm-bar-gap);
   }
 }
 @media (prefers-reduced-motion: reduce) {
