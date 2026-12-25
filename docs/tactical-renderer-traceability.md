@@ -36,7 +36,11 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T14-1 | A new frame that arrives while the map is hidden is drawn once, at once, instead of waiting for the map to be shown | G1 found the old picture was painted for one frame on return. R-MAP-01 outranks R-MAP-10's "stop drawing when hidden"; idle time, camera and cursor changes still draw nothing while hidden |
 | T14-2 | A name label that would cover another token goes above its own token, or under the other discs | G2 found labels across other tokens' rings; R-MAP-07 says "below", which still holds whenever there is room |
 | T14-3 | The controlled token's pale ring is at least 14 CSS px across | G2 could not find the player's token on a fitted 64x64 map |
-| T14-4 | Monograms are hidden under 4 CSS px, and a label that is only a number is its own monogram | Unreadable at that size; the literal rule would turn "7" into "77" |
+| T14-4 | Monograms are hidden under 4 CSS px, and a label that is a single number follows the one-word rule ("7" gives "7", "123" gives "12") | Unreadable at that size; the integer rule read literally would turn "7" into "77" |
 | T14-5 | Pixi's in-memory text measurement cache may keep a departed token's text | No public way to clear it in 8.24; it is never drawn, never in the DOM and is capped at 1,000 entries |
 | T14-6 | The 2D fallback keeps its original look and draws synchronously on each change | D-2 makes the existing drawing the fallback, so G2's comments on its look (F7) are left to the owner |
 | T14-7 | The lit wall edge is drawn along every upper rim that faces a visible non-wall | Reading of "lit top edge" as the block's upper rim |
+| T14-8 | The selected cell is the one under the pointer when it goes down, and focusing the map no longer scrolls the page | G2 found that clicking a partly scrolled map previewed a different cell; the same call is in the original code |
+| T14-9 | When a preview appears, the page scrolls just enough to show the destination above the Confirm bar | The sticky bar could cover the cell it asks about |
+| T14-10 | Every 2D draw reassigns the canvas size, as the original did | It resets the context, so nothing from an earlier picture (such as line width) affects the next |
+| T14-11 | A projection arriving in the same commit as the map being shown costs two Pixi draws, both of the new picture | Resuming first would briefly show the old one |
