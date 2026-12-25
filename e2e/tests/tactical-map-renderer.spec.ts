@@ -274,11 +274,11 @@ test.describe("tactical map renderer", () => {
     const size = () => canvas.evaluate((element: HTMLCanvasElement) => [element.width, element.height]);
     const shown = await size();
     const picture = await canvasOf(page).screenshot();
-    await page.locator("main").evaluate((main) => (main.hidden = true));
+    await page.locator("main").evaluate((main: HTMLElement) => (main.hidden = true));
     await page.waitForTimeout(500);
     expect(await frames(page)).toBe(before);
     expect(await size()).toEqual(shown);
-    await page.locator("main").evaluate((main) => (main.hidden = false));
+    await page.locator("main").evaluate((main: HTMLElement) => (main.hidden = false));
     await expect.poll(() => frames(page)).toBe(before + 1);
     expect(await canvas.evaluate((element) => element === document.querySelector("canvas"))).toBe(true);
     expect(await size()).toEqual(shown);
