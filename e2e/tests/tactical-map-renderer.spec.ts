@@ -481,6 +481,156 @@ test.describe("tactical map in the Adventure Table", () => {
   }
 });
 
+/** The part of the screen that shows the map pane, and how far each scroller is scrolled. */
+const mapPane = (page: Page) =>
+  page.evaluate(() => {
+    const pane = document.querySelector("#table-map")!;
+    const scrolls = getComputedStyle(pane).overflowY !== "visible";
+    const { top, bottom } = pane.getBoundingClientRect();
+    return {
+      top: scrolls ? Math.max(0, top) : 0,
+      bottom: scrolls ? Math.min(innerHeight, bottom) : innerHeight,
+      scrolled: [pane.scrollTop, window.scrollY],
+    };
+  });
+
+/** Scrolls whichever element scrolls the map at this size, and returns how far it went. */
+const scrollMap = (page: Page, distance: number) =>
+  page.evaluate((distance) => {
+    const pane = document.querySelector("#table-map")!;
+    const scroller = getComputedStyle(pane).overflowY !== "visible" ? pane : document.scrollingElement!;
+    const before = scroller.scrollTop;
+    scroller.scrollTop += distance;
+    return scroller.scrollTop - before;
+  }, distance);
+
+/** Centres of the 8x8 combat map's cells that a pointer can reach now, at zoom 100%, pan 0,0. */
+const pressableCells = (page: Page) =>
+  page.evaluate(() => {
+    const canvas = document.querySelector("canvas.tactical-map-canvas")!;
+    const { left, top } = canvas.getBoundingClientRect();
+    return Array.from({ length: 64 }, (_, index) => ({ x: index % 8, y: Math.floor(index / 8) }))
+      .map((cell) => ({ ...cell, clientX: left + cell.x * 40 + 20, clientY: top + cell.y * 40 + 20 }))
+      .filter(({ clientX, clientY }) => document.elementFromPoint(clientX, clientY) === canvas);
+  });
+
+test.describe("pressing a partly scrolled map", () => {
+  for (const [viewport, touch] of [
+    [DESKTOP, false],
+    [LAPTOP, false],
+    [MOBILE, false],
+    [MOBILE, true],
+  ] as const) {
+    const name = `${viewport.width}px${touch ? ", touch" : ""}`;
+    test.describe(name, () => {
+      test.use({ viewport, hasTouch: touch, isMobile: touch });
+
+      for (const cut of ["top", "bottom"] as const) {
+        test(`R-MAP-04 selects exactly the pressed cell with the map's ${cut} out of view (${name})`, async ({
+          page,
+        }) => {
+          await open(page, "scene=combat");
+          /** Unfocused and partly out of view, as when a player has just scrolled to the map. */
+          const arrange = async () => {
+            await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+            const pane = await mapPane(page);
+            const map = (await canvasOf(page).boundingBox())!;
+            await scrollMap(page, cut === "top" ? map.y + 130 - pane.top : map.y + 130 - pane.bottom);
+            const [now, area] = [(await canvasOf(page).boundingBox())!, await mapPane(page)];
+            if (cut === "top") expect(now.y).toBeLessThan(area.top);
+            else expect(now.y + now.height).toBeGreaterThan(area.bottom);
+            return pressableCells(page);
+          };
+          const count = (await arrange()).length;
+          expect(count).toBeGreaterThan(8);
+          for (const share of [0, 0.35, 0.65, 0.99]) {
+            const cell = (await arrange())[Math.floor(count * share)]!;
+            if (touch) await page.touchscreen.tap(cell.clientX, cell.clientY);
+            else await page.mouse.click(cell.clientX, cell.clientY);
+            await expect(page.getByLabel("Selected cell details", { exact: true })).toContainText(
+              `Cell ${cell.x + 1}, ${cell.y + 1}:`,
+            );
+          }
+        });
+      }
+    });
+  }
+});
+
+test.describe("a new preview and the Confirm bar", () => {
+  /** The destination, cell (4, 4), on screen. The map is only ever panned vertically here. */
+  const destination = async (page: Page) => {
+    const map = (await canvasOf(page).boundingBox())!;
+    const camera = await page.getByLabel("Map camera", { exact: true }).textContent();
+    const pan = Number(/Pan: 0, (-?\d+)/.exec(camera!)![1]);
+    return { left: map.x + 160, top: map.y + pan + 160, bottom: map.y + pan + 200 };
+  };
+  /** Moves the destination's top edge to a height on screen: by scrolling, then by panning if the page is at its end. */
+  const placeDestination = async (page: Page, top: number) => {
+    const distance = Math.round((await destination(page)).top - top);
+    const rest = distance - Math.round(await scrollMap(page, distance));
+    if (Math.abs(rest) >= 4) {
+      const map = (await canvasOf(page).boundingBox())!;
+      const [x, y] = [map.x + 300, Math.max(map.y, (await mapPane(page)).top) + 60];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y - rest);
+      await page.mouse.up();
+    }
+    expect(Math.abs((await destination(page)).top - top)).toBeLessThan(4);
+  };
+  const clickDestination = async (page: Page) => {
+    const { left, top } = await destination(page);
+    await page.mouse.click(left + 20, top + 20);
+    await expect(confirmBar(page)).toBeVisible();
+  };
+  const expectClear = async (page: Page) => {
+    const [cell, pane, bar] = [await destination(page), await mapPane(page), (await confirmBar(page).boundingBox())!];
+    expect(cell.top).toBeGreaterThanOrEqual(pane.top);
+    expect(cell.bottom).toBeLessThanOrEqual(pane.bottom);
+    expect(cell.bottom).toBeLessThanOrEqual(bar.y);
+  };
+
+  for (const viewport of [DESKTOP, LAPTOP, MOBILE]) {
+    test.describe(`${viewport.width}px`, () => {
+      test.use({ viewport });
+
+      test(`R-MAP-04 a destination at the bottom edge is brought clear of the bar (${viewport.width}px)`, async ({
+        page,
+      }) => {
+        await open(page, "scene=preview");
+        await placeDestination(page, (await mapPane(page)).bottom - 44);
+        const before = (await mapPane(page)).scrolled;
+        await clickDestination(page);
+        await expectClear(page);
+        expect((await mapPane(page)).scrolled).not.toEqual(before);
+        await expect(page.getByRole("group", { name: "Tactical map controls", exact: true })).toBeFocused();
+        await expect(page.locator("canvas")).toHaveCount(1);
+        // Neither a refresh nor a cancel moves the page back to it.
+        await scrollMap(page, -30);
+        const moved = (await mapPane(page)).scrolled;
+        for (const name of ["Refresh tactical map", "Cancel preview"]) {
+          await page.getByRole("button", { name, exact: true }).evaluate((button: HTMLButtonElement) => button.click());
+          await page.waitForTimeout(200);
+          expect((await mapPane(page)).scrolled, name).toEqual(moved);
+        }
+      });
+
+      test(`R-MAP-04 a destination already clear of the bar scrolls nothing (${viewport.width}px)`, async ({
+        page,
+      }) => {
+        await open(page, "scene=preview");
+        await placeDestination(page, (await mapPane(page)).top + 20);
+        const before = (await mapPane(page)).scrolled;
+        await clickDestination(page);
+        await page.waitForTimeout(200);
+        expect((await mapPane(page)).scrolled).toEqual(before);
+        await expectClear(page);
+      });
+    });
+  }
+});
+
 interface DrawLog {
   __draws: number[];
 }

@@ -18,7 +18,7 @@ import {
   type TacticalMapProjection,
   type TacticalMapViewState,
 } from "./models";
-import { centerOnToken, fitCamera, resolveSize, screenToCell, zoomAt } from "./render/camera";
+import { CELL_SIZE, centerOnToken, fitCamera, resolveSize, screenToCell, worldToScreen, zoomAt } from "./render/camera";
 import { createCanvas2dRenderer } from "./render/canvas2d";
 import { buildMapFrame } from "./render/frame";
 import { planMotions, retainPath } from "./render/motion";
@@ -285,10 +285,20 @@ export function TacticalMapCanvas({
   // The current view, ahead of React's next render: handlers and the renderer read it from here.
   const viewRef = useRef(view);
   const { canvasRef, generation, rendererState, sync, viewport } = useMapRenderer(frame, viewRef);
-  const dragRef = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    panX: number;
+    panY: number;
+    /** The cell under the pointer when it went down; the page may scroll under it before it comes up. */
+    cell: TacticalMapPoint;
+  } | null>(null);
   // Lets the handlers below keep one identity, so the table stays memoised and the wheel listener stays attached.
   const latestRef = useRef({ projection, tiles, onSelectionChange, onViewChange });
   latestRef.current = { projection, tiles, onSelectionChange, onViewChange };
+  const destinationRef = useRef<HTMLSpanElement>(null);
+  const shownFrameRef = useRef<MapFrame | null>(null);
   const descriptionId = useId();
   const controlledToken = frame.tokens.find((token) => token.controlled);
   const selectedTile = view.selected ? tiles.get(tacticalPointKey(view.selected)) : undefined;
@@ -367,6 +377,36 @@ export function TacticalMapCanvas({
     return () => canvas.removeEventListener("wheel", wheel);
   }, [canvasRef, generation, zoomTo]);
 
+  // The Confirm bar that arrives with a new path may cover its destination. A layout effect, so that the map is never
+  // painted with the cell covered; the bar is already in the document, and with it the scroll padding that clears it.
+  useLayoutEffect(() => {
+    const previous = shownFrameRef.current;
+    shownFrameRef.current = frame;
+    const destination = frame.path.at(-1);
+    if (!previous || previous.path.length > 0 || !destination) return;
+    const marker = destinationRef.current;
+    const { width, height } = measure(canvasRef.current);
+    const camera = cameraOf(viewRef.current);
+    const start = worldToScreen(camera, destination);
+    const side = CELL_SIZE * camera.zoom;
+    // Only the part inside the canvas; a hidden map has no size, and so no such part.
+    const left = Math.max(0, start.x);
+    const top = Math.max(0, start.y);
+    const right = Math.min(width, start.x + side);
+    const bottom = Math.min(height, start.y + side);
+    if (!marker || right <= left || bottom <= top) return;
+    Object.assign(marker.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${right - left}px`,
+      height: `${bottom - top}px`,
+    });
+    // Laid out only for the call, so that it can never add to the page's scrollable area.
+    marker.hidden = false;
+    marker.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
+    marker.hidden = true;
+  }, [canvasRef, frame]);
+
   return (
     <section className="tactical-map-stage" aria-label={label}>
       <div className="button-row tactical-camera-toolbar">
@@ -392,6 +432,7 @@ export function TacticalMapCanvas({
         </button>
       </div>
       <div
+        className="tactical-map-viewport"
         role="group"
         aria-label={`${label} controls`}
         aria-describedby={descriptionId}
@@ -405,7 +446,9 @@ export function TacticalMapCanvas({
           data-renderer={rendererState}
           aria-hidden="true"
           onPointerDown={(event) => {
-            event.currentTarget.parentElement?.focus();
+            const cell = pointFromEvent(event);
+            // Scrolling a partly visible map into view would move it away from under the pointer.
+            event.currentTarget.parentElement?.focus({ preventScroll: true });
             const { pan } = viewRef.current;
             dragRef.current = {
               pointerId: event.pointerId,
@@ -413,6 +456,7 @@ export function TacticalMapCanvas({
               y: event.clientY,
               panX: pan.x,
               panY: pan.y,
+              cell,
             };
             event.currentTarget.setPointerCapture?.(event.pointerId);
           }}
@@ -432,10 +476,10 @@ export function TacticalMapCanvas({
           onPointerUp={(event) => {
             const drag = dragRef.current;
             dragRef.current = null;
-            if (drag && Math.abs(event.clientX - drag.x) < 4 && Math.abs(event.clientY - drag.y) < 4)
-              select(pointFromEvent(event));
+            if (drag && Math.abs(event.clientX - drag.x) < 4 && Math.abs(event.clientY - drag.y) < 4) select(drag.cell);
           }}
         />
+        <span ref={destinationRef} className="tactical-map-destination" aria-hidden="true" hidden />
       </div>
       <p role="status">
         {view.cursor
