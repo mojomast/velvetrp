@@ -25,3 +25,9 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T1-2 | Explored cells are drawn only by the fog layer, never by the terrain layer | Keeps terrain art and explored cells structurally apart (R-MAP-01) |
 | T1-3 | Token labels use a constant 12 CSS px font | The spec does not give a size |
 | T1-4 | Generated textures are rebuilt after a WebGL context is restored | Their contents are lost with the context |
+| T4-1 | Default friendly ring `#5cbcf7`, hostile ring `#ff857d`, token casing `#000000` | The starting palette missed 3:1 on some terrain colours |
+| T6-1 | Pixi runs with `manageImports: false` and its system ticker stopped | Otherwise it adds a focusable button on touch devices and requests frames forever |
+| T6-2 | Hiding, pausing or losing the context finishes running motion at once | R-MAP-09 table, "Tab hidden during motion" |
+| T7-1 | Visible cells beyond the 6-cell glow stay at the 12% edge dimming | Avoids a visible step at the radius |
+| T11-1 | All styling is in `client/src/styles.css`; `campaignMaps.css` is imported nowhere, so it was left alone | Rules there never reach the app (existing issue) |
+| T11-2 | The Confirm/Cancel bar is sticky at the bottom of the viewport | It follows the collapsed details in the DOM and was off screen; sticky keeps focus order |
