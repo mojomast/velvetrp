@@ -62,6 +62,8 @@ import { RpgCharacterSheetPage, type RpgCharacterSheetApi } from "../actor/RpgCh
 import type { StudioAuthorization } from "../StudioAuthorization";
 import { AtlasAdvancement, type AtlasAdvancementApi } from "./AtlasAdvancement";
 import { CampaignDmPanel, CampaignDmChronicle, type CampaignDmApi } from "./CampaignDmPanel";
+import { CampaignRewindPanel, type CampaignRewindApi } from "./CampaignRewindPanel";
+import { useActiveCombat } from "./useActiveCombat";
 import { CampaignStartupAction } from "./CampaignStartupAction";
 import { MaterializedWorldPanel, type MaterializedWorldPanelApi } from "./MaterializedWorldPanel";
 import { FreeformSeekPanel, type FreeformSeekApi } from "./FreeformSeekPanel";
@@ -107,6 +109,8 @@ export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicRecei
   dm: CampaignDmApi;
   /** Optional player-safe living world state for the Journal tool. */
   getCampaignWorldState?: (campaignId: string, sessionId: string) => Promise<WorldStateProjection>;
+  /** Optional campaign-history transport for the owner and GM Rewind tool. */
+  campaignRewind?: CampaignRewindApi;
   getCampaignPlayBootstrap: (campaignId: string, sessionId: string) => Promise<CampaignPlayBootstrap>;
   streamAdventureTurn: (
     request: PlayStreamRequest,
@@ -370,6 +374,15 @@ export function CampaignPlayPage({
   const [liveRefreshRevision, setLiveRefreshRevision] = useState(0);
   const [readyCheck, setReadyCheck] = useState<CampaignReadyCheckState | null>(null);
   const [readyCheckPending, setReadyCheckPending] = useState(false);
+  // Bumps after a committed rewind so the Director panel and world view reload their authoritative reads.
+  const [rewindRevision, setRewindRevision] = useState(0);
+  // Active encounter for this room; a fight blocks rewinding in the Rewind tool.
+  const activeFight = useActiveCombat(
+    campaignId,
+    sessionId,
+    combatAvailable ? combatApi : undefined,
+    reconciliationRevision + liveRefreshRevision,
+  );
   const streamRef = useRef<AdventureTurnStreamHandle | null>(null);
   const deliveryTurnIdRef = useRef<string | null>(null);
   // Original turns already handed to the automatic narration retry in this page session.
@@ -1413,6 +1426,23 @@ export function CampaignPlayPage({
         : "Player";
   const sceneImageAvailable = imagesEnabled && Boolean(sceneImageApi) && authorizationCanAct;
   const scene = activeScene ?? { sceneKey: `session:${sessionId}`, label: "This room" };
+  // Rewind is an owner and GM tool; it is hidden from players and observers entirely.
+  const rewindAvailable = audience === "gm" && authorizationCanAct && Boolean(api.campaignRewind);
+  const rewindBlockedReason =
+    phase !== "idle" && phase !== "terminal"
+      ? "A turn is running. Rewind becomes available when the DM has finished responding."
+      : activeFight
+        ? "A fight is in progress. Finish the encounter before rewinding."
+        : sessionLocked || roomToolsLocked
+          ? "Finish the open review or session operation before rewinding."
+          : null;
+  // Sheet, Director, world and transcript reads all reload from the server after a committed rewind.
+  function afterRewind() {
+    setRewindRevision((value) => value + 1);
+    refreshAfterTool();
+    void refreshTranscript(false);
+    if (sheetState.kind !== "closed") void openSheet();
+  }
   const tools: AtlasTool[] = [
     "director",
     "character",
@@ -1423,6 +1453,7 @@ export function CampaignPlayPage({
     ...(audience === "gm" && authorizationCanAct
       ? ["gm" as const, "security" as const, "create" as const, ...(sceneImageAvailable ? ["images" as const] : [])]
       : []),
+    ...(rewindAvailable ? ["rewind" as const] : []),
     "help",
   ];
   const worldViewApi: MaterializedWorldPanelApi | null =
@@ -1916,7 +1947,7 @@ export function CampaignPlayPage({
         onSideChange={drawerSideChange("director")}
       >
         <CampaignDmPanel
-          key={`dm:${campaignId}:${sessionId}:${authorizationGeneration}`}
+          key={`dm:${campaignId}:${sessionId}:${authorizationGeneration}:${rewindRevision}`}
           bootstrap={bootstrap}
           api={api.dm}
           blocked={
@@ -2203,7 +2234,7 @@ export function CampaignPlayPage({
           </section>
           {worldViewApi && (
             <MaterializedWorldPanel
-              key={`world-view:${campaignId}:${sessionId}:${authorizationGeneration}`}
+              key={`world-view:${campaignId}:${sessionId}:${authorizationGeneration}:${rewindRevision}`}
               campaignId={campaignId}
               sessionId={sessionId}
               audience={audience}
@@ -2272,6 +2303,24 @@ export function CampaignPlayPage({
               expectedRevision={async () => (await refreshBootstrap()).expectedRevision}
               onJoined={() => refreshAfterTool()}
               onExit={closeTool}
+            />
+          )}
+        </AtlasDrawer>
+      )}
+      {rewindAvailable && api.campaignRewind && (
+        <AtlasDrawer
+          tool="rewind"
+          open={activeTool === "rewind"}
+          onClose={closeTool}
+          side={drawerSide("rewind")}
+          onSideChange={drawerSideChange("rewind")}
+        >
+          {visitedTools.includes("rewind") && (
+            <CampaignRewindPanel
+              campaignId={campaignId}
+              api={api.campaignRewind}
+              blockedReason={rewindBlockedReason}
+              onRestored={afterRewind}
             />
           )}
         </AtlasDrawer>

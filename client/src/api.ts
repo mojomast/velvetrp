@@ -352,6 +352,8 @@ import {
   campaignHistoryHttpEventsResponseSchema,
   campaignHistoryHttpForkRequestSchema,
   campaignHistoryHttpForkResponseSchema,
+  campaignHistoryHttpRestoreRequestSchema,
+  campaignHistoryHttpRestoreResponseSchema,
   campaignHistoryHttpRecapRequestSchema,
   campaignHistoryHttpRecapResponseSchema,
   campaignHistoryHttpRecapSchema,
@@ -4585,6 +4587,49 @@ export async function forkCampaignTimeline(
     event.data.checkpointId !== body.checkpointId
   ) {
     throw new Error("Campaign timeline fork receipt did not match the request");
+  }
+  return response;
+}
+
+export type CampaignHistoryHttpRestoreRequest = z.infer<typeof campaignHistoryHttpRestoreRequestSchema>;
+export type CampaignHistoryHttpRestoreResponse = z.infer<typeof campaignHistoryHttpRestoreResponseSchema>;
+
+/**
+ * Rewinds the campaign to a checkpoint. The server forks a new timeline and sets the world back; the
+ * response is bound to the requested checkpoint, the forked timeline and the restore receipt.
+ */
+export async function restoreCampaignCheckpoint(
+  campaignId: string,
+  input: CampaignHistoryHttpRestoreRequest,
+  checkpoint: Pick<CampaignHistoryHttpCheckpoint, "id" | "timelineId" | "timelineRevision">,
+): Promise<CampaignHistoryHttpRestoreResponse> {
+  const id = parseApiInput(() => resourceIdSchema.parse(campaignId));
+  const body = parseApiInput(() => campaignHistoryHttpRestoreRequestSchema.parse(input));
+  if (checkpoint.id !== body.checkpointId) throw new ApiInputError("Restore checkpoint identity is invalid");
+  const success = await requestResponse<unknown>(`/rpg/v1/campaigns/${encodeURIComponent(id)}/checkpoint-restores`, {
+    method: "POST",
+    cache: "no-store",
+    body: JSON.stringify(body),
+  });
+  if (success.status !== 201) throw new Error("Campaign checkpoint restore response did not use the committed status");
+  const response = campaignHistoryHttpRestoreResponseSchema.parse(success.body);
+  const [event] = response.receipt.events;
+  if (
+    response.checkpointId !== body.checkpointId ||
+    !response.timeline.active ||
+    response.timeline.parentTimelineId !== checkpoint.timelineId ||
+    response.timeline.forkedFromRevision !== checkpoint.timelineRevision ||
+    response.timeline.revision !== checkpoint.timelineRevision ||
+    response.timeline.createdAt !== response.receipt.occurredAt ||
+    response.receipt.revisionBefore !== body.expectedRevision ||
+    response.receipt.type !== "timeline_forked" ||
+    event.type !== "timeline_forked" ||
+    event.occurredAt !== response.receipt.occurredAt ||
+    Object.keys(event.data).sort().join(",") !== "checkpointId,restore" ||
+    event.data.checkpointId !== body.checkpointId ||
+    event.data.restore !== true
+  ) {
+    throw new Error("Campaign checkpoint restore receipt did not match the request");
   }
   return response;
 }

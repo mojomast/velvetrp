@@ -15,6 +15,7 @@ export const ATLAS_TOOLS = [
   "create",
   "director",
   "images",
+  "rewind",
   "help",
 ] as const;
 export type AtlasTool = (typeof ATLAS_TOOLS)[number];
@@ -42,6 +43,7 @@ export const atlasToolLabels: Record<AtlasTool, string> = {
   create: "Create character",
   director: "Director",
   images: "Scene images",
+  rewind: "Rewind",
   help: "Help",
 };
 

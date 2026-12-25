@@ -231,6 +231,30 @@ async function settleLiveRefresh(client: CampaignPlayApi) {
   });
 }
 
+function rewindApi(): NonNullable<CampaignPlayApi["campaignRewind"]> {
+  return {
+    getAdministration: vi.fn().mockResolvedValue({ campaign: { id: "campaign", revision: 7 } }),
+    listTimelines: vi
+      .fn()
+      .mockResolvedValue({
+        activeTimelineId: "timeline-one",
+        timelines: [
+          {
+            id: "timeline-one",
+            parentTimelineId: null,
+            forkedFromRevision: null,
+            revision: 7,
+            createdAt: "2030-01-01T00:00:00.000Z",
+            active: true,
+          },
+        ],
+      }),
+    listCheckpoints: vi.fn().mockResolvedValue({ checkpoints: [] }),
+    createCheckpoint: vi.fn(),
+    restoreCheckpoint: vi.fn(),
+  } as unknown as NonNullable<CampaignPlayApi["campaignRewind"]>;
+}
+
 describe("CampaignPlayPage", () => {
   it("defaults to the story table and keeps one map, history and draft through keyboard view changes", async () => {
     const client = api();
@@ -484,6 +508,46 @@ describe("CampaignPlayPage", () => {
     expect(within(setup).getByRole("button", { name: "Display" })).toBeTruthy();
     expect(within(setup).getByRole("button", { name: "Shortcuts" })).toBeTruthy();
   });
+  it("offers Rewind only to owners and GMs with a campaign-history transport", async () => {
+    const player = api();
+    player.campaignRewind = rewindApi();
+    const { unmount } = render(
+      <CampaignPlayPage
+        campaignId="campaign"
+        sessionId="session"
+        authorizationGeneration={1}
+        api={player}
+        onBack={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Adventure room" });
+    expect(screen.queryByRole("button", { name: "Rewind" })).toBeNull();
+    unmount();
+
+    const gm = api();
+    vi.mocked(gm.getCampaignPlayBootstrap).mockResolvedValue({
+      ...bootstrap,
+      principal: { role: "gm", control: "all" },
+    });
+    gm.campaignRewind = rewindApi();
+    render(
+      <CampaignPlayPage
+        campaignId="campaign"
+        sessionId="session"
+        authorizationGeneration={1}
+        api={gm}
+        onBack={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Adventure room" });
+    const setup = screen.getByRole("group", { name: "Table setup and administration" });
+    fireEvent.click(within(setup).getByRole("button", { name: "Rewind" }));
+    await waitFor(() => expect(gm.campaignRewind!.listCheckpoints).toHaveBeenCalledWith("campaign"));
+    expect(await screen.findByRole("button", { name: "Save a point here" })).toBeTruthy();
+  });
+
   it("offers automatic mechanics narration in the Display dialog and persists the choice", async () => {
     localStorage.clear();
     const client = api();
