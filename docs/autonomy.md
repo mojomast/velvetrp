@@ -117,7 +117,7 @@ The full contract is in the [API reference](api.md).
 - Facts, statuses, clocks and scheduled events have no timeline column, so a timeline fork does not rewind them. World effect commands and scene summaries do carry a timeline.
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
-- `VELVET_FALLBACK_MODEL` applies only to a Director beat whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
+- `VELVET_FALLBACK_MODEL` applies only to a Director beat started by autopilot whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
 - An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
 - A journey that stops at a hazard waits for the player to continue it.
 
