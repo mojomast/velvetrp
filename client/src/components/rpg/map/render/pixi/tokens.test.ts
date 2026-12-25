@@ -1,5 +1,6 @@
-import { type Container, Graphics, type Renderer, Text } from "pixi.js";
-import { describe, expect, it } from "vitest";
+import { CanvasTextMetrics, type Container, Graphics, type Renderer, Text, type TextStyle } from "pixi.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MAP_PALETTES } from "../theme";
 import type { Disposition, FrameToken, MapFrame, TokenPose } from "../types";
 import type { LayerUpdate } from "./layer";
 import {
@@ -41,7 +42,15 @@ const input = (value: MapFrame, overrides: Partial<LayerUpdate> = {}): LayerUpda
   poses: new Map<string, TokenPose>(),
   ...overrides,
 });
-const makeLayer = () => createTokenLayer({ renderer: {} as Renderer, theme: "default" });
+// jsdom has no 2D canvas. A wide bold face, so that a fit which holds here holds for real fonts.
+const WIDE_EM = 0.9;
+beforeEach(() => {
+  vi.spyOn(CanvasTextMetrics, "measureText").mockImplementation((text?: string, style?: TextStyle) => {
+    const size = style!.fontSize;
+    return { width: Array.from(text!).length * WIDE_EM * size, height: size * 1.2 } as CanvasTextMetrics;
+  });
+});
+const makeLayer = (theme: "default" | "contrast" = "default") => createTokenLayer({ renderer: {} as Renderer, theme });
 const nodes = (root: Container) => root.children.filter((child) => child.label !== null) as Container[];
 const parts = (node: Container) => node.children[0]!.children;
 const texts = (node: Container) => parts(node).filter((child): child is Text => child instanceof Text);
@@ -151,5 +160,97 @@ describe("token layer", () => {
     expect(nodes(layer.root)[0]).not.toBe(before);
     layer.destroy();
     expect(layer.root.destroyed).toBe(true);
+  });
+});
+
+describe("token layer review fixes", () => {
+  const byId = (root: Container, id: string) => nodes(root).find((node) => node.label === id)!;
+  const labelOf = (root: Container, id: string) => texts(byId(root, id))[1]!;
+  /** Position in the root's draw order of whatever renders `label`: its render layer, or its own token. */
+  const drawnAt = (root: Container, label: Text) =>
+    root.children.indexOf((label.parentRenderLayer ?? label.parent!.parent!) as Container);
+
+  it.each(["default", "contrast"] as const)(
+    "R-MAP-07 monogram box of 1 to 3 characters stays inside the inner disc (%s)",
+    (theme) => {
+      for (const monogram of ["W", "WO", "OM", "G12"]) {
+        const layer = makeLayer(theme);
+        layer.update(input(frame([token("a", { monogram })])));
+        const size = texts(nodes(layer.root)[0]!)[0]!.style.fontSize;
+        const inner = tokenDiameter({ width: 1, height: 1 }) / 2 - 1.5 - MAP_PALETTES[theme].tokenRingWidth;
+        // Capitals and digits are about 0.8em tall.
+        const corner = Math.hypot(monogram.length * WIDE_EM * size, 0.8 * size) / 2;
+        expect(corner).toBeLessThanOrEqual(inner - 0.5);
+        expect(size).toBeGreaterThan(5);
+        layer.destroy();
+      }
+    },
+  );
+
+  it("R-MAP-07 label moves above its token when below would cover another disc", () => {
+    const layer = makeLayer();
+    const value = frame([
+      token("om", { label: "Old Merchant", x: 5, y: 1 }),
+      token("ogre", { label: "Ogre", x: 4, y: 2, width: 2, height: 2 }),
+    ]);
+    layer.update(input(value, { zoom: 1.3 }));
+    expect(labelOf(layer.root, "om").position.y).toBeLessThan(-16);
+    expect(labelOf(layer.root, "ogre").position.y).toBeGreaterThan(0);
+    layer.destroy();
+  });
+
+  it("R-MAP-07 label with no free side draws beneath every disc", () => {
+    const layer = makeLayer();
+    const value = frame([token("top", { x: 1, y: 0 }), token("mid", { x: 1, y: 1 }), token("low", { x: 1, y: 2 })]);
+    layer.update(input(value, { zoom: 1.3 }));
+    const label = labelOf(layer.root, "mid");
+    expect(label.visible).toBe(true);
+    expect(label.position.y).toBeGreaterThan(0);
+    for (const node of nodes(layer.root))
+      expect(drawnAt(layer.root, label)).toBeLessThan(layer.root.children.indexOf(node));
+    layer.destroy();
+  });
+
+  it("R-MAP-07 the controlled token is drawn over every other token's label, also while moving", () => {
+    const layer = makeLayer();
+    layer.update(input(frame([token("a", { x: 3 }), token("me", { controlled: true })]), { zoom: 1.3 }));
+    const me = layer.root.children.indexOf(byId(layer.root, "me"));
+    expect(drawnAt(layer.root, labelOf(layer.root, "a"))).toBeLessThan(me);
+    layer.destroy();
+  });
+
+  it("R-MAP-07 labels are placed again on zoom, not on a pan", () => {
+    const layer = makeLayer();
+    const value = frame([token("a", { x: 1, y: 1 }), token("b", { x: 1, y: 2 })]);
+    layer.update(input(value, { zoom: 1.3 }));
+    const calls = vi.mocked(CanvasTextMetrics.measureText).mock.calls.length;
+    const label = labelOf(layer.root, "a");
+    expect(label.position.y).toBeLessThan(0);
+    label.position.y = 123;
+    layer.update(input(value, { zoom: 1.3 }));
+    expect(label.position.y).toBe(123);
+    layer.update(input(value, { zoom: 2 }));
+    expect(label.position.y).toBeLessThan(0);
+    expect(vi.mocked(CanvasTextMetrics.measureText).mock.calls).toHaveLength(calls);
+    layer.destroy();
+  });
+
+  it("R-MAP-07 the controlled ring stays at least 14px across on screen when cells are tiny", () => {
+    const layer = makeLayer();
+    const value = frame([token("a", { x: 3 }), token("me", { controlled: true })]);
+    const widest = (id: string) =>
+      Math.max(
+        ...parts(byId(layer.root, id))
+          .filter((child) => child instanceof Graphics)
+          .map((child) => child.getLocalBounds().width),
+      );
+    for (const zoom of [0.12, 0.2]) {
+      layer.update(input(value, { zoom }));
+      expect(widest("me") * zoom).toBeGreaterThanOrEqual(14);
+      expect(widest("a") * zoom).toBeLessThan(10);
+    }
+    layer.update(input(value, { zoom: 1 }));
+    expect(widest("me")).toBeLessThan(44);
+    layer.destroy();
   });
 });
