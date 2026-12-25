@@ -44,3 +44,5 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T14-9 | When a preview appears, the page scrolls just enough to show the destination above the Confirm bar | The sticky bar could cover the cell it asks about |
 | T14-10 | Every 2D draw reassigns the canvas size, as the original did | It resets the context, so nothing from an earlier picture (such as line width) affects the next |
 | T14-11 | A projection arriving in the same commit as the map being shown costs two Pixi draws, both of the new picture | Resuming first would briefly show the old one |
+| T14-12 | Clearance for the Confirm bar is a scroll margin on the map's contents, not scroll padding on the page | Padding also applied to the bar's own buttons, so focusing Confirm by keyboard made the page jump |
+| T14-13 | In combat, on the Map tab, in windows under 1,200px high, the page scrolls instead of the map pane, so the composer sits below the map | The pane was 36px high at 1280x720 (also in the original), which made G2 impossible to pass. Other tabs are unchanged. **This is a play-page layout change: owner to confirm** |

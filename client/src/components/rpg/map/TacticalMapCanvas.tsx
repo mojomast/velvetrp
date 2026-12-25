@@ -389,7 +389,7 @@ export function TacticalMapCanvas({
   }, [canvasRef, generation, zoomTo]);
 
   // The Confirm bar that arrives with a new path may cover its destination. A layout effect, so that the map is never
-  // painted with the cell covered; the bar is already in the document, and with it the scroll padding that clears it.
+  // painted with the cell covered; the bar is already in the document, and with it the scroll margin that clears it.
   useLayoutEffect(() => {
     const previous = shownFrameRef.current;
     shownFrameRef.current = frame;
