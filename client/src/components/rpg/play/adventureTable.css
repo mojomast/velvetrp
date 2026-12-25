@@ -433,6 +433,8 @@
   border: 0;
   background: transparent;
   color: var(--text);
+  /* A scroll container that never scrolls would capture the map's sticky Confirm bar; .table-map scrolls instead. */
+  overflow: visible;
 }
 .table-map .campaign-context-drawer h3 {
   color: var(--eyebrow);
@@ -451,6 +453,24 @@
 .table-map .route-map-location.is-reachable,
 .table-map .route-map-connection.is-reachable {
   color: light-dark(#23613d, #a4d5a6);
+}
+/* Outranks the table's plain button rules, which made Confirm look like Cancel. Colours as in the composer. */
+.adventure-table .tactical-map-confirm button.primary {
+  color: light-dark(#fffdf7, #17241a);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.adventure-table .tactical-map-confirm button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.table-map .tactical-map-panel {
+  --confirm-bar-gap: 0.25rem;
+}
+/* The pane's 18px padding insets the sticky edge; take it back, so that the bar covers less of the map. */
+.table-map .tactical-map-confirm {
+  bottom: calc(var(--confirm-bar-gap) - 18px);
 }
 .table-action {
   flex: none;
@@ -1005,6 +1025,13 @@
     min-height: 360px;
     overflow: visible;
   }
+  /* Here the page scrolls instead of the pane, and the bar wraps onto two lines. */
+  .table-map .tactical-map-panel {
+    --confirm-bar-clearance: 5.5rem;
+  }
+  .table-map .tactical-map-confirm {
+    bottom: var(--confirm-bar-gap);
+  }
   .table-action {
     position: static;
     padding: 14px 16px max(18px, env(safe-area-inset-bottom));
@@ -1051,6 +1078,41 @@
   }
   .table-action {
     max-height: none;
+  }
+  /* The page scrolls here, so nothing between it and the map's sticky Confirm bar may be a scroll container. */
+  .table-stage:has(.table-map:not([hidden])) {
+    overflow: clip;
+  }
+  .table-map {
+    overflow: visible;
+  }
+  .table-map .tactical-map-confirm {
+    bottom: var(--confirm-bar-gap);
+  }
+}
+/*
+ * In combat the command bar and the action list take about 330px more, which leaves the map pane less than 300px in
+ * windows lower than this, and nothing at all at 720px. So let the page scroll instead of the pane, as on phones, but
+ * only while the map is shown. Clipping keeps the rounded corners without making a scroll container.
+ */
+@media (min-width: 601px) and (max-height: 1199px) {
+  .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) .table-stage {
+    overflow: clip;
+  }
+  .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) :is(.table-notices, .table-action) {
+    max-height: none;
+    overflow: visible;
+  }
+  .adventure-table:has(.combat-command-bar) .table-map {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .adventure-table:has(.combat-command-bar) .table-map .tactical-map-confirm {
+    bottom: var(--confirm-bar-gap);
   }
 }
 @media (prefers-reduced-motion: reduce) {
