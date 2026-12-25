@@ -464,6 +464,13 @@ describe("campaign rewind safeguards", () => {
     repository.restoreCampaignCheckpoint("player-one", campaignId, request());
     expect(open()).toBe(0);
     expect(world(campaignId)).toEqual(then);
+    // The turn that was still in play when the fight checkpoint was taken is abandoned with the fight.
+    const told = await game.http(
+      "GET",
+      `/api/rpg/v1/adventure-turns/transcript?campaignId=${campaignId}&sessionId=${game.sessionId}`,
+    );
+    expect(told.body).toContain("I wait, 10.");
+    expect(told.body).not.toContain("I pick a fight.");
     const calm = await game.play("I breathe out.", { tag: "calm", ruling: automatic("Quiet returns.") });
     expect(calm.outcome).toBe("done");
 

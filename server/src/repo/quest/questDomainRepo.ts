@@ -21,6 +21,7 @@ import { ensureRewardCurrency, rewardCurrencyAvailable } from "../encounter/acti
 import { loadCanonicalProgressionProfile } from "../characterProgressionPersistence.js";
 import { creditRewardWalletV33, grantPinnedItemV33 } from "../grantSettlementRepo.js";
 import type { CharacterProgressionWriteRepository } from "../characterProgression/characterProgressionWriteRepo.js";
+import { timelineLineage, visibleObservationSql } from "../campaign/timelineLineage.js";
 
 type Database = DatabaseDriver.Database;
 /** Rulesets whose progression the character XP writer accepts. */
@@ -798,12 +799,12 @@ export function createQuestDomainRepository(
           const known = db
             .prepare(
               `SELECT 1 FROM agent_observations
-            WHERE campaign_id=? AND timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=?)
+            WHERE campaign_id=? AND ${visibleObservationSql("agent_observations", "?")}
               AND agent_kind=? AND agent_id=? AND source_command_id=? LIMIT 1`,
             )
             .get(
               campaignId,
-              campaignId,
+              timelineLineage(db, campaignId),
               knowledgeSource.agentKind,
               knowledgeSource.agentId,
               knowledgeSource.sourceCommandId,

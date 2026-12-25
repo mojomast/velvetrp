@@ -47,6 +47,7 @@ import {
   type ContextInspectionProvenanceMode,
 } from "./campaign/campaignContextInspectionProvenanceWrite.js";
 import { NPC_DISCLOSURE_TRUST_THRESHOLD } from "./observations/agentObservationReadRepo.js";
+import { timelineLineage, visibleDirectorRunSql, visibleObservationSql } from "./campaign/timelineLineage.js";
 
 export class CampaignDmUnavailableError extends Error {}
 export class CampaignDmConflictError extends Error {}
@@ -683,7 +684,7 @@ export function createCampaignDmRepository(
           FROM dm_composition_receipts composition WHERE composition.run_id=run.run_id ORDER BY composition.ordinal)),
         json_extract(receipt.public_json,'$.summary')) narration
       FROM dm_public_history history JOIN dm_runs run USING(run_id) JOIN dm_receipts receipt USING(run_id)
-      WHERE run.campaign_id=? AND run.session_id=? AND run.timeline_id=? AND run.run_id<>?
+      WHERE run.campaign_id=? AND run.session_id=? AND ${visibleDirectorRunSql("run", "?")} AND run.run_id<>?
       AND NOT EXISTS(SELECT 1 FROM json_each(run.candidates_json) binding
         JOIN json_each(CASE WHEN json_type(run.proposal_json)='array' THEN run.proposal_json ELSE json_array(run.proposal_json) END) selection
           ON json_extract(selection.value,'$.candidateId')=json_extract(binding.value,'$.candidate.candidateId')
@@ -691,7 +692,9 @@ export function createCampaignDmRepository(
           AND NOT (${publicStoryResourceSql("run.campaign_id", "json_extract(binding.value,'$.target')")}))
       ORDER BY history.rowid DESC LIMIT 4`,
         )
-        .all(r.campaign_id, r.session_id, r.timeline_id, r.run_id) as { narration: string | null }[]
+        .all(r.campaign_id, r.session_id, timelineLineage(db, r.campaign_id), r.run_id) as {
+        narration: string | null;
+      }[]
     )
       .filter((item): item is { narration: string } => typeof item.narration === "string")
       .reverse()
@@ -703,7 +706,7 @@ export function createCampaignDmRepository(
         .prepare(
           `SELECT history.narration FROM dm_public_history history
       JOIN dm_runs run USING(run_id)
-      WHERE run.campaign_id=? AND run.session_id=? AND run.timeline_id=? AND run.run_id<>?
+      WHERE run.campaign_id=? AND run.session_id=? AND ${visibleDirectorRunSql("run", "?")} AND run.run_id<>?
       AND NOT EXISTS(SELECT 1 FROM json_each(run.candidates_json) binding
         JOIN json_each(CASE WHEN json_type(run.proposal_json)='array' THEN run.proposal_json ELSE json_array(run.proposal_json) END) selection
           ON json_extract(selection.value,'$.candidateId')=json_extract(binding.value,'$.candidate.candidateId')
@@ -711,7 +714,7 @@ export function createCampaignDmRepository(
           AND NOT (${publicStoryResourceSql("run.campaign_id", "json_extract(binding.value,'$.target')")}))
       ORDER BY history.rowid DESC LIMIT 2`,
         )
-        .all(r.campaign_id, r.session_id, r.timeline_id, r.run_id) as { narration: string }[]
+        .all(r.campaign_id, r.session_id, timelineLineage(db, r.campaign_id), r.run_id) as { narration: string }[]
     )
       .map((item) => {
         const marker = item.narration.indexOf(DM_SCENE_DESCRIPTION_PREFIX);
@@ -787,10 +790,10 @@ export function createCampaignDmRepository(
             .prepare(
               `SELECT text,channel,authority,relayer_agent_id relayerNpcId FROM agent_observations
           WHERE campaign_id=? AND agent_kind='npc' AND agent_id=?
-            AND timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=?)
+            AND ${visibleObservationSql("agent_observations", "?")}
            ORDER BY CASE authority WHEN 'verified' THEN 0 ELSE 1 END,created_at DESC, observation_id ASC`,
             )
-            .all(r.campaign_id, npcId, r.campaign_id) as {
+            .all(r.campaign_id, npcId, timelineLineage(db, r.campaign_id)) as {
             text: string;
             channel: string;
             authority: string;
@@ -1993,13 +1996,12 @@ export function createCampaignDmRepository(
         control: api.getDmControl(p, c),
         runs: (
           db
-            // History is the story as it now stands: beats of a rewound timeline are not part of it.
+            // History is the story as it now stands: beats a rewind abandoned are not part of it.
             .prepare(
-              `SELECT run.* FROM dm_runs run JOIN campaigns campaign
-              ON campaign.id=run.campaign_id AND campaign.active_timeline_id=run.timeline_id
-            WHERE run.campaign_id=? AND run.session_id=? ORDER BY run.rowid DESC LIMIT 50`,
+              `SELECT run.* FROM dm_runs run WHERE run.campaign_id=? AND run.session_id=?
+              AND ${visibleDirectorRunSql("run", "?")} ORDER BY run.rowid DESC LIMIT 50`,
             )
-            .all(c, s) as RunRow[]
+            .all(c, s, timelineLineage(db, c)) as RunRow[]
         )
           .reverse()
           .map(project),

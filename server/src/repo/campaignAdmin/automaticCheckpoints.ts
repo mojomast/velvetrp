@@ -5,6 +5,7 @@
  */
 import type DatabaseDriver from "better-sqlite3";
 import { resourceIdSchema, utcIsoTimestampSchema } from "@velvet/contracts";
+import { completedTurnCount } from "../autopilotReadRepo.js";
 import { sha } from "../worldState/worldEffects.js";
 import { captureCheckpointState, type CheckpointStateDependencies } from "./checkpointState/index.js";
 
@@ -58,14 +59,7 @@ export function captureAutomaticCheckpoint(
       ORDER BY at.actor_id IS NOT ? ,at.actor_id LIMIT 1`,
     )
     .get(input.campaignId, input.sessionId, input.actorId ?? null) as { name: string } | undefined;
-  const turns = (
-    db
-      .prepare(
-        `SELECT count(*) count FROM adventure_turns WHERE campaign_id=? AND session_id=? AND timeline_id=?
-        AND mode='original' AND state='completed'`,
-      )
-      .get(input.campaignId, input.sessionId, campaign.timelineId) as { count: number }
-  ).count;
+  const turns = completedTurnCount(db, input.campaignId, input.sessionId);
   const label = `${input.reason === "fight" ? "Before a fight" : `After ${turns} turns`}${
     place ? ` at ${place.name}` : ""
   }`

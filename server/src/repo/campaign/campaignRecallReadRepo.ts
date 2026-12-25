@@ -3,6 +3,7 @@ import { canonicalAgentJson } from "@velvet/contracts";
 import type DatabaseDriver from "better-sqlite3";
 import type { CampaignAgentAudience, CampaignAgentContextSnapshot } from "../../context.js";
 import { publicStoryResourceSql } from "../storyDisclosure.js";
+import { timelineLineage, visibleDirectorRunSql, visibleRecapSql, visibleTurnSql } from "./timelineLineage.js";
 
 export interface CampaignRecallQuery {
   campaignId: string;
@@ -43,7 +44,7 @@ export interface CampaignRecallResult {
   hits: CampaignRecallHit[];
   /** Direct SQL scans are not work-bounded; only matching materialized records and output are bounded. */
   scan: "direct-sql-unbounded";
-  /** Sources over 2048 bytes and unproven inherited domain/message history are not searched in v1. */
+  /** Sources over 2048 bytes and history abandoned by a rewind are not searched in v1. */
   coverage: "bounded-records-active-timeline";
   incomplete: boolean;
 }
@@ -155,12 +156,13 @@ export function createCampaignRecallReadRepository(
               `WITH RECURSIVE eligible AS (
         SELECT turn.* FROM adventure_turns turn
         JOIN campaign_sessions attached ON attached.campaign_id=turn.campaign_id AND attached.session_id=turn.session_id
-        WHERE turn.campaign_id=@campaign AND turn.timeline_id=@timeline AND turn.mode='original'
+        WHERE turn.campaign_id=@campaign AND ${visibleTurnSql("turn", "@lineage")} AND turn.mode='original'
           AND turn.id<>@excluded AND (@dm OR turn.actor_id=@actor)
       ), ancestry(root,id,depth) AS (
         SELECT id,id,0 FROM eligible UNION ALL
         SELECT ancestry.root,child.id,ancestry.depth+1 FROM ancestry JOIN adventure_turns child ON child.prior_turn_id=ancestry.id
-          AND child.campaign_id=@campaign AND child.timeline_id=@timeline AND child.mode<>'original' WHERE ancestry.depth<32
+          AND child.campaign_id=@campaign AND ${visibleTurnSql("child", "@lineage")} AND child.mode<>'original'
+          WHERE ancestry.depth<32
       ), presentations AS (
         SELECT turn.id root,command.command_id,command.created_at occurredAt, json_extract(command.request_json,'$.fallbackNarration') text,
           row_number() OVER(PARTITION BY turn.id ORDER BY ancestry.depth DESC,command.created_at DESC,command.command_id) position
@@ -273,13 +275,14 @@ export function createCampaignRecallReadRepository(
           AND (event.source_turn_id IS NULL OR event.source_turn_id<>@excluded)
         UNION ALL
         SELECT 'recap','authored-recap',recap.id,NULL,recap.timeline_id,NULL,NULL,recap.text,recap.created_at FROM campaign_recaps recap
-        WHERE NOT @publicOnly AND recap.campaign_id=@campaign AND recap.timeline_id=@timeline AND recap.through_revision<=@revision
+        WHERE NOT @publicOnly AND recap.campaign_id=@campaign AND ${visibleRecapSql("recap", "@lineage")}
+          AND recap.through_revision<=@revision
           AND (@dm OR recap.visibility='members') AND (json_array_length(recap.selected_session_ids)=0
             OR EXISTS(SELECT 1 FROM json_each(recap.selected_session_ids) selected WHERE selected.value=@session))
         UNION ALL
         SELECT 'director-receipt','committed-outcome',receipt.source_id,run.session_id,run.timeline_id,NULL,NULL,
           json_extract(receipt.public_json,'$.summary'),run.created_at FROM dm_runs run JOIN director_receipts receipt USING(run_id)
-        WHERE run.campaign_id=@campaign AND run.timeline_id=@timeline
+        WHERE run.campaign_id=@campaign AND ${visibleDirectorRunSql("run", "@lineage")}
           AND NOT EXISTS(SELECT 1 FROM json_each(run.candidates_json) binding
             JOIN json_each(CASE WHEN json_type(run.proposal_json)='array' THEN run.proposal_json ELSE json_array(run.proposal_json) END) selection
               ON json_extract(selection.value,'$.candidateId')=json_extract(binding.value,'$.candidate.candidateId')
@@ -295,6 +298,7 @@ export function createCampaignRecallReadRepository(
             .all({
               campaign: input.campaignId,
               timeline: snapshot.timelineId,
+              lineage: timelineLineage(db, input.campaignId),
               revision: snapshot.timelineRevision,
               session: input.sessionId,
               excluded: input.excludeRootTurnId ?? "",

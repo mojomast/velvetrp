@@ -3,6 +3,7 @@
  * ordinary repository commands; these queries only tell it which command is due.
  */
 import type DatabaseDriver from "better-sqlite3";
+import { timelineLineage, visibleTurnSql } from "./campaign/timelineLineage.js";
 
 export interface AutopilotCombatant {
   combatantId: string;
@@ -296,7 +297,7 @@ export interface SummaryTurn {
   principalId: string;
   declaration: string;
 }
-/** Completed original turns on the active timeline that no scene summary covers yet, oldest first. */
+/** Remembered completed original turns that no scene summary covers yet, oldest first. */
 export function unsummarizedTurns(
   db: DatabaseDriver.Database,
   campaignId: string,
@@ -307,12 +308,12 @@ export function unsummarizedTurns(
   return db
     .prepare(
       `SELECT turn.id turnId,turn.principal_id principalId,turn.declaration FROM adventure_turns turn
-      JOIN campaigns campaign ON campaign.id=turn.campaign_id AND campaign.active_timeline_id=turn.timeline_id
       WHERE turn.campaign_id=? AND turn.session_id=? AND turn.mode='original' AND turn.state='completed'
+        AND ${visibleTurnSql("turn", "?")}
         AND turn.rowid>COALESCE((SELECT rowid FROM adventure_turns WHERE id=?),0)
       ORDER BY turn.rowid LIMIT ?`,
     )
-    .all(campaignId, sessionId, afterTurnId, limit) as SummaryTurn[];
+    .all(campaignId, sessionId, timelineLineage(db, campaignId), afterTurnId, limit) as SummaryTurn[];
 }
 
 /** What a turn's window of the world ledger holds, for deciding whether the Director has a beat to play. */
@@ -414,15 +415,15 @@ export const turnAttemptChanged = (db: DatabaseDriver.Database, turnId: string):
       .get(turnId),
   );
 
+/** Counts along the lineage, so a rewind does not restart the every-few-turns intervals. */
 export const completedTurnCount = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): number =>
   (
     db
       .prepare(
-        `SELECT count(*) count FROM adventure_turns turn JOIN campaigns campaign
-          ON campaign.id=turn.campaign_id AND campaign.active_timeline_id=turn.timeline_id
-        WHERE turn.campaign_id=? AND turn.session_id=? AND turn.mode='original' AND turn.state='completed'`,
+        `SELECT count(*) count FROM adventure_turns turn WHERE turn.campaign_id=? AND turn.session_id=?
+          AND turn.mode='original' AND turn.state='completed' AND ${visibleTurnSql("turn", "?")}`,
       )
-      .get(campaignId, sessionId) as { count: number }
+      .get(campaignId, sessionId, timelineLineage(db, campaignId)) as { count: number }
   ).count;
 
 export const isTurnOnActiveTimeline = (db: DatabaseDriver.Database, turnId: string): boolean =>

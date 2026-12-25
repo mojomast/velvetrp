@@ -8,6 +8,7 @@ import { createCampaignRoomSessionLifecycleRepository } from "./campaignRoomSess
 import { createHash } from "node:crypto";
 import { createCampaignPlayReadRepository } from "./campaignPlayReadRepo.js";
 import { resolveCampaignRuleset } from "../../rulesets/index.js";
+import { timelineLineage, visibleRecapSql } from "./timelineLineage.js";
 
 const MAX_CAMPAIGN_CONTEXT_COMBATANTS = 32;
 const semanticLabel = (value: string) =>
@@ -352,14 +353,14 @@ export function createCampaignAgentContextReadRepository(
       const recapRows = db
         .prepare(
           `SELECT recap.text FROM campaign_recaps recap
-        WHERE recap.campaign_id=? AND recap.timeline_id=? AND recap.through_revision<=? AND (? OR recap.visibility='members')
+        WHERE recap.campaign_id=? AND ${visibleRecapSql("recap", "?")} AND recap.through_revision<=? AND (? OR recap.visibility='members')
           AND (json_array_length(recap.selected_session_ids)=0 OR EXISTS(
             SELECT 1 FROM json_each(recap.selected_session_ids) selected WHERE selected.value=?))
         ORDER BY recap.created_at DESC,recap.id COLLATE BINARY DESC LIMIT 3`,
         )
         .all(
           campaign,
-          campaignState.active_timeline_id,
+          timelineLineage(db, campaign),
           campaignState.timeline_revision,
           audience.kind === "dm" ? 1 : 0,
           sessionId,
