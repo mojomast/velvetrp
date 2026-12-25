@@ -142,6 +142,8 @@ export async function createPixiRenderer(options: MapRendererOptions): Promise<M
   }
 
   let frame: MapFrame | null = null;
+  /** The frame whose pixels are on the canvas. */
+  let drawnFrame: MapFrame | null = null;
   let camera: MapCamera = { panX: 0, panY: 0, zoom: 1 };
   let cursor: TacticalMapPoint | null = null;
   const motions = new Map<string, RunningMotion>();
@@ -180,6 +182,7 @@ export async function createPixiRenderer(options: MapRendererOptions): Promise<M
     const update = { frame, zoom: camera.zoom, pixelRatio: app.renderer.resolution, cursor, poses };
     for (const layer of layers) layer.update(update);
     app.render();
+    drawnFrame = frame;
     if (import.meta.env.DEV) canvas.dataset.frameCount = String((drawCount += 1));
     return motions.size > 0;
   };
@@ -189,12 +192,25 @@ export async function createPixiRenderer(options: MapRendererOptions): Promise<M
     if (frame) scheduler.invalidate();
   };
   const isBlocked = () => paused || zeroSize || contextLost || document.hidden;
+  let wasBlocked = false;
+  /**
+   * While blocked, no animation frame will replace the pixels of an older frame, and the browser may present them
+   * again on return. So a newer frame costs one draw even then (R-MAP-01). A lost context has no pixels to replace.
+   */
+  const replaceOldPixels = () => {
+    if (wasBlocked && !contextLost && drawnFrame && drawnFrame !== frame) scheduler.drawNow();
+  };
   /** Merges every reason not to draw, so coming back from several at once still draws once. */
   const syncPaused = () => {
     const blocked = isBlocked();
+    const resumed = wasBlocked && !blocked;
+    wasBlocked = blocked;
     // Motions finish while nothing is drawn; the final state shows on return (R-MAP-09).
     if (blocked) motions.clear();
     scheduler.setPaused(blocked);
+    // Not in the next animation frame: the browser may paint before it.
+    if (resumed) scheduler.drawNow();
+    else replaceOldPixels();
   };
 
   const clearRestoreTimer = () => {
@@ -245,6 +261,7 @@ export async function createPixiRenderer(options: MapRendererOptions): Promise<M
         }
       }
       invalidate();
+      replaceOldPixels();
     },
     setCamera(next) {
       if (destroyed) return;
@@ -293,7 +310,7 @@ export async function createPixiRenderer(options: MapRendererOptions): Promise<M
       document.removeEventListener("visibilitychange", syncPaused);
       motions.clear();
       poses.clear();
-      frame = null;
+      frame = drawnFrame = null;
       releaseApp();
     },
   };
