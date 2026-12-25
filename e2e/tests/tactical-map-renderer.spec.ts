@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -162,6 +162,8 @@ test.describe("tactical map renderer", () => {
   test("R-MAP-09 reduced motion goes straight to the end of the move", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, "scene=move");
+    // The canvas is taller than the map pane here, so only a pinned one can be compared exactly.
+    await pinCanvas(page);
     const before = await settled(page);
     await page.getByRole("button", { name: "Confirm move", exact: true }).click();
     await expect.poll(() => frames(page)).toBe(before + 1);
@@ -329,6 +331,156 @@ test.describe("tactical map renderer", () => {
   }
 });
 
+const confirmBar = (page: Page) => page.locator(".tactical-map-confirm");
+const confirmButton = (page: Page) => page.getByRole("button", { name: "Confirm move", exact: true });
+
+/** Previews a move as a player does: bring the destination (cell 4, 4) into view, then click it. */
+async function previewMove(page: Page) {
+  await canvasOf(page).evaluate((canvas) => canvas.scrollIntoView({ block: "center" }));
+  const box = (await canvasOf(page).boundingBox())!;
+  await page.mouse.click(box.x + 4 * 40 + 20, box.y + 4 * 40 + 20);
+  await expect(confirmBar(page)).toBeAttached();
+}
+
+/** WCAG contrast between a button's text and its own background, plus that background. */
+const paint = (button: Locator) =>
+  button.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const luminance = (colour: string) => {
+      const [r, g, b] = colour
+        .match(/[\d.]+/g)!
+        .slice(0, 3)
+        .map((value) => {
+          const c = Number(value) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const [dark, light] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => a - b);
+    return { background: style.backgroundColor, contrast: (light! + 0.05) / (dark! + 0.05) };
+  });
+
+test.describe("tactical map in the Adventure Table", () => {
+  for (const viewport of [DESKTOP, LAPTOP, MOBILE]) {
+    test.describe(`${viewport.width}px`, () => {
+      test.use({ viewport });
+
+      test(`R-MAP-12 Confirm is in view after a preview without scrolling (${viewport.width}px)`, async ({ page }) => {
+        await open(page, "scene=preview");
+        await previewMove(page);
+        await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
+      });
+
+      test(`R-MAP-11 the Confirm bar is compact and every map row can be scrolled above it (${viewport.width}px)`, async ({
+        page,
+      }) => {
+        await open(page, "scene=preview");
+        await previewMove(page);
+        const height = (await confirmBar(page).boundingBox())!.height;
+        expect(height).toBeLessThanOrEqual(viewport === MOBILE ? 84 : 60);
+        // The last row is the hardest one: ask the browser to bring the end of the map into view.
+        await canvasOf(page).evaluate((canvas) => canvas.scrollIntoView({ block: "end" }));
+        const map = (await canvasOf(page).boundingBox())!;
+        expect((await confirmBar(page).boundingBox())!.y).toBeGreaterThanOrEqual(map.y + map.height - 1);
+      });
+
+      test(`R-MAP-12 the open cell table causes no horizontal overflow (${viewport.width}px)`, async ({ page }) => {
+        await open(page, "scene=preview");
+        await page.getByText("Accessible cells and tokens", { exact: true }).click();
+        const widths = await page.evaluate(() =>
+          [document.documentElement, document.querySelector("#table-map")!].map(
+            (element) => element.scrollWidth - element.clientWidth,
+          ),
+        );
+        expect(widths).toEqual([0, 0]);
+      });
+    });
+  }
+
+  test.describe("themes", () => {
+    test.use({ viewport: DESKTOP });
+    for (const [theme, scheme] of [
+      ["light", "dark"],
+      ["dark", "dark"],
+      ["system", "light"],
+      ["system", "dark"],
+      ["contrast", "dark"],
+    ] as const) {
+      test(`R-MAP-12 Confirm is clearly primary (${theme}, ${scheme} system)`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await open(page, `scene=preview&theme=${theme}`);
+        await previewMove(page);
+        const confirm = confirmButton(page);
+        const cancel = await paint(page.getByRole("button", { name: "Cancel preview", exact: true }));
+        const rest = await paint(confirm);
+        expect(rest.background).not.toBe(cancel.background);
+        expect(rest.contrast).toBeGreaterThanOrEqual(4.5);
+        await confirm.hover();
+        const hover = await paint(confirm);
+        expect(hover.background).not.toBe(cancel.background);
+        expect(hover.contrast).toBeGreaterThanOrEqual(4.5);
+        await page.mouse.move(0, 0);
+        // Reached by keyboard, so that :focus-visible applies.
+        await page.getByRole("button", { name: "Cancel preview", exact: true }).focus();
+        await page.keyboard.press("Shift+Tab");
+        await expect(confirm).toBeFocused();
+        const focus = await paint(confirm);
+        expect(focus.background).not.toBe(cancel.background);
+        expect(focus.contrast).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  });
+
+  for (const renderer of ["pixi", "canvas2d"] as const) {
+    test(`R-MAP-01 the first frame after being hidden shows nothing withheld meanwhile (${renderer})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(DESKTOP);
+      await open(page, "scene=conceal", renderer);
+      await pinCanvas(page);
+      if (renderer === "pixi") await settled(page);
+      // The token, then visible door, water and rubble.
+      const cells = [
+        [1, 4],
+        [4, 0],
+        [6, 0],
+        [0, 2],
+      ] as const;
+      const old = await cellColours(page, cells);
+      const pane = page.locator("#table-map");
+      await pane.evaluate((element: HTMLElement) => (element.hidden = true));
+      await page.waitForTimeout(500);
+      await page.getByText("Withhold map data").evaluate((button: HTMLElement) => button.click());
+      await page.waitForTimeout(300);
+      // Hold back animation frames, so that the screenshot is what gets painted before any scheduled redraw.
+      await page.evaluate(() => {
+        const held: FrameRequestCallback[] = [];
+        const request = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (callback) => held.push(callback);
+        (window as unknown as { __release: () => void }).__release = () => {
+          window.requestAnimationFrame = request;
+          held.splice(0).forEach((callback) => request(callback));
+        };
+      });
+      await pane.evaluate((element: HTMLElement) => (element.hidden = false));
+      await page.waitForTimeout(300);
+      const first = await cellColours(page, cells);
+      await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+      await page.waitForTimeout(500);
+      const current = await cellColours(page, cells);
+      cells.forEach((cell, index) => {
+        // Colours that only the old picture had. A cleared canvas is acceptable; any of these is a leak.
+        const withheld = new Set(old[index]!.filter((colour) => !current[index]!.includes(colour)));
+        expect(withheld.size, `${cell} changes`).toBeGreaterThan(0);
+        expect(
+          first[index]!.filter((colour) => withheld.has(colour)).length,
+          `old colours still painted at ${cell}`,
+        ).toBe(0);
+      });
+    });
+  }
+});
+
 interface DrawLog {
   __draws: number[];
 }
@@ -446,6 +598,14 @@ if (shots) {
       test.describe(`${viewport.width}px`, () => {
         test.use({ viewport });
         const file = (name: string) => path.join(shots, `${viewport.width}x${viewport.height}-${name}.png`);
+        // The table's short map pane shows only a slice of the map, so it is released for the pictures of the renderer.
+        const release = (page: Page) =>
+          page.addStyleTag({
+            content:
+              ".adventure-table { height: auto !important; } .table-map { overflow: visible !important; }" +
+              // A full-page capture would otherwise paint the stuck bar over the middle of the map.
+              " .tactical-map-confirm { position: static !important; }",
+          });
         // Pressing Confirm scrolls it into view; the picture is of the map.
         const toTop = (page: Page) => page.evaluate(() => window.scrollTo(0, 0));
         const fit = async (page: Page) => {
@@ -467,15 +627,28 @@ if (shots) {
           test(`screenshot ${name}`, async ({ page }) => {
             mkdirSync(shots, { recursive: true });
             await open(page, query, renderer);
+            await release(page);
             await page.waitForTimeout(500);
+            const picture = (suffix: string) => page.screenshot({ path: file(suffix), fullPage: true });
             // As first shown, then fitted, so that both label states are seen.
-            if (name === "exploration" || name === "large") await page.screenshot({ path: file(`${name}-100`) });
+            if (name === "exploration" || name === "large") await picture(`${name}-100`);
             await fit(page);
-            await page.screenshot({ path: file(name) });
+            await picture(name);
             if (name === "combat" || name === "terrains") {
               await page.addStyleTag({ content: "html { filter: grayscale(1); }" });
-              await page.screenshot({ path: file(`${name}-grey`) });
+              await picture(`${name}-grey`);
             }
+          });
+        }
+
+        // The real layout: what a player sees right after choosing a destination.
+        for (const theme of ["dark", "light", "contrast"]) {
+          test(`screenshot preview ${theme}`, async ({ page }) => {
+            mkdirSync(shots, { recursive: true });
+            await open(page, `scene=preview&theme=${theme}`);
+            await previewMove(page);
+            await page.waitForTimeout(600);
+            await page.screenshot({ path: file(`preview-${theme}`) });
           });
         }
 
@@ -483,6 +656,7 @@ if (shots) {
           mkdirSync(shots, { recursive: true });
           await page.clock.install();
           await open(page, "scene=move");
+          await release(page);
           await page.waitForTimeout(1_000);
           await fit(page);
           await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
@@ -490,19 +664,20 @@ if (shots) {
           await page.clock.runFor(32);
           await page.clock.runFor(420);
           await toTop(page);
-          await page.screenshot({ path: file("move-middle") });
+          await page.screenshot({ path: file("move-middle"), fullPage: true });
         });
 
         test("screenshot reduced-motion end", async ({ page }) => {
           mkdirSync(shots, { recursive: true });
           await page.emulateMedia({ reducedMotion: "reduce" });
           await open(page, "scene=move");
+          await release(page);
           await page.waitForTimeout(500);
           await fit(page);
           await page.getByRole("button", { name: "Confirm move", exact: true }).click();
           await page.waitForTimeout(500);
           await toTop(page);
-          await page.screenshot({ path: file("move-reduced-end") });
+          await page.screenshot({ path: file("move-reduced-end"), fullPage: true });
         });
       });
     }

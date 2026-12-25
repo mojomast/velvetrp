@@ -433,6 +433,8 @@
   border: 0;
   background: transparent;
   color: var(--text);
+  /* A scroll container that never scrolls would capture the map's sticky Confirm bar; .table-map scrolls instead. */
+  overflow: visible;
 }
 .table-map .campaign-context-drawer h3 {
   color: var(--eyebrow);
@@ -451,6 +453,25 @@
 .table-map .route-map-location.is-reachable,
 .table-map .route-map-connection.is-reachable {
   color: light-dark(#23613d, #a4d5a6);
+}
+/* Outranks the table's plain button rules, which made Confirm look like Cancel. Colours as in the composer. */
+.adventure-table .tactical-map-confirm button.primary {
+  color: light-dark(#fffdf7, #17241a);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.adventure-table .tactical-map-confirm button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+/* Keeps what is scrolled to, or focused, clear of the stuck Confirm bar. */
+.table-map:has(.tactical-map-confirm) {
+  scroll-padding-bottom: 5rem;
+}
+/* The pane's padding insets the sticky edge; take most of it back, so that the bar covers less of the map. */
+.table-map .tactical-map-confirm {
+  bottom: -14px;
 }
 .table-action {
   flex: none;
@@ -1004,6 +1025,13 @@
     padding: 10px;
     min-height: 360px;
     overflow: visible;
+  }
+  /* Here the page scrolls instead of the pane, and the bar wraps onto two lines. */
+  :root:has(.table-map:not([hidden]) .tactical-map-confirm) {
+    scroll-padding-bottom: 6.5rem;
+  }
+  .table-map .tactical-map-confirm {
+    bottom: 0.25rem;
   }
   .table-action {
     position: static;
