@@ -21,3 +21,7 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T0-2 | No `pixi.js/unsafe-eval` import | The server sends no Content-Security-Policy |
 | T0-3 | Theme is read from `document.documentElement.dataset.theme` | That is where the campaign preferences already write it |
 | T0-4 | Each brief is a file generated from the owner's spec, with rule cards copied verbatim | Avoids transcription errors |
+| T1-1 | `fitCamera` keeps today's behaviour of no 0.05 lower limit | "Keep today's maths exactly" outranks the general clamp; it only matters for enormous maps |
+| T1-2 | Explored cells are drawn only by the fog layer, never by the terrain layer | Keeps terrain art and explored cells structurally apart (R-MAP-01) |
+| T1-3 | Token labels use a constant 12 CSS px font | The spec does not give a size |
+| T1-4 | Generated textures are rebuilt after a WebGL context is restored | Their contents are lost with the context |
