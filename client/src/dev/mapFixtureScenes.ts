@@ -10,6 +10,10 @@ export interface Scene {
   /** What confirming the previewed move returns. Present only where the scene previews one. */
   readonly moved?: TacticalMapProjection;
   readonly controlledTokenId: string;
+  /** Previewed only once its last cell is selected, as the real panel does. */
+  readonly preview?: TacticalMapPoint[];
+  /** A later projection that withholds what this one shows: no token, every cell only explored. */
+  readonly concealed?: TacticalMapProjection;
 }
 
 /**
@@ -151,6 +155,25 @@ function smallScene(name: string): Scene {
         mode: "exploration",
         projection: projection("fixture-room", ROOM, [hero(1, 1)], ROOM_REACHABLE, ROOM_PATH),
         moved: projection("fixture-room", ROOM, [hero(4, 4)], ROOM_REACHABLE),
+      };
+    case "preview":
+      return {
+        ...base,
+        mode: "exploration",
+        projection: projection("fixture-room", ROOM, [hero(1, 1)], ROOM_REACHABLE),
+        preview: ROOM_PATH,
+        moved: projection("fixture-room", ROOM, [hero(4, 4)], ROOM_REACHABLE),
+      };
+    case "conceal":
+      return {
+        ...base,
+        mode: "exploration",
+        projection: projection("fixture-terrains", TERRAIN_ROWS, [hero(1, 4)]),
+        concealed: projection(
+          "fixture-terrains",
+          TERRAIN_ROWS.map((row) => row.toLowerCase()),
+          [],
+        ),
       };
     case "combat":
       return {

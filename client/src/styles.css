@@ -6431,6 +6431,7 @@ section.tactical-map-panel {
   padding: 0.25rem;
   border-bottom: 1px solid rgba(127, 127, 127, 0.25);
   text-align: left;
+  overflow-wrap: anywhere;
 }
 .tactical-map-panel fieldset {
   display: grid;
@@ -6453,9 +6454,10 @@ section.tactical-map-panel {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.35rem;
   margin-block: 0.6rem;
-  padding: 0.6rem;
+  /* Compact, because while stuck it covers the bottom of the map. */
+  padding: 0.25rem 0.5rem;
   border: 2px solid var(--accent);
   border-radius: 0.5rem;
   background: var(--surface-2);
@@ -6464,6 +6466,8 @@ section.tactical-map-panel {
   flex: 1 1 14rem;
   margin: 0;
   color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.3;
   font-weight: 600;
 }
 .tactical-map-panel label {

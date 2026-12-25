@@ -61,7 +61,7 @@ Tactical maps are live session/encounter state and are intentionally excluded fr
 
 ## Renderer
 
-`TacticalMapCanvas` draws only the projection it receives. Each frame is built from that projection alone, so no terrain, token, or visibility is cached from an earlier one. A cell that becomes explored loses its terrain art in the same draw, and a token missing from the projection disappears at once. The only retained data is the last previewed path, kept for the next frame so that movement can follow it.
+`TacticalMapCanvas` draws only the projection it receives. Each frame is built from that projection alone, so no terrain, token, or visibility is cached from an earlier one. A cell that becomes explored loses its terrain art in the same draw, and a token missing from the projection disappears at once. Two things outlive a frame, both only to plan motion: the previous frame, which the next one is compared with, and the last previewed path, so that movement can follow it. Neither is drawn.
 
 One canvas carries one renderer, reported by `data-renderer` as `pending`, then `pixi` or `canvas2d`. On mount, WebGL2 is checked on a throwaway canvas. Where it is available, Pixi 8.24.0 is loaded with a dynamic import and stays out of the main bundle. Otherwise the Canvas 2D renderer draws synchronously and Pixi is never imported.
 
@@ -75,14 +75,16 @@ A mount that has fallen back does not retry Pixi. Under StrictMode, the Pixi eff
 
 **Camera.** Screen position is pan plus cell × 40 × zoom. Zoom is clamped to 0.05–4. The wheel multiplies zoom by 1.1 or 0.9 around the pointer, buttons step by 0.25, and Fit leaves a 32px total margin. A press that moves less than 4px on both axes selects a cell; otherwise it pans. Pan and zoom apply immediately, without easing.
 
-**Drawing.** Pixi has no ticker. It draws on the next animation frame after a change to the frame, camera, size, cursor, or theme, or while a motion runs, and combines several changes into one draw. Drawing stops while the page is hidden or the canvas has zero size, and one draw follows the return. In development builds only, the draw total is written to `data-frame-count`. Canvas 2D draws synchronously on each change.
+The rest of this section, from Drawing to the layers, describes Pixi. The Canvas 2D fallback shares the camera and selection but keeps its original look: flat terrain colours with one symbol per terrain, explored cells faded and slashed, a 22% white grid, its own token and overlay colours, and no contrast theme. It draws synchronously on each change.
+
+**Drawing.** Pixi has no ticker. It draws on the next animation frame after a change to the frame, camera, size, cursor, or theme, or while a motion runs, and combines several changes into one draw. Drawing stops while the page is hidden or the canvas has zero size, and one draw follows the return. In development builds only, the draw total is written to `data-frame-count`.
 
 **Layers,** bottom to top: terrain, fog, grid, reachable, path, tokens, cursor. Every layer lives in world space, and only the top-level renderer applies the camera.
 
 - **Terrain.** Each terrain, including the `unknown` placeholder, has a procedural texture with four variants, chosen by an FNV-1a hash of the map ID and cell. The shapes stay distinct without colour. Visible walls get a 3px lit top edge and a 6px shadow on sides that face a visible non-wall cell. Absent and explored neighbours are never consulted.
 - **Fog.** Absent cells show the plain background. Explored cells show one neutral tone with diagonal hatching. A visible cell's outer quarter darkens by at most 15%, on sides that face a non-visible cell.
 - **Glow.** A decorative warm halo, six cells in radius around the controlled token, is clipped to visible cells and dims by at most 12% at its edge. It is an ornament, not a light rule, so it changes no visibility. It is absent when no token is controlled and in the contrast theme.
-- **Grid.** 1px white lines at 14% opacity surround projected cells. They are hidden when a cell is under 12px.
+- **Grid.** 1px white lines at 14% opacity (40% in the contrast theme) surround projected cells. They are hidden when a cell is under 12px.
 - **Reachable.** A green fill at 22%, with a 2px outline only on sides that border a non-reachable cell.
 - **Path.** A 4px gold line with a dark casing, a dot at each interior point, and a ring at the destination. It needs two or more points, drawn through the centre of the controlled token's footprint.
 - **Tokens.** A disc with a coloured ring, a drop shadow, and a monogram, 84% of the footprint's shorter side. The ring shape carries disposition: solid for friendly, dashed for neutral, and solid with four outward notches for hostile. The controlled token has an extra pale ring. Full labels appear from zoom 1.25, cut to 14 characters. Tokens draw by y, then x, then ID, with the controlled token last.
@@ -111,6 +113,10 @@ Pixi is configured with pointer and wheel event features off and no focusable ac
 
 The text equivalent uses exactly the supplied projection and therefore cannot expose information absent from server output.
 
+## Development fixture
+
+`client/map-fixture.html` renders `TacticalMapCanvas` inside the Adventure Table's wrapper classes with canned projections from `client/src/dev/`, for E2E, screenshots, and timing. Run the client dev server and open `/map-fixture.html?scene=preview`. Scenes are `idle`, `path`, `preview` (select cell 5, 5 to preview a move), `combat`, `terrains`, `conceal`, `move`, and `large`. Add `theme=light`, `system`, or `contrast` (the default is dark), or `renderer=2d` to force the fallback. The production build takes only `index.html` as input, so the page does not ship.
+
 ## Client integration
 
-Campaign play retains `CampaignRouteMap` for topological world travel and separately renders `TacticalMapPanel` for local movement. Selecting a Canvas or table cell declares a destination and requests a preview. Only an exact server preview enables Confirm. Canvas never calculates visibility, reachability, path cost, speed, occupancy, or legality.
+Campaign play retains `CampaignRouteMap` for topological world travel and separately renders `TacticalMapPanel` for local movement. Selecting a Canvas or table cell declares a destination and requests a preview. Only an exact server preview enables Confirm. The Confirm bar sticks to the bottom of the map pane while the map is in view, and scrolling the pane on brings any part of the map above it. Canvas never calculates visibility, reachability, path cost, speed, occupancy, or legality.
