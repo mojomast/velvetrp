@@ -631,7 +631,10 @@ export function createEncounterReadRepository(
       .prepare(
         `SELECT bundle.*,claim.reward_claim_id,claim.claimed_at FROM reward_bundle bundle
       LEFT JOIN reward_claim_v27 claim ON claim.reward_bundle_id=bundle.reward_bundle_id
-      WHERE bundle.encounter_id=? ORDER BY bundle.created_at,bundle.reward_bundle_id`,
+      WHERE bundle.encounter_id=? AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound
+        WHERE rewound.campaign_id=bundle.campaign_id AND rewound.kind='reward-bundle'
+          AND rewound.record_id=bundle.reward_bundle_id)
+      ORDER BY bundle.created_at,bundle.reward_bundle_id`,
       )
       .all(combatId) as any[];
     return rows

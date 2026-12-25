@@ -1993,7 +1993,12 @@ export function createCampaignDmRepository(
         control: api.getDmControl(p, c),
         runs: (
           db
-            .prepare("SELECT * FROM dm_runs WHERE campaign_id=? AND session_id=? ORDER BY rowid DESC LIMIT 50")
+            // History is the story as it now stands: beats of a rewound timeline are not part of it.
+            .prepare(
+              `SELECT run.* FROM dm_runs run JOIN campaigns campaign
+              ON campaign.id=run.campaign_id AND campaign.active_timeline_id=run.timeline_id
+            WHERE run.campaign_id=? AND run.session_id=? ORDER BY run.rowid DESC LIMIT 50`,
+            )
             .all(c, s) as RunRow[]
         )
           .reverse()

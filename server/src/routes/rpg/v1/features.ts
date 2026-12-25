@@ -219,6 +219,7 @@ export interface CampaignListRepository
         | "createCampaignCheckpoint"
         | "listCampaignCheckpoints"
         | "forkCampaignTimeline"
+        | "restoreCampaignCheckpoint"
         | "createCampaignRecap"
         | "listCampaignRecaps"
         | "getCampaignAdministrationReceipt"
@@ -454,6 +455,7 @@ type CampaignHistoryLaneRepository = Pick<
   | "createCampaignCheckpoint"
   | "listCampaignCheckpoints"
   | "forkCampaignTimeline"
+  | "restoreCampaignCheckpoint"
   | "createCampaignRecap"
   | "listCampaignRecaps"
   | "getCampaignAdministrationReceipt"
@@ -679,6 +681,7 @@ function assertCampaignHistoryRepository(
     typeof repository.createCampaignCheckpoint !== "function" ||
     typeof repository.listCampaignCheckpoints !== "function" ||
     typeof repository.forkCampaignTimeline !== "function" ||
+    typeof repository.restoreCampaignCheckpoint !== "function" ||
     typeof repository.createCampaignRecap !== "function" ||
     typeof repository.listCampaignRecaps !== "function" ||
     typeof repository.getCampaignAdministrationReceipt !== "function" ||

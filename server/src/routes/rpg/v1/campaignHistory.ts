@@ -8,6 +8,8 @@ import {
   campaignHistoryHttpEventsResponseSchema,
   campaignHistoryHttpForkRequestSchema,
   campaignHistoryHttpForkResponseSchema,
+  campaignHistoryHttpRestoreRequestSchema,
+  campaignHistoryHttpRestoreResponseSchema,
   campaignHistoryHttpPublicReceiptResponseSchema,
   campaignHistoryHttpRecapRequestSchema,
   campaignHistoryHttpRecapResponseSchema,
@@ -35,6 +37,7 @@ type CampaignHistoryRepository = Pick<
   | "createCampaignCheckpoint"
   | "listCampaignCheckpoints"
   | "forkCampaignTimeline"
+  | "restoreCampaignCheckpoint"
   | "createCampaignRecap"
   | "listCampaignRecaps"
   | "getCampaignAdministrationReceipt"
@@ -704,6 +707,39 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
         const { campaignId: _campaignId, ...timeline } = result.value;
         return reply.code(201).send(
           campaignHistoryHttpForkResponseSchema.parse({
+            timeline,
+            receipt: publicReceipt(result.receipt, campaignId),
+          }),
+        );
+      } catch (error) {
+        return failure(request, reply, error);
+      }
+    },
+  );
+
+  app.post<{ Params: { campaignId: string }; Body: unknown }>(
+    "/campaigns/:campaignId/checkpoint-restores",
+    {
+      exposeHeadRoute: false,
+      errorHandler: (_error, request, reply) => {
+        noStore(reply);
+        return invalid(request, reply);
+      },
+    },
+    async (request, reply) => {
+      const campaignId = prepare(request, reply, true, ["campaignId"]);
+      if (campaignId === null) return reply;
+      const body = campaignHistoryHttpRestoreRequestSchema.safeParse(request.body);
+      if (!body.success) return invalid(request, reply);
+      try {
+        const result = options
+          .campaignHistoryRepositoryAccessor()
+          .restoreCampaignCheckpoint(LOCAL_OWNER, campaignId, body.data);
+        if (result.value.timeline.campaignId !== campaignId) throw new Error("timeline does not match request");
+        const { campaignId: _campaignId, ...timeline } = result.value.timeline;
+        return reply.code(201).send(
+          campaignHistoryHttpRestoreResponseSchema.parse({
+            ...result.value,
             timeline,
             receipt: publicReceipt(result.receipt, campaignId),
           }),
