@@ -621,6 +621,108 @@ describe("pressing the canvas", () => {
   });
 });
 
+describe("a page that scrolls under the map", () => {
+  it("R-MAP-04 selects the cell that was under the pointer at press time, even if the page then moves", async () => {
+    const onSelectionChange = vi.fn();
+    const { canvas } = await renderPixi({ onSelectionChange });
+    const rect = vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 30, 800, 400));
+    fireEvent.pointerDown(canvas, { clientX: 150, clientY: 45, pointerId: 1 });
+    rect.mockReturnValue(new DOMRect(-60, 30, 800, 400));
+    fireEvent.pointerUp(canvas, { clientX: 150, clientY: 45, pointerId: 1 });
+    expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({ x: 3, y: 0 }, projection.tiles[3]);
+  });
+
+  it("R-MAP-04 a press focuses the controls without scrolling to them", async () => {
+    const { canvas } = await renderPixi();
+    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    const focus = vi.spyOn(controls, "focus");
+    fireEvent.pointerDown(canvas, { clientX: 150, clientY: 45, pointerId: 1 });
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(document.activeElement).toBe(controls);
+  });
+
+  describe("revealing the destination", () => {
+    let reveals: { hidden: boolean; style: string }[];
+    beforeEach(() => {
+      reveals = [];
+      // jsdom has no scrollIntoView. The other tests in this file run without it.
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        value: vi.fn(function (this: HTMLElement) {
+          const { left, top, width, height } = this.style;
+          reveals.push({ hidden: this.hidden, style: [left, top, width, height].join(" ") });
+        }),
+      });
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    });
+
+    it("R-MAP-04 a new path reveals its last cell once, instantly and without moving focus", async () => {
+      const { update, container } = await renderPixi();
+      const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+      zoomIn.focus();
+      update({ projection: preview });
+      expect(reveals).toEqual([{ hidden: false, style: "160px 0px 40px 40px" }]);
+      const reveal = vi.mocked(HTMLElement.prototype.scrollIntoView);
+      expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest", behavior: "instant" });
+      expect(document.activeElement).toBe(zoomIn);
+      const marker = container.querySelector<HTMLElement>(".tactical-map-destination")!;
+      expect(reveal.mock.contexts[0]).toBe(marker);
+      expect(marker.hidden).toBe(true);
+      expect(marker.getAttribute("aria-hidden")).toBe("true");
+      expect(marker.tabIndex).toBe(-1);
+      expect(marker.textContent).toBe("");
+    });
+
+    it("R-MAP-04 a first frame, a persisting path, a pan, a confirm and a cancel reveal nothing", async () => {
+      const { update } = await renderPixi({ projection: preview });
+      update({ projection: structuredClone(preview) });
+      update({ projection: { ...preview, reachable: [{ x: 1, y: 0 }] } });
+      update({ projection: { ...preview, authoritativePath: preview.authoritativePath!.slice(0, 3) } });
+      fireEvent.click(screen.getByRole("button", { name: "Pan right", hidden: true }));
+      update({ projection: heroAt(2) });
+      expect(reveals).toEqual([]);
+      // Control: after that, a new preview does.
+      update({ projection: preview });
+      expect(reveals).toHaveLength(1);
+      update({ projection });
+      expect(reveals).toHaveLength(1);
+    });
+
+    it("R-MAP-04 StrictMode reveals a new path once", () => {
+      vi.stubGlobal("WebGL2RenderingContext", undefined);
+      const { rerender } = render(<Hero />, { wrapper: StrictMode });
+      rerender(<Hero projection={preview} />);
+      expect(reveals).toHaveLength(1);
+    });
+
+    it("R-MAP-04 a hidden map reveals nothing, then or when shown", async () => {
+      const { update } = await renderPixi();
+      resizeTo(0, 0);
+      update({ projection: preview });
+      resizeTo(800, 400);
+      expect(reveals).toEqual([]);
+    });
+
+    it("R-MAP-04 only the part of the destination inside the canvas is revealed, and nothing if there is none", async () => {
+      const { update } = await renderPixi();
+      const left = screen.getByRole("button", { name: "Pan left", hidden: true });
+      const down = screen.getByRole("button", { name: "Pan down", hidden: true });
+      clientSize = { width: 180, height: 400 };
+      update({ projection: preview });
+      expect(reveals).toEqual([{ hidden: false, style: "160px 0px 20px 40px" }]);
+      update({ projection });
+      fireEvent.click(down);
+      update({ projection: preview });
+      update({ projection });
+      for (let i = 0; i < 3; i++) fireEvent.click(left);
+      update({ projection: preview });
+      expect(reveals).toHaveLength(1);
+    });
+  });
+});
+
 describe("accessibility", () => {
   it("R-MAP-12 E1 three pans render the real component's table no extra time", async () => {
     let reads = 0;

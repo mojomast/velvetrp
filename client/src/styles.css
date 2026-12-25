@@ -6407,6 +6407,14 @@ section.tactical-map-panel {
   height: clamp(360px, 62dvh, 760px);
   touch-action: none;
 }
+.tactical-map-viewport {
+  position: relative;
+}
+/* What the browser scrolls to when a path appears; it is never seen or pressed. */
+.tactical-map-destination {
+  position: absolute;
+  pointer-events: none;
+}
 .tactical-map-stage [role="group"]:focus-visible {
   border-radius: 0.35rem;
   outline: 3px solid var(--focus);
