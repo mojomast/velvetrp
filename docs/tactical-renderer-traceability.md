@@ -33,3 +33,10 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T11-2 | The Confirm/Cancel bar is sticky at the bottom of the viewport | It follows the collapsed details in the DOM and was off screen; sticky keeps focus order |
 | T10-1 | The 2D renderer draws at 640x360 until the canvas first has a real size | An existing test needs it in jsdom; Pixi always pauses at zero size |
 | T12-1 | A present cell's 1px grid line is centred on the edge it shares with an absent cell, so half a pixel of tint falls on the absent side | It reveals nothing beyond the present cell itself; the E2E check covers the inner 38x38 pixels of each absent cell |
+| T14-1 | A new frame that arrives while the map is hidden is drawn once, at once, instead of waiting for the map to be shown | G1 found the old picture was painted for one frame on return. R-MAP-01 outranks R-MAP-10's "stop drawing when hidden"; idle time, camera and cursor changes still draw nothing while hidden |
+| T14-2 | A name label that would cover another token goes above its own token, or under the other discs | G2 found labels across other tokens' rings; R-MAP-07 says "below", which still holds whenever there is room |
+| T14-3 | The controlled token's pale ring is at least 14 CSS px across | G2 could not find the player's token on a fitted 64x64 map |
+| T14-4 | Monograms are hidden under 4 CSS px, and a label that is only a number is its own monogram | Unreadable at that size; the literal rule would turn "7" into "77" |
+| T14-5 | Pixi's in-memory text measurement cache may keep a departed token's text | No public way to clear it in 8.24; it is never drawn, never in the DOM and is capped at 1,000 entries |
+| T14-6 | The 2D fallback keeps its original look and draws synchronously on each change | D-2 makes the existing drawing the fallback, so G2's comments on its look (F7) are left to the owner |
+| T14-7 | The lit wall edge is drawn along every upper rim that faces a visible non-wall | Reading of "lit top edge" as the block's upper rim |
