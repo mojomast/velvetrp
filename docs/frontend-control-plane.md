@@ -12,6 +12,11 @@ rail and management toolbar so the story and next action occupy the table.
 - **Story / Map:** both tab panels remain mounted when switching views. The map,
   draft, and tool controllers keep their state. A single composer serves both views;
   **Send action** returns to Story and submits through the existing durable turn path.
+- **Move previews:** the **Confirm move** / **Cancel preview** bar stays in view while
+  a preview is open, and the page scrolls just enough to keep the destination clear of it.
+- **Short windows in combat:** on the Map tab, in windows under 1,200px high, the page
+  scrolls instead of the map pane, and the composer follows the map. The mouse wheel
+  zooms while the pointer is over the map, so scroll with the pointer outside it.
 - **Primary tools:** **Character**, **Journal** (accessible name **Field journal**),
   and **Dice** are directly available. Character also leads to **Inventory & equipment**
   and **Advancement**.
@@ -292,6 +297,8 @@ is organized under `e2e/tests/`:
   character/room handoffs, and interrupted-write recovery.
 - `campaign-combat-map.spec.ts` and `campaign-session-recovery.spec.ts`: map
   authority, encounter lifecycle, and exact recovery.
+- `tactical-map-renderer.spec.ts`: map drawing, fallback, sizes, move previews, and
+  timing, on a development-only fixture page.
 - `campaign-dm.spec.ts`: Director delegation, public narration, private review,
   saved-run recovery, and preserved room state.
 - `character-surfaces.spec.ts`: checks, resources, inventory, trade, travel,

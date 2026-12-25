@@ -1,6 +1,6 @@
 # Tactical map renderer traceability
 
-Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a5327daa50bf66`. Local only.
+Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a5327daa50bf66`. The owner asked for it to be merged into `main` on 2026-12-25.
 
 ## Baseline (T0)
 
@@ -45,7 +45,7 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T14-10 | Every 2D draw reassigns the canvas size, as the original did | It resets the context, so nothing from an earlier picture (such as line width) affects the next |
 | T14-11 | A projection arriving in the same commit as the map being shown costs two Pixi draws, both of the new picture | Resuming first would briefly show the old one |
 | T14-12 | Clearance for the Confirm bar is a scroll margin on the map's contents, not scroll padding on the page | Padding also applied to the bar's own buttons, so focusing Confirm by keyboard made the page jump |
-| T14-13 | In combat, on the Map tab, in windows under 1,200px high, the page scrolls instead of the map pane, so the composer sits below the map | The pane was 36px high at 1280x720 (also in the original), which made G2 impossible to pass. Other tabs are unchanged. **This is a play-page layout change: owner to confirm** |
+| T14-13 | In combat, on the Map tab, in windows under 1,200px high, the page scrolls instead of the map pane, so the composer sits below the map | The pane was 36px high at 1280x720 (also in the original), which made G2 impossible to pass. Other tabs are unchanged. This is a play-page layout change |
 
 ## Rules, tests and screenshots
 
@@ -84,10 +84,10 @@ Not budgeted: the first draw after load takes about 195 ms, and a one-tile chang
 | Gate | Result |
 |---|---|
 | G1 Conformance | Pass on the third run. Earlier runs found old pictures reappearing after the map was hidden (Pixi and 2D) and 2D line width carried between pictures |
-| G2 Visual | Every rubric line passes. **One item is open for the owner**, below |
+| G2 Visual | Every rubric line passes. One known side effect, below |
 | G3 Production path | Pass, including blocked Pixi files and WebGL disabled |
 
-**Open, for the owner (T14-13).** In combat, in windows under 1,200px high, the composer now sits below the map. Scrolling down with the mouse wheel over the map zooms it (R-MAP-04) instead of moving on to the composer. Scrolling with the pointer outside the map, or moving by keyboard, works.
+**Known side effect (T14-13).** In combat, in windows under 1,200px high, the composer now sits below the map. Scrolling down with the mouse wheel over the map zooms it (R-MAP-04) instead of moving on to the composer. Scrolling with the pointer outside the map, or moving by keyboard, works. A possible follow-up is to zoom with the wheel only after the map has been clicked, which would change R-MAP-04.
 
 ## Existing problems noticed, not changed
 
