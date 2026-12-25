@@ -4,6 +4,7 @@ import {
   worldEffectSchema,
   type AttemptRuling,
   type PrivateAdventureTurn,
+  type ScheduledWorldEffect,
   type WorldEffect,
   type WorldStateProjection,
 } from "@velvet/contracts";
@@ -172,12 +173,18 @@ function sceneMessages(input: {
   includePublicState: boolean;
 }): CompletionMessage[] {
   const known = new Set(input.publicState.facts.map((fact) => canonicalAgentJson(fact)));
+  // Secret clocks keep their ids, so the ruling can advance them, but only under the private label.
+  const secretClocks = input.context.activeClocks.filter((clock) => clock.visibility === "gm");
+  const context = {
+    ...input.context,
+    activeClocks: input.context.activeClocks.filter((clock) => clock.visibility !== "gm"),
+  };
   return [
     {
       role: "user",
       content: `CURRENT SCENE (server truth)\n${canonicalAgentJson({
         campaignId: input.campaignId,
-        ...input.context,
+        ...context,
         actorSheet: input.sheet,
         ...(input.includePublicState ? { currentWorldState: input.publicState } : {}),
         ...(input.combat ? { combat: input.combat.situation } : {}),
@@ -188,6 +195,7 @@ function sceneMessages(input: {
       content: `PRIVATE GAME MASTER FACTS (never reveal in summary or reason)\n${canonicalAgentJson({
         facts: input.gmState.facts.filter((fact) => !known.has(canonicalAgentJson(fact))),
         clocks: input.gmState.clocks,
+        secretClocks,
       } as never)}`,
     },
   ];
@@ -221,8 +229,9 @@ function combatSituation(turn: PrivateAdventureTurn): CombatSituation | null {
 }
 
 /**
- * Server limits on what a player attempt may do to a fight. A truce needs a successful check, and a
- * fighting NPC can neither be killed nor removed by ruling; they may only leave as the fight ends.
+ * Server limits on what a player attempt may do to a fight, including one this ruling starts. A truce
+ * needs a successful check, and a fighting NPC can neither be killed nor removed by ruling, now or
+ * through a scheduled consequence; they may only leave as the fight ends.
  */
 function fightEffects(
   effects: readonly WorldEffect[],
@@ -231,21 +240,31 @@ function fightEffects(
 ): WorldEffect[] {
   const db = getRepositoryDatabase();
   const encounter = read.activeEncounterOf(db, turn.campaignId, turn.sessionId);
-  const fighting = new Set(
-    encounter?.combatants.flatMap((value) =>
-      value.kind === "enemy" ? [read.npcBehindCombatant(db, turn.campaignId, value.combatantId)] : [],
-    ),
+  const fighting = new Set<string | null>(
+    encounter
+      ? encounter.combatants.flatMap((value) =>
+          value.kind === "enemy" ? [read.npcBehindCombatant(db, turn.campaignId, value.combatantId)] : [],
+        )
+      : effects.flatMap((effect) => (effect.kind === "encounter.start" ? [effect.npcId] : [])),
   );
   const ends = succeededCheck && effects.some((effect) => effect.kind === "encounter.end");
+  const allowed = (effect: WorldEffect): boolean => {
+    if (effect.kind === "npc.move") return !fighting.has(effect.npcId) || ends;
+    if (effect.kind === "entity.status" && effect.entityKind === "npc" && fighting.has(effect.entityId))
+      return ends && effect.status !== "dead";
+    return true;
+  };
   return effects.flatMap((effect): WorldEffect[] => {
     if (effect.kind === "encounter.end") return succeededCheck ? [effect] : [];
     if (effect.kind === "encounter.start") return encounter ? [] : [effect];
     if (effect.kind === "event.schedule")
-      return [{ ...effect, effects: effect.effects.filter((nested) => !nested.kind.startsWith("encounter.")) }];
-    if (effect.kind === "npc.move") return !fighting.has(effect.npcId) || ends ? [effect] : [];
-    if (effect.kind === "entity.status" && effect.entityKind === "npc" && fighting.has(effect.entityId))
-      return ends && effect.status !== "dead" ? [effect] : [];
-    return [effect];
+      return [
+        {
+          ...effect,
+          effects: effect.effects.filter((nested) => !nested.kind.startsWith("encounter.") && allowed(nested)),
+        },
+      ];
+    return allowed(effect) ? [effect] : [];
   });
 }
 
@@ -264,13 +283,18 @@ function endRuledTurn(repository: Repository, turn: PrivateAdventureTurn, encoun
   });
 }
 
-/** Keeps a player's attempt to the scene: the acting character, and only NPCs who are here. */
+/**
+ * Keeps a player's attempt to the scene: the acting character, and only NPCs who are here. A
+ * scheduled consequence is held to the same limits, or it would be a way around them.
+ */
 function sceneEffects(
   effects: readonly WorldEffect[],
   actorId: string,
   presentNpcIds: ReadonlySet<string>,
 ): WorldEffect[] {
   return effects.flatMap((effect): WorldEffect[] => {
+    if (effect.kind === "event.schedule")
+      return [{ ...effect, effects: sceneEffects(effect.effects, actorId, presentNpcIds) as ScheduledWorldEffect[] }];
     if (effect.kind === "npc.attitude") return presentNpcIds.has(effect.npcId) ? [{ ...effect, actorId }] : [];
     if (effect.kind === "npc.move") return presentNpcIds.has(effect.npcId) ? [effect] : [];
     if (effect.kind === "entity.status" && effect.entityKind === "npc")
