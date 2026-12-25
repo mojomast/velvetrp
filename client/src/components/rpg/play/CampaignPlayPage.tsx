@@ -399,6 +399,8 @@ export function CampaignPlayPage({
   const selectedChangeRef = useRef(onSelectedActorChange);
   const turnChangeRef = useRef(onTurnIdChange);
   const bootstrapReadRef = useRef(0);
+  const roomScopeRef = useRef(0);
+  const actionReadRef = useRef(false);
   const transcriptReadRef = useRef(0);
   const liveReadRef = useRef(false);
   const submitInFlightRef = useRef(false);
@@ -494,6 +496,31 @@ export function CampaignPlayPage({
     selectedChangeRef.current?.(selected);
     return value;
   }, [api, authorizationCanAct, campaignId, clearAdventureState, initialSelectedActorId, sessionId]);
+
+  /**
+   * The read that immediately precedes a player's action. Another refresh starting meanwhile only means a newer
+   * read exists, so read again instead of dropping what they sent. Leaving the room or changing role still aborts.
+   */
+  const refreshForAction = useCallback(async (): Promise<CampaignPlayBootstrap> => {
+    const scope = roomScopeRef.current;
+    actionReadRef.current = true;
+    try {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await refreshBootstrap();
+        } catch (failure) {
+          const superseded =
+            typeof failure === "object" &&
+            failure !== null &&
+            "name" in failure &&
+            (failure as { name?: unknown }).name === "AbortError";
+          if (!superseded || !activeRef.current || scope !== roomScopeRef.current || attempt >= 4) throw failure;
+        }
+      }
+    } finally {
+      actionReadRef.current = false;
+    }
+  }, [refreshBootstrap]);
 
   const refreshTranscript = useCallback(
     async (showLoading = true) => {
@@ -630,6 +657,7 @@ export function CampaignPlayPage({
     void refreshTranscript();
     return () => {
       activeRef.current = false;
+      roomScopeRef.current += 1;
       bootstrapReadRef.current += 1;
       transcriptReadRef.current += 1;
       streamRef.current?.cancelDelivery();
@@ -639,7 +667,7 @@ export function CampaignPlayPage({
   useEffect(() => {
     let timer: number | undefined;
     const refreshReads = async () => {
-      if (document.visibilityState === "hidden" || liveReadRef.current) return;
+      if (document.visibilityState === "hidden" || liveReadRef.current || actionReadRef.current) return;
       liveReadRef.current = true;
       await Promise.allSettled([refreshBootstrap(), refreshTranscript(false)]);
       if (activeRef.current) setLiveRefreshRevision((value) => value + 1);
@@ -1035,7 +1063,7 @@ export function CampaignPlayPage({
     setPhase("streaming");
     const references = sheetContext.map((entry) => entry.reference);
     try {
-      const latest = await refreshBootstrap();
+      const latest = await refreshForAction();
       if (
         !latest.playableActors.some((actor) => actor.actorId === selectedActorRef.current) ||
         latest.principal.role === "observer"
@@ -1113,7 +1141,7 @@ export function CampaignPlayPage({
         return;
       setPhase("streaming");
       try {
-        const latest = await refreshBootstrap();
+        const latest = await refreshForAction();
         openStream({
           kind,
           campaignId,
@@ -1128,7 +1156,7 @@ export function CampaignPlayPage({
         setError("Latest play state could not be loaded. No narration variant was submitted.");
       }
     },
-    [campaignId, openStream, phase, refreshBootstrap, roomToolsLocked, selectedActorId, sessionId, sessionLocked, turn],
+    [campaignId, openStream, phase, refreshForAction, roomToolsLocked, selectedActorId, sessionId, sessionLocked, turn],
   );
 
   /**

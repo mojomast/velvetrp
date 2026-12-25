@@ -2026,6 +2026,57 @@ describe("CampaignPlayPage", () => {
     expect(unavailable).not.toHaveBeenCalled();
   });
 
+  it("still sends the action when a background refresh lands while it is starting", async () => {
+    const client = api();
+    render(
+      <PlayPage
+        campaignId="campaign"
+        sessionId="session"
+        authorizationGeneration={1}
+        api={client}
+        onBack={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    const send = (await screen.findByRole("button", { name: "Send action" })) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("What do you do?"), { target: { value: "I light the beacon." } });
+    await waitFor(() => expect(send.disabled).toBe(false));
+    let resolveRead!: (value: typeof bootstrap) => void;
+    vi.mocked(client.getCampaignPlayBootstrap).mockReturnValueOnce(
+      new Promise<typeof bootstrap>((resolve) => {
+        resolveRead = resolve;
+      }),
+    );
+    fireEvent.click(send);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => resolveRead(bootstrap));
+    await waitFor(() => expect(client.streamAdventureTurn).toHaveBeenCalledOnce());
+    expect(screen.queryByText(/Nothing was submitted/)).toBeNull();
+  });
+
+  it("does not send or retry when the read before an action genuinely fails", async () => {
+    const client = api();
+    render(
+      <PlayPage
+        campaignId="campaign"
+        sessionId="session"
+        authorizationGeneration={1}
+        api={client}
+        onBack={vi.fn()}
+        onUnavailable={vi.fn()}
+      />,
+    );
+    const send = (await screen.findByRole("button", { name: "Send action" })) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("What do you do?"), { target: { value: "I light the beacon." } });
+    await waitFor(() => expect(send.disabled).toBe(false));
+    vi.mocked(client.getCampaignPlayBootstrap).mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(send);
+    expect(await screen.findByText(/Nothing was submitted/)).toBeTruthy();
+    expect(client.streamAdventureTurn).not.toHaveBeenCalled();
+  });
+
   it("reports a genuine initial bootstrap failure exactly once", async () => {
     const client = api();
     const unavailable = vi.fn();
