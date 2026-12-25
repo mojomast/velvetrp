@@ -310,6 +310,8 @@ export function TacticalMapCanvas({
   latestRef.current = { projection, tiles, onSelectionChange, onViewChange };
   const destinationRef = useRef<HTMLSpanElement>(null);
   const shownFrameRef = useRef<MapFrame | null>(null);
+  /** The Confirm bar whose height is being followed. */
+  const barRef = useRef<{ bar: Element; resizes: ResizeObserver | null } | null>(null);
   const descriptionId = useId();
   const controlledToken = frame.tokens.find((token) => token.controlled);
   const selectedTile = view.selected ? tiles.get(tacticalPointKey(view.selected)) : undefined;
@@ -387,6 +389,45 @@ export function TacticalMapCanvas({
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => canvas.removeEventListener("wheel", wheel);
   }, [canvasRef, generation, zoomTo]);
+
+  // Fonts, text size and width decide how many lines the Confirm bar takes, so the clearance follows its real height.
+  // Before the effect below, which scrolls by it. Set up once for each bar rather than for each frame: measuring forces
+  // a layout, and writing restyles the whole stage with every row of the text table. The observer sees later changes:
+  // a resize, a late font, or the map being shown again.
+  useLayoutEffect(() => {
+    const stage = destinationRef.current?.closest<HTMLElement>(".tactical-map-stage");
+    if (!stage) return;
+    const bar = frame.path.length
+      ? (stage.closest(".tactical-map-panel")?.querySelector(".tactical-map-confirm") ?? null)
+      : null;
+    if (bar === (barRef.current?.bar ?? null)) return;
+    barRef.current?.resizes?.disconnect();
+    barRef.current = null;
+    if (!bar) {
+      stage.style.removeProperty("--confirm-bar-clearance");
+      return;
+    }
+    const follow = () => {
+      const { height } = bar.getBoundingClientRect();
+      // A hidden bar has no height; what was measured before, or the stylesheet's default, stays.
+      if (height === 0) return;
+      // One pixel more, because scrolling stops on whole pixels.
+      const clearance = `calc(${Math.ceil(height) + 1}px + var(--confirm-bar-gap, 0.5rem))`;
+      if (stage.style.getPropertyValue("--confirm-bar-clearance") !== clearance)
+        stage.style.setProperty("--confirm-bar-clearance", clearance);
+    };
+    follow();
+    const resizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(follow);
+    resizes?.observe(bar, { box: "border-box" });
+    barRef.current = { bar, resizes };
+  }, [frame]);
+  useLayoutEffect(
+    () => () => {
+      barRef.current?.resizes?.disconnect();
+      barRef.current = null;
+    },
+    [],
+  );
 
   // The Confirm bar that arrives with a new path may cover its destination. A layout effect, so that the map is never
   // painted with the cell covered; the bar is already in the document, and with it the scroll margin that clears it.

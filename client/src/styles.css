@@ -6341,7 +6341,8 @@ section.tactical-map-panel {
   border-radius: 0.6rem;
   background: color-mix(in srgb, var(--surface, #17191d) 92%, #396b57);
   overflow-wrap: break-word;
-  /* The height of the stuck Confirm bar and the gap under it. */
+  /* The gap under the stuck Confirm bar, and until TacticalMapCanvas has measured the bar, its height plus that gap. */
+  --confirm-bar-gap: 0.5rem;
   --confirm-bar-clearance: 4rem;
 }
 :root[data-theme="contrast"] .tactical-map-panel {
@@ -6469,7 +6470,7 @@ section.tactical-map-panel {
  */
 .tactical-map-confirm {
   position: sticky;
-  bottom: 0.5rem;
+  bottom: var(--confirm-bar-gap);
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
