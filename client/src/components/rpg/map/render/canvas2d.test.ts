@@ -61,9 +61,16 @@ const frame: MapFrame = {
   ],
 };
 
-/** Records method calls and property writes, in order. Reads of unset properties return a logging method. */
+const PAINT_CALLS = new Set(["fillRect", "strokeRect", "fillText", "stroke", "fill"]);
+
+/**
+ * Records method calls and property writes, in order. Reads of unset properties return a logging method.
+ * `painted` holds each painting call with every property in force at that moment; a missing one has its default.
+ * `reset` does what a browser does to a context when its canvas's width or height is assigned.
+ */
 function recordingContext() {
   const log: string[] = [];
+  const painted: { call: string; state: Record<string, unknown> }[] = [];
   const props = new Map<string, unknown>();
   const format = (value: unknown) => (typeof value === "string" ? JSON.stringify(value) : String(value));
   const ctx = new Proxy({} as Record<string, unknown>, {
@@ -71,7 +78,9 @@ function recordingContext() {
       if (typeof key !== "string") return undefined;
       if (props.has(key)) return props.get(key);
       return (...args: unknown[]) => {
-        log.push(`${key}(${args.map(format).join(", ")})`);
+        const call = `${key}(${args.map(format).join(", ")})`;
+        log.push(call);
+        if (PAINT_CALLS.has(key)) painted.push({ call, state: Object.fromEntries(props) });
       };
     },
     set(_target, key, value) {
@@ -80,7 +89,7 @@ function recordingContext() {
       return true;
     },
   });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, log };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, log, painted, reset: () => props.clear() };
 }
 
 afterEach(() => {
@@ -213,6 +222,31 @@ describe("createCanvas2dRenderer", () => {
     expect(log).toEqual(EXPECTED_DRAW_CALLS);
   });
 
+  it("R-MAP-01 a draw does not depend on what an earlier one drew", () => {
+    const createOn = ({ ctx, reset }: ReturnType<typeof recordingContext>) => {
+      const canvas = document.createElement("canvas");
+      for (const side of ["width", "height"]) Object.defineProperty(canvas, side, { set: reset, get: () => 0 });
+      vi.spyOn(canvas, "getContext").mockReturnValue(ctx as never);
+      return createCanvas2dRenderer({ canvas, size, theme: "default" });
+    };
+    const plain: MapFrame = { ...frame, tokens: [], path: [] };
+    const fresh = recordingContext();
+    createOn(fresh).setFrame(plain, []);
+    expect(fresh.painted.length).toBeGreaterThan(0);
+
+    const used = recordingContext();
+    const renderer = createOn(used);
+    renderer.setCamera({ panX: 0, panY: 0, zoom: 4 });
+    renderer.setCursor({ x: 1, y: 1 });
+    // Ends with a 12px path, a controlled ring, a token label and the cursor.
+    renderer.setFrame(frame, []);
+    renderer.setCursor(null);
+    renderer.setCamera({ panX: 0, panY: 0, zoom: 1 });
+    used.painted.length = 0;
+    renderer.setFrame(plain, []);
+    expect(used.painted).toEqual(fresh.painted);
+  });
+
   it("has no 2D context, so every method is a safe no-op", () => {
     const renderer = create(null);
     expect(() => {
@@ -252,6 +286,33 @@ describe("createCanvas2dRenderer", () => {
     expect(clears()).toBe(before);
     renderer.setPaused(false);
     expect(clears()).toBe(before + 1);
+  });
+
+  it("R-MAP-01 a new frame given while paused replaces the old picture once, and at once", () => {
+    const { ctx, log } = recordingContext();
+    const renderer = create(ctx);
+    renderer.setFrame(frame, []);
+    renderer.setPaused(true);
+    log.length = 0;
+    const next: MapFrame = { ...frame, tokens: [] };
+    renderer.setFrame(next, []);
+    expect(log.filter((entry) => entry.startsWith("clearRect("))).toHaveLength(1);
+    expect(log.some((entry) => entry.startsWith("ellipse("))).toBe(false);
+    log.length = 0;
+    // The picture is current now, so nothing more is drawn until the return.
+    renderer.setFrame(next, []);
+    renderer.setCursor({ x: 0, y: 0 });
+    expect(log).toEqual([]);
+  });
+
+  it("R-MAP-10 a first frame given while paused waits for the return", () => {
+    const { ctx, log } = recordingContext();
+    const renderer = create(ctx);
+    renderer.setPaused(true);
+    renderer.setFrame(frame, []);
+    expect(log).toEqual([]);
+    renderer.setPaused(false);
+    expect(log.filter((entry) => entry.startsWith("clearRect("))).toHaveLength(1);
   });
 
   it("destroy is idempotent and draws nothing afterwards", () => {

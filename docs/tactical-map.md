@@ -75,9 +75,9 @@ A mount that has fallen back does not retry Pixi. Under StrictMode, the Pixi eff
 
 **Camera.** Screen position is pan plus cell × 40 × zoom. Zoom is clamped to 0.05–4. The wheel multiplies zoom by 1.1 or 0.9 around the pointer, buttons step by 0.25, and Fit leaves a 32px total margin. A press that moves less than 4px on both axes selects a cell; otherwise it pans. Pan and zoom apply immediately, without easing.
 
-The rest of this section, from Drawing to the layers, describes Pixi. The Canvas 2D fallback shares the camera and selection but keeps its original look: flat terrain colours with one symbol per terrain, explored cells faded and slashed, a 22% white grid, its own token and overlay colours, and no contrast theme. It draws synchronously on each change.
+The rest of this section, from Drawing to the layers, describes Pixi. The Canvas 2D fallback shares the camera and selection but keeps its original look: flat terrain colours with one symbol per terrain, explored cells faded and slashed, a 22% white grid, its own token and overlay colours, and no contrast theme. It draws synchronously on each change, and each draw starts from the context's default state, so a picture never depends on an earlier one.
 
-**Drawing.** Pixi has no ticker. It draws on the next animation frame after a change to the frame, camera, size, cursor, or theme, or while a motion runs, and combines several changes into one draw. Drawing stops while the page is hidden or the canvas has zero size, and one draw follows the return. In development builds only, the draw total is written to `data-frame-count`.
+**Drawing.** Pixi has no ticker. It draws on the next animation frame after a change to the frame, camera, size, cursor, or theme, or while a motion runs, and combines several changes into one draw. Drawing stops while the page is hidden or the canvas has zero size, and one draw follows the return. There is one exception, in both renderers: a new projection that arrives while the map is hidden is drawn once immediately, so an old picture can never reappear. In development builds only, the draw total is written to `data-frame-count`.
 
 **Layers,** bottom to top: terrain, fog, grid, reachable, path, tokens, cursor. Every layer lives in world space, and only the top-level renderer applies the camera.
 

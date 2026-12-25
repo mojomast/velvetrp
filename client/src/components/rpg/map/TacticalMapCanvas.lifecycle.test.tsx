@@ -549,6 +549,75 @@ describe("size, theme and visibility", () => {
     expect(renderer.log).toEqual(["setFrame", "setPaused"]);
   });
 
+  describe("hidden, given a new projection and shown within one rendering frame", () => {
+    let deliver: () => void;
+    beforeEach(() => {
+      // As in a browser: a target is reported when its size differs from the last one reported, at first 0x0.
+      const observers = new Set<{ check: () => void }>();
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          reported = new Map<Element, string>();
+          constructor(readonly notify: () => void) {
+            observers.add(this);
+          }
+          observe(target: Element) {
+            this.reported.set(target, "0x0");
+          }
+          unobserve(target: Element) {
+            this.reported.delete(target);
+          }
+          disconnect() {
+            this.reported.clear();
+          }
+          check() {
+            const now = `${clientSize.width}x${clientSize.height}`;
+            const changed = [...this.reported].filter(([, last]) => last !== now);
+            for (const [target] of changed) this.reported.set(target, now);
+            if (changed.length > 0) this.notify();
+          }
+        },
+      );
+      deliver = () => act(() => observers.forEach((observer) => observer.check()));
+    });
+
+    it("R-MAP-10 Pixi resumes, without a resize, and animates the next move", async () => {
+      const { update, renderer } = await renderPixi();
+      deliver();
+      renderer.log.length = 0;
+      clientSize = { width: 0, height: 0 };
+      update({ projection: heroAt(1) });
+      // Shown by an ancestor, which need not render the map again.
+      clientSize = { width: 800, height: 400 };
+      deliver();
+      expect(renderer.log).toEqual(["setPaused", "setFrame", "setPaused"]);
+      expect(renderer.setPaused).toHaveBeenLastCalledWith(false);
+      deliver();
+      update({ projection: heroAt(1) });
+      expect(renderer.log).toHaveLength(3);
+      update({ projection: heroAt(2) });
+      expect(renderer.log.slice(3)).toEqual(["setFrame"]);
+      expect(renderer.setFrame.mock.lastCall![1]).toHaveLength(1);
+    });
+
+    it("R-MAP-01 the 2D canvas shows the new picture and answers the next change", () => {
+      vi.stubGlobal("WebGL2RenderingContext", undefined);
+      const { rerender } = render(<Hero />);
+      deliver();
+      context.ellipse.mockClear();
+      context.clearRect.mockClear();
+      clientSize = { width: 0, height: 0 };
+      rerender(<Hero projection={{ ...projection, tokens: [] }} />);
+      expect(context.clearRect).toHaveBeenCalledTimes(1);
+      clientSize = { width: 800, height: 400 };
+      deliver();
+      expect(context.clearRect).toHaveBeenCalledTimes(2);
+      expect(context.ellipse).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+      expect(context.clearRect).toHaveBeenCalledTimes(3);
+    });
+  });
+
   it("R-MAP-01 the 2D canvas replaces its picture while the document is hidden", async () => {
     vi.stubGlobal("WebGL2RenderingContext", undefined);
     const { rerender } = render(<Hero />);

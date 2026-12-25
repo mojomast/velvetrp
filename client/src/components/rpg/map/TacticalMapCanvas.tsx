@@ -111,6 +111,8 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
   const planRef = useRef<PlannedFrame | null>(null);
   const sizeRef = useRef<MapSize | null>(null);
   const laidOutRef = useRef(false);
+  const hadAreaRef = useRef(false);
+  const resizesRef = useRef<ResizeObserver | null>(null);
   const [stage, setStage] = useState<Stage>({ generation: 0, state: "pending" });
   const { generation } = stage;
 
@@ -121,6 +123,13 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
     sizeRef.current = size;
     const hasArea = measured.width > 0 && measured.height > 0;
     if (hasArea) laidOutRef.current = true;
+    // The observer compares sizes once per rendering frame. If the canvas is shown again within this one, it would see
+    // no change and nothing would resume the renderer. Observing afresh makes it report any size that is not zero.
+    if (!hasArea && hadAreaRef.current && canvasRef.current) {
+      resizesRef.current?.disconnect();
+      resizesRef.current?.observe(canvasRef.current);
+    }
+    hadAreaRef.current = hasArea;
 
     const attached = attachedRef.current;
     if (!attached) return;
@@ -250,12 +259,14 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
   useEffect(() => {
     // Observing the canvas itself also reports it being hidden (size 0) and shown again.
     const resizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+    resizesRef.current = resizes;
     if (canvasRef.current) resizes?.observe(canvasRef.current);
     const themes = new MutationObserver(sync);
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     window.addEventListener("resize", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
+      resizesRef.current = null;
       resizes?.disconnect();
       themes.disconnect();
       window.removeEventListener("resize", sync);

@@ -32,6 +32,7 @@ const TERRAIN_MARKS: Record<Terrain, string> = {
 /**
  * Draws a MapFrame with the 2D context. Motions are ignored: tokens jump to their new cell, as they did before.
  * Every draw is synchronous, starting from the first `setFrame`. Before that, and after `destroy`, nothing is drawn.
+ * While paused, only a frame newer than the picture on the canvas is drawn, so that the old picture cannot return.
  */
 export function createCanvas2dRenderer(options: MapRendererOptions): MapRenderer {
   const { canvas } = options;
@@ -41,6 +42,8 @@ export function createCanvas2dRenderer(options: MapRendererOptions): MapRenderer
   let viewport: MapSize = options.size;
   let camera: MapCamera = { panX: 0, panY: 0, zoom: 1 };
   let frame: MapFrame | null = null;
+  /** The frame whose pixels are on the canvas. */
+  let drawnFrame: MapFrame | null = null;
   let cursor: TacticalMapPoint | null = null;
   let paused = false;
   let destroyed = false;
@@ -55,13 +58,17 @@ export function createCanvas2dRenderer(options: MapRendererOptions): MapRenderer
   };
 
   const draw = () => {
-    if (!context || !frame || paused || destroyed) return;
+    const replacesOldPicture = drawnFrame !== null && drawnFrame !== frame;
+    if (!context || !frame || destroyed || (paused && !replacesOldPicture)) return;
     const ctx = context;
     const current = frame;
     const { panX, panY, zoom } = camera;
     const size = CELL_SIZE * zoom;
     const ratio = pixelRatio();
 
+    // On every draw, as the original did: assigning the size, even an unchanged one, resets the whole context state.
+    // Without it, a line width left by a path or a token ring would thicken the next picture's grid.
+    applyBacking();
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     ctx.fillStyle = BACKGROUND;
@@ -140,6 +147,7 @@ export function createCanvas2dRenderer(options: MapRendererOptions): MapRenderer
       ctx.lineWidth = 3;
       ctx.strokeRect(panX + cursor.x * size + 2, panY + cursor.y * size + 2, size - 4, size - 4);
     }
+    drawnFrame = current;
   };
 
   applyBacking();
@@ -156,7 +164,6 @@ export function createCanvas2dRenderer(options: MapRendererOptions): MapRenderer
     },
     setSize(next) {
       viewport = next;
-      applyBacking();
       draw();
     },
     setCursor(next) {
@@ -174,7 +181,7 @@ export function createCanvas2dRenderer(options: MapRendererOptions): MapRenderer
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      frame = null;
+      frame = drawnFrame = null;
     },
   };
 }
