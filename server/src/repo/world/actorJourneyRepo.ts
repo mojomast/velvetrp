@@ -84,8 +84,15 @@ export function parseJourneyDeclaration(text: string): { destination: string | n
     .trim()
     .replace(/[.!]+$/, "")
     .trim();
-  const resume = /^(?:(?:i|we)\s+)?(?:continue|resume)\s+(?:(?:my|our|the)\s+)?(?:journey|travel|trip)$/i.test(clean);
-  if (resume) return { destination: null, resume: true };
+  // Ways of saying "keep travelling". A named destination is re-checked below like any other, so
+  // pressing on toward the pending place continues that journey instead of starting a new one.
+  const onward =
+    /^(?:(?:i|we|let'?s)\s+)?(?:continue|resume|carry\s+on|press\s+on(?:wards?)?|push\s+on(?:wards?)?|keep\s+going|move\s+on|travel\s+on)(?:\s+(?:with\s+|on\s+)?(?:(?:my|our|the)\s+)?(?:journey|travels?|trip|way|road))?(?:\s+(?:to|towards?)\s+(.+?))?(?:\s+now)?$/i.exec(
+      clean,
+    );
+  if (onward && !onward[1]) return { destination: null, resume: true };
+  if (onward && !/\b(?:then|and|but|after|before|if|unless)\b|[?;\n]/i.test(onward[1]!))
+    return { destination: onward[1]!.trim(), resume: false };
   const match = /^(?:(?:i|we)\s+)?(?:move|go|walk|travel|head|journey|ride|return)\s+(?:to|towards?)\s+(.+)$/i.exec(
     clean,
   );
