@@ -31,3 +31,5 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T7-1 | Visible cells beyond the 6-cell glow stay at the 12% edge dimming | Avoids a visible step at the radius |
 | T11-1 | All styling is in `client/src/styles.css`; `campaignMaps.css` is imported nowhere, so it was left alone | Rules there never reach the app (existing issue) |
 | T11-2 | The Confirm/Cancel bar is sticky at the bottom of the viewport | It follows the collapsed details in the DOM and was off screen; sticky keeps focus order |
+| T10-1 | The 2D renderer draws at 640x360 until the canvas first has a real size | An existing test needs it in jsdom; Pixi always pauses at zero size |
+| T12-1 | A present cell's 1px grid line is centred on the edge it shares with an absent cell, so half a pixel of tint falls on the absent side | It reveals nothing beyond the present cell itself; the E2E check covers the inner 38x38 pixels of each absent cell |
