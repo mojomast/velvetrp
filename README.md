@@ -150,7 +150,7 @@ The [worldbuilding guide](docs/campaign-generation.md) explains stage minimums, 
 | **Character context** | Searchable, fully referenceable gameplay sheet; up to 16 exact DM context attachments per action; per-character tab-local drafts; removable previews and persisted transcript context; modal tool drawers and Back to draft. |
 | **Display and navigation** | Desktop reading/composer layout, natural-flow narrow/mobile play, light/dark/high-contrast display, keyboard region navigation, session replay, and optional legacy Atlas. |
 | **Character mechanics** | Drafts, allocation choices, server rolls and full rerolls, finalization, derived sheets, XP/progression, inventory, equipment, resources, effects, rests, and supported magic-item attunement. |
-| **Tactical play** | Exploration/combat grids, fog, movement previews, terrain, cover, range, supported opportunity and readied reactions, combat logs, encounter building, reviewed encounter generation, and reward workflows. |
+| **Tactical play** | Exploration/combat grids drawn as an illustrated board, fog, movement previews and animated moves along the server's path, terrain, cover, range, supported opportunity and readied reactions, combat logs, encounter building, reviewed encounter generation, and reward workflows. |
 | **World and social systems** | Directed travel, actor placement and camp, NPC placement, factions and reputation, quests and objectives, clues/story graphs, present-vendor commerce, bilateral trade, and companion creation/grant administration. |
 | **Campaign management** | Lifecycle and settings, room attachment/detachment, membership records, timelines, checkpoints, recaps, history, import/export, and immutable content-pack publication/pinning. |
 | **AI controls** | Optional human/AI Director, proposal review and takeover, bounded tool execution, prompt studio, provider settings, token usage, cost estimates, and deterministic recovery. |
@@ -167,7 +167,7 @@ Optional features default off. `FEATURE_VOICE` and `FEATURE_IMAGES` report avail
 
 ## Screenshots
 
-The four Adventure Table images are real application captures from a **fictional local demonstration campaign**, cloned from the Baie-Comeau fixture with historical narration. The capture script blocks API writes and makes no provider dispatch. See the [design and validation record](docs/archive/adventure-table-design-2026-10-03.md) for research, provenance, and reproduction details.
+The Adventure Table Story, Character, and Mobile images are real application captures from a **fictional local demonstration campaign**, cloned from the Baie-Comeau fixture with historical narration. The Map image is a real capture of a production build running a seeded test campaign. The capture script blocks API writes and makes no provider dispatch. See the [design and validation record](docs/archive/adventure-table-design-2026-10-03.md) for research, provenance, and reproduction details.
 
 ### Adventure Table — current play experience
 
@@ -181,7 +181,9 @@ The four Adventure Table images are real application captures from a **fictional
 <details>
 <summary><strong>Map — explore without losing your draft</strong></summary>
 
-![Adventure Table Map view with world and tactical context and the same action composer](docs/images/adventure-table-map.png)
+![Combat map with textured terrain, the player's token, a hostile token, reachable cells, a previewed path, and Confirm move](docs/images/tactical-map.png)
+
+Select a reachable cell to preview the server's path, then confirm the move. The map uses WebGL through PixiJS and falls back to a plain 2D map where WebGL is unavailable; an equivalent text table is always there. See [Tactical maps](docs/tactical-map.md).
 
 </details>
 

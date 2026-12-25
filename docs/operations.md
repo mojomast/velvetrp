@@ -103,11 +103,13 @@ Velvet loads `.env` itself at startup: `VELVET_ENV_FILE` when set, otherwise `.e
 | `TYPESAFE_MODEL` | server-runtime | `jev-latest` | Initial System One model; pin an exact version such as `jev-1.13.0` for evaluations. |
 | `TYPESAFE_API_KEY` | server-runtime | Blank | Initial System One credential; sent only to the allowlisted `api.typesafe.ai` host or loopback. Keep empty in examples. |
 | `NODE_ENV` | internal | Unset | Exact `test` disables automatic Fastify logging; ordinary operators should not use it as a privacy control. |
+| `DEV` | internal | Set by Vite | Vite's built-in `import.meta.env.DEV`. Exposes the tactical map's draw count in development; production builds remove that code. Not an environment variable to set. |
 | `VELVET_QUICK_ADVENTURE_FAIL_AT_STEP` | internal | Unset | Test-only fault injection: when `NODE_ENV` is exactly `test`, a matching Quick adventure build step name makes the background build fail at that step. Ignored otherwise; never set it in production. |
 | `VELVET_E2E_LIVE` | live-test | Disabled | Exact `1` opts into paid/live provider tests. Not a production setting. |
 | `VELVET_E2E_SOURCE_DATA_DIR` | live-test | `<repository>/server/data` | Source directory checked by live E2E for `velvet.sqlite`. Not a production data-directory override. |
 | `ROUTETOK_BASE_URL` | live-test | `http://127.0.0.1:8787/v1` | Optional RouteTok endpoint used only by the explicit `probe:routetok` command. |
 | `PROXY_API_KEY` | live-test | Blank | RouteTok probe credential. Keep empty in examples and never persist it in source control. |
+| `TACTICAL_SHOTS_DIR` | internal-tool | Unset | Directory where the tactical map renderer E2E spec writes review screenshots. Unset skips them. |
 | `PLANNING_BOARD_PORT` | internal-tool | `8789` | Loopback planning-board port. |
 | `PLANNING_BOARD_STATE` | internal-tool | `<repository>/.velvet/planning-board.json` | Planning-board state file. |
 

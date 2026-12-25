@@ -70,7 +70,7 @@ describe("TacticalMapCanvas", () => {
     fireEvent.click(screen.getByText("Camera controls and movement help"));
     fireEvent.click(screen.getByRole("button", { name: "Pan right" }));
     expect(onViewChange.mock.calls.at(-1)![0].pan.x).toBe(160);
-    expect(canvas.style.height).toBe("360px");
+    expect(canvas.classList.contains("tactical-map-canvas")).toBe(true);
   });
 
   it("does not invent details for an unprojected cell", () => {
@@ -107,7 +107,7 @@ describe("TacticalMapCanvas", () => {
       moveTo: vi.fn(),
       lineTo: vi.fn(),
     };
-    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as never);
     vi.spyOn(window, "devicePixelRatio", "get").mockReturnValue(2);
     const { container } = render(<TacticalMapCanvas projection={projection} controlledTokenId="hero" />);
     const canvas = container.querySelector("canvas")!;
@@ -115,7 +115,7 @@ describe("TacticalMapCanvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     fireEvent(window, new Event("resize"));
     expect([canvas.width, canvas.height]).toEqual([1280, 720]);
-    expect(canvas.style.height).toBe("360px");
+    expect(canvas.classList.contains("tactical-map-canvas")).toBe(true);
     expect(context.setTransform).toHaveBeenLastCalledWith(2, 0, 0, 2, 0, 0);
     expect(context.strokeRect).toHaveBeenCalled();
   });

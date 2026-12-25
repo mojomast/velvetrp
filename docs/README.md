@@ -19,6 +19,7 @@ Documents are grouped by their primary role. Normative documents describe curren
 - [Exact combat sheet actions](combat-sheet-actions.md) - Exact combat consumable candidates, confirmation, authoritative settlement, replay, and excluded combat-power mechanics.
 - [Vendor commerce](vendor-commerce.md) - Exact visible-vendor candidates, confirmation, authoritative prices and transfers, receipts, and replay.
 - [Tactical maps](tactical-map.md) - Authoritative local maps, fog, movement previews, persistence, and accessible rendering.
+- [Tactical map renderer traceability](tactical-renderer-traceability.md) - Rules, tests, decisions, budgets, and review results for the PixiJS map renderer.
 - [SRD 5.1 coverage](srd-5.1-coverage.md) - Licensed rules coverage and explicit gaps.
 - [Customizable harness](customizable-harness.md) - Current prompt/harness fields, limits, template behavior, and context assembly.
 - [Repository architecture](repo-architecture.md) - Normative implementation ownership, persistence boundaries, current-schema ownership, and source-code map. It is not an HTTP contract.
