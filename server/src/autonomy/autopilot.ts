@@ -38,6 +38,20 @@ export function isCombatTurnOf(campaignId: string, sessionId: string, actorId: s
   return encounter?.combatants.find((value) => value.combatantId === encounter.currentCombatantId)?.actorId === actorId;
 }
 
+/** The hold for a declaration made while the fight waits on another hero's person, or null. */
+export function waitingTurnHold(campaignId: string, sessionId: string, actorId: string) {
+  const encounter = read.activeEncounterOf(getRepositoryDatabase(), campaignId, sessionId);
+  const current = encounter?.combatants.find((value) => value.combatantId === encounter.currentCombatantId);
+  if (!current?.actorId || current.actorId === actorId || current.team !== "allies" || current.status !== "active")
+    return null;
+  return {
+    reason: "combat-waiting" as const,
+    message: `It is ${current.name}'s turn in the fight, and the fight is waiting for them. Your action has not been taken.`,
+    suggestedNextStep: null,
+    suggestedCandidateId: null,
+  };
+}
+
 /** The hold a dead character's declaration receives at every autonomy level. */
 export function deadActorHold(campaignId: string, actorId: string) {
   try {
@@ -148,7 +162,7 @@ export function advanceCombat(
           !current.actorId ||
           current.actorId === focusActorId ||
           current.team !== "allies" ||
-          !read.isPlayableAlly(db, campaignId, current.actorId, focusActorId)
+          !read.isPlayableAlly(db, campaignId, sessionId, current.actorId, focusActorId)
         )
           break;
         playAlly(repository, gm, encounter, state);

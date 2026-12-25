@@ -152,19 +152,32 @@ export function npcBehindCombatant(
   return rows.length === 1 ? rows[0]!.id : null;
 }
 
-/** An ally the driver may play: nobody's, the focus player's, or a game master's, never another player's. */
+/**
+ * An ally the driver may play: nobody's, the focus player's, or a game master's hero whose person has
+ * never declared a turn in this room. Never another player's.
+ */
 export function isPlayableAlly(
   db: DatabaseDriver.Database,
   campaignId: string,
+  sessionId: string,
   allyActorId: string,
   focusActorId: string,
 ): boolean {
   const controller = controllerOf(db, campaignId, allyActorId);
   if (controller === null || controller === controllerOf(db, campaignId, focusActorId)) return true;
-  return Boolean(
-    db
-      .prepare("SELECT 1 FROM campaign_memberships WHERE campaign_id=? AND principal_id=? AND role IN ('owner','gm')")
-      .get(campaignId, controller),
+  const has = (sql: string, ...values: string[]) => Boolean(db.prepare(sql).get(...values));
+  return (
+    has(
+      "SELECT 1 FROM campaign_memberships WHERE campaign_id=? AND principal_id=? AND role IN ('owner','gm')",
+      campaignId,
+      controller,
+    ) &&
+    !has(
+      "SELECT 1 FROM adventure_turns WHERE campaign_id=? AND session_id=? AND actor_id=?",
+      campaignId,
+      sessionId,
+      allyActorId,
+    )
   );
 }
 

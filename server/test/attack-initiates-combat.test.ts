@@ -342,6 +342,23 @@ describe("attack phrasing", () => {
     expect(declaresAttack(declaration)).toBe(true);
   });
 
+  it.each(["I hurl a rock at Mara Voss", "I throw a dagger at Mara Voss", "I lob a chunk of brick at Mara Voss"])(
+    "starts a fight when something harmful is thrown: %s",
+    (declaration) => {
+      expect(detectAttackTarget(declaration, [mara, other])?.id).toBe("npc-mara");
+    },
+  );
+
+  it.each([
+    "I throw a rope at Mara Voss",
+    "I toss a coin at Mara Voss",
+    "I fling a bag of coins at Mara Voss",
+    "I lob a flower at Mara Voss",
+  ])("leaves a harmless throw to the ruling: %s", (declaration) => {
+    expect(detectAttackTarget(declaration, [mara])).toBeNull();
+    expect(declaresAttack(declaration)).toBe(false);
+  });
+
   it.each(["I attack her", "I attack him.", "I attack them with my axe"])(
     "resolves a pronoun only with exactly one candidate: %s",
     (declaration) => {

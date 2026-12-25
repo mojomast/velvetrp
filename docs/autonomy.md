@@ -7,7 +7,7 @@ This page describes how the AI runs a campaign without a human game master, and 
 Each campaign has one autonomy level. A campaign with no stored setting is `assisted`.
 
 - **assisted** keeps the original behaviour. A free-form declaration that no advertised tool covers is held with a short reason.
-- **autopilot** rules on free-form attempts, plays enemies and allied heroes, ends fights, runs Director beats, and asks for confirmation only before item loss or gifts, abandoning a quest, character progression, consuming an item that has no supported effect, and GM overrides.
+- **autopilot** rules on free-form attempts, plays enemies and allied heroes, ends fights, runs Director beats, and asks for confirmation only before item loss or gifts (a ruling, which cannot ask, refuses to take an important item), abandoning a quest, character progression, consuming an item that has no supported effect, and GM overrides.
 - **full** does the same and asks only before GM overrides and no-effect consumes.
 
 Only the GM can change the level. The repository reads it from the database for every proposal; callers and the model cannot supply it. `maxBeatsPerTurn` (0 to 5, default 1) caps the Director beats that follow a turn. A Quick adventure starts at `autopilot` with the AI Director on.
@@ -16,7 +16,7 @@ Only the GM can change the level. The repository reads it from the database for 
 
 The attempt lane runs only in a campaign that is not `assisted`. Routine observation such as "I look around" is never ruled on.
 
-1. **Attack declarations come first.** A declaration that names a valid target starts combat before planning, at every level. An attack the server refuses is held with a player-readable reason, unless the initiator is not authorized; then the turn continues unchanged.
+1. **Attack declarations come first.** A declaration that names a valid target starts combat before planning, at every level. An attack the server refuses is held with a player-readable reason, unless the initiator is not authorized; then the turn continues unchanged. Throwing, tossing, hurling, flinging or lobbing something at a target is an attack only when the thing is a weapon or a hard or harmful object (a knife, rock, mug, chair or torch, for example). A thrown rope or coin is left to the ruling.
 2. **Exact tools are offered, minus raw dice.** The planner keeps the exact tools. The raw check and dice tools are withheld unless the declaration explicitly asks to roll. The same request also offers `submit_attempt_ruling` with the scene data.
 3. **The planner answers.** It calls an exact tool, submits a ruling, or stops for talk. An exact action beside a ruling wins; a ruling beside a read wins. The deterministic rest and commerce follow-ons also outrank a ruling.
 4. **The fallback ruling.** If the planner answered a concrete action with prose or an unusable ruling, the server makes one more structured call that is forced to answer with `submit_attempt_ruling`. Questions, talk and routine observation never cost a second call. The ruling sees the declaration, the scene, the actor sheet, the player-safe world state and, labelled as private, the GM facts. The ruling is one of `conversation`, `automatic`, `check`, `impossible` or `clarify`, with a summary, a reason, an optional list of steps, a check shape and separate effect lists for success and failure.
@@ -48,6 +48,10 @@ The guardrails are these:
 
 - Every effect is checked against a strict schema. A list holds at most six effects. A scheduled event may carry at most three effects, none of which can take or gain items or start a fight.
 - Each effect runs in its own savepoint. An invalid effect is rejected with a reason and the valid effects still apply.
+- An NPC can be made `dead` or `captured` by a ruling only through the success effects of a check. Anywhere else, including inside a scheduled event, the server drops the status.
+- Below `full`, a ruling cannot take an important item: one that is equipped, magical, or priced at 10 gold or more. Every dropped or given item counts as `important-item-loss` in the confirmation policy; this narrower definition applies only to rulings. The catalog records no rarity, so rare items are caught by their magic binding or price. The receipt says the character still has the item and asks the player to drop or give it explicitly. At `full` it is taken.
+- GM-only NPCs who are present are listed for the ruling only under the private label. If a ruling's summary or reason contains the name of a hidden NPC, hidden location or GM-only clock, or a GM-only fact value of 12 or more characters word for word, the server replaces that text with a neutral sentence before saving it.
+- An effect whose public text (a fact value, clock name or completion text, scheduled summary or gained item label) would publish one of those is dropped. The exception is a successful check that sets a public fact about the same subject as the secret.
 - Identifiers are checked against the campaign. Summaries use public names, never IDs. A GM-visibility effect returns no summary, so players never see it in a receipt.
 - In an attempt, NPC effects apply only to NPCs present in the scene, and attitude changes apply to the acting character.
 - The model never supplies dice, totals or DCs.
@@ -100,6 +104,7 @@ The full contract is in the [API reference](api.md).
 ## Combat on autopilot
 
 - Enemy turns and allied heroes play until the declaring hero has a real decision, up to 24 steps per call. A dying hero's death saves are rolled automatically.
+- An allied hero is played for its person only if nobody controls it, the declaring player controls it, or the GM or owner controls it and that hero has never declared a turn in this room. Otherwise the fight waits. Another player who declares an action meanwhile is told whose turn it is.
 - The hero's turn ends once their action is spent, so any unused bonus action or movement is forfeited.
 - When a fight ends, rewards are claimed once and a defeated NPC is marked dead.
 - Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { systemOneShadowQueue } from "./systemOneShadow.js";
 import { policyRequiresConfirmation } from "./confirmationPolicy.js";
-import { advanceCombat, deadActorHold, isCombatTurnOf, settleRoom } from "../autonomy/autopilot.js";
+import { advanceCombat, deadActorHold, isCombatTurnOf, settleRoom, waitingTurnHold } from "../autonomy/autopilot.js";
 import {
   AGENT_TOOL_REGISTRY_VERSION,
   POST_V38_AGENT_TOOL_REGISTRY_VERSION,
@@ -895,6 +895,18 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
   }
 }
 
+/** A question, speech or a look around takes nobody's turn. */
+const onlyTalks = (declaration: string): boolean =>
+  isRoutineObservationDeclaration(declaration) ||
+  /\?\s*$|^\s*["\u201c]|^\s*(?:i\s+)?(?:ask|say|tell|greet|shout|call|whisper|warn|cheer)\b/iu.test(declaration);
+
+/** Autopilot: while another person's hero is up, say whose turn it is instead of planning an action. */
+function waitingResult(repository: Repository, turn: PrivateAdventureTurn): AdventureAgentResult | null {
+  if (!isAutonomousCampaign(repository, turn.campaignId) || onlyTalks(turn.declaration)) return null;
+  const hold = waitingTurnHold(turn.campaignId, turn.sessionId, turn.actorId);
+  return hold ? { turn, outcome: "completed", limitations: ADVENTURE_TOOL_LIMITATIONS, hold } : null;
+}
+
 /** Player-readable hold for a refused attack; never echoes internal error text. */
 function combatRefusedHold(refusal: Extract<CombatDeclarationResult, { status: "refused" }>): AdventureHold {
   const name = refusal.targetName;
@@ -1685,6 +1697,7 @@ export interface AdventureHold {
     | "no-advertised-match"
     | "unknown-person"
     | "combat-refused"
+    | "combat-waiting"
     | "attempt-impossible"
     | "attempt-clarify"
     | "campaign-over-for-character";
@@ -2621,6 +2634,8 @@ export async function orchestrateAdventureTurn(
     const dead = deadActorHold(turn.campaignId, turn.actorId);
     if (dead) return { turn, outcome: "completed", limitations: ADVENTURE_TOOL_LIMITATIONS, hold: dead };
     settleRoom(repository, turn.campaignId, turn.sessionId, turn.actorId);
+    const waiting = waitingResult(repository, turn);
+    if (waiting) return waiting;
   }
   let selectedContext: ReturnType<typeof selectAudience>;
   try {
@@ -2700,6 +2715,8 @@ export async function orchestrateAdventureTurn(
   if (combatStart.status === "started") {
     // Autopilot: enemies that won initiative act before the player's opening move is planned.
     advanceCombat(repository, turn.campaignId, turn.sessionId, turn.actorId);
+    const waiting = waitingResult(repository, turn);
+    if (waiting) return waiting;
     try {
       selectedContext = selectAudience(repository, turn);
       snapshot = selectedContext.snapshot;

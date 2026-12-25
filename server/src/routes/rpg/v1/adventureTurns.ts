@@ -755,6 +755,8 @@ export function deliberateHoldNarration(
   if (hold.reason === "combat-refused") return holdNarration(hold);
   // A ruled refusal or question is the turn's answer whatever the declaration's wording.
   if (hold.reason === "attempt-impossible" || hold.reason === "attempt-clarify") return hold.message;
+  // Whose turn it is matters whatever was declared, and a fight may just have started.
+  if (hold.reason === "combat-waiting") return hold.message;
   if (!declarationNamesConcreteAction(declaration, presentNpcNames)) return null;
   if (holdNarrationIsWarranted(hold, declaration, presentNpcNames)) return holdNarration(hold);
   if (!values.length) return null;

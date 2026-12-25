@@ -130,13 +130,46 @@ const ATTACK_VERB_PATTERN = new RegExp(
   "u",
 );
 
-/** `throw my mug at`, `shoot an arrow at`, `swing my axe at`: the target follows `at`. */
+/** `shoot an arrow at`, `swing my axe at`: the target follows `at`. */
 const WEAPON_AT_PATTERN = new RegExp(
-  `^(?:${verbAlternation(["throw", "hurl", "fling", "shoot", "fire", "loose", "swing", "slash", "stab", "thrust", "lunge"])})` +
+  `^(?:${verbAlternation(["shoot", "fire", "loose", "swing", "slash", "stab", "thrust", "lunge"])})` +
     ` (?:my|a|an|the) (?!(?:[\\p{L}-]+ ){0,2}?(?:glance|look|smile|wink|kiss|grin|nod|party|question)s?\\b)` +
     `(?:[\\p{L}-]+ ){1,3}?at(?![\\p{L}\\p{N}])`,
   "u",
 );
+
+/**
+ * Things that hurt when they land: weapons, and hard or harmful improvised objects. A rope or a coin
+ * thrown at someone is not an attack, and is left to the game master's ruling.
+ */
+const HARMFUL_THROWN = new Set(
+  (
+    "weapon dagger knife blade sword shortsword longsword scimitar rapier axe handaxe hatchet greataxe " +
+    "battleaxe spear javelin trident pike lance dart shuriken hammer warhammer maul mace club greatclub " +
+    "flail morningstar staff quarterstaff arrow bolt net bomb firebomb grenade acid fire torch lantern " +
+    "lamp flask vial bottle jug jar mug tankard cup goblet glass plate bowl pot pan kettle chair stool " +
+    "bench table barrel crate rock stone boulder brick cobblestone log branch stick bone skull " +
+    "candlestick poker shovel pickaxe crowbar wrench chain anchor horseshoe boot shard punch fist kick"
+  ).split(" "),
+);
+/** `a chunk of rock` hurts because of what it is a chunk of. */
+const PORTION_WORDS = new Set(["piece", "chunk", "lump", "hunk", "handful"]);
+
+/** `throw my mug at`, `lob a rock at`: what is thrown decides whether it is an attack. */
+const THROWN_AT_PATTERN = new RegExp(
+  `^(?:${verbAlternation(["throw", "toss", "hurl", "fling", "lob"])}|threw)` +
+    ` (?:my|a|an|the) ((?:[\\p{L}-]+ ){1,4}?)at(?![\\p{L}\\p{N}])`,
+  "u",
+);
+
+function isHarmfulObject(phrase: string): boolean {
+  const [head, ...rest] = phrase.trim().split(" of ");
+  const noun = head!.split(/[ -]/u).at(-1)!;
+  if (PORTION_WORDS.has(noun) && rest.length) return isHarmfulObject(rest.join(" of "));
+  return [noun, noun.replace(/s$/u, ""), noun.replace(/(?<=s|x|ch|sh)es$/u, ""), noun.replace(/ves$/u, "fe")].some(
+    (form) => HARMFUL_THROWN.has(form),
+  );
+}
 
 const ADVERBS =
   "(?:(?:suddenly|then|now|quickly|quietly|silently|immediately|swiftly|angrily|viciously|savagely|simply|just)\\b,? )*";
@@ -167,7 +200,9 @@ function attackObject(declaration: string): string | null {
     )
   )
     return null;
-  const verb = WEAPON_AT_PATTERN.exec(text) ?? ATTACK_VERB_PATTERN.exec(text);
+  const thrown = THROWN_AT_PATTERN.exec(text);
+  if (thrown && !isHarmfulObject(thrown[1]!)) return null;
+  const verb = thrown ?? WEAPON_AT_PATTERN.exec(text) ?? ATTACK_VERB_PATTERN.exec(text);
   if (!verb) return null;
   const object = text.slice(verb[0].length).trim();
   return IDIOM_OBJECT.test(object) ? null : object;

@@ -439,3 +439,226 @@ describe("autonomous attempt resolution", () => {
     }
   });
 });
+
+const npcStatus = (f: Fixture) =>
+  query<{ status: string }>("SELECT status FROM world_entity_status WHERE entity_kind='npc' AND entity_id=?", f.npcId);
+const resolveWith = async (f: Fixture, patch: Record<string, unknown>, declaration = "I act against Marta.") => {
+  const provider = scripted(f, ruling(patch));
+  const created = f.turn(declaration);
+  const result = await orchestrateAdventureTurn(f.repo, created.turnId, provider.dependencies);
+  return { ...provider, created, result };
+};
+
+describe("an NPC's fate needs a successful check", () => {
+  const fate = (npcId: string, status: string) => ({
+    kind: "entity.status",
+    entityKind: "npc",
+    entityId: npcId,
+    status,
+  });
+  const later = (effect: unknown) => ({
+    kind: "event.schedule",
+    afterMinutes: 5,
+    summary: "Something follows",
+    visibility: "public",
+    effects: [effect],
+  });
+  const scheduled = () => query<{ effects_json: string }>("SELECT effects_json FROM world_scheduled_events");
+
+  it("drops death and capture from automatic rulings at every level, and tells the model", async () => {
+    const f = await fixture();
+    try {
+      const { calls } = await resolveWith(f, {
+        effectsOnSuccess: [fate(f.npcId, "dead"), later(fate(f.npcId, "captured"))],
+      });
+      expect(npcStatus(f)).toEqual([]);
+      expect(scheduled()).toEqual([{ effects_json: "[]" }]);
+      expect(resolverCalls(calls)[0]!.messages[0]!.content).toContain(
+        "dead or captured only in effectsOnSuccess of a check",
+      );
+    } finally {
+      f.repo.close();
+    }
+  });
+
+  it("drops it from a failed check and honours it on success", async () => {
+    const f = await fixture();
+    try {
+      f.dice(1);
+      const patch = {
+        kind: "check",
+        check: sleight,
+        effectsOnSuccess: [fate(f.npcId, "captured")],
+        effectsOnFailure: [fate(f.npcId, "dead")],
+      };
+      await resolveWith(f, patch);
+      expect(npcStatus(f)).toEqual([]);
+      f.dice(20);
+      await resolveWith(f, patch);
+      expect(npcStatus(f)).toEqual([{ status: "captured" }]);
+    } finally {
+      f.repo.close();
+    }
+  });
+});
+
+describe("important items are not taken by a ruling", () => {
+  const carried = (f: Fixture, definition: string) =>
+    query<{ id: string }>(
+      "SELECT entry_id id FROM rpg_inventory_entries_v25 WHERE actor_id=? AND item_definition_id=?",
+      f.actorId,
+      definition,
+    );
+  const takeBoth = (f: Fixture) => ({
+    effectsOnSuccess: ["srd-5.1:item:longsword", "srd-5.1:item:acolyte-equipment"].map((definition) => ({
+      kind: "item.take",
+      itemId: carried(f, definition)[0]!.id,
+      quantity: 1,
+    })),
+  });
+
+  it("keeps a valuable item below full, says so in the receipt, and still takes a mundane one", async () => {
+    const f = await fixture();
+    try {
+      f.repo.setCampaignAutonomy(OWNER, f.campaign.id, { level: "autopilot", maxBeatsPerTurn: 0, expectedRevision: 1 });
+      const { created } = await resolveWith(f, takeBoth(f), "I hand my things to Marta.");
+      expect(carried(f, "srd-5.1:item:longsword")).toHaveLength(1);
+      expect(carried(f, "srd-5.1:item:acolyte-equipment")).toEqual([]);
+      expect(receiptOf(f, created.turnId).effects).toContainEqual(expect.stringMatching(/still has Longsword.*drop/i));
+      const narration = f.repo.getAttemptNarrationReceipt(
+        OWNER,
+        f.campaign.id,
+        links(f, created.turnId)[0]!.commandId,
+      )!;
+      expect(narration.effectKinds).toEqual(["item.take"]);
+    } finally {
+      f.repo.close();
+    }
+  });
+
+  it("allows it at full", async () => {
+    const f = await fixture();
+    try {
+      await resolveWith(f, takeBoth(f), "I hand my things to Marta.");
+      expect(carried(f, "srd-5.1:item:longsword")).toEqual([]);
+    } finally {
+      f.repo.close();
+    }
+  });
+});
+
+describe("secrets stay out of player-visible ruling text", () => {
+  /** A GM-only NPC standing in the tavern, and a GM-only fact about the tavern. */
+  function hide(f: Fixture) {
+    const persona = f.repo.createCharacter({
+      name: "Shade",
+      age: 50,
+      archetype: "Spy",
+      boundaries: "",
+      fictionalConfirmed: true,
+    });
+    const shadeId = f.repo.createCampaignNpc(OWNER, f.campaign.id, {
+      personaId: persona.id,
+      publicState: { name: "Shade" },
+      privateState: { goals: "Ruin", gmNotes: "Secret", merchantState: null },
+      expectedRevision: 1,
+      idempotencyKey: "shade",
+    }).npc.npcId;
+    const db = database();
+    db.pragma("foreign_keys=OFF");
+    db.prepare(
+      `INSERT INTO campaign_generation_accepted_artifacts_v52(campaign_id,artifact_key,artifact_kind,visibility,
+        canonical_json,canonical_digest,source_draft_id,server_resource_id,accepted_at)
+      VALUES(?,'npc:shade','npc','gm','{}',?,'missing-draft',?,?)`,
+    ).run(f.campaign.id, "b".repeat(64), shadeId, AT);
+    db.close();
+    f.repo.mutateNpcPresence(OWNER, {
+      campaignId: f.campaign.id,
+      sessionId: f.session.id,
+      npcId: shadeId,
+      expectedRevision: 1,
+      idempotencyKey: "place-shade",
+      mutation: { kind: "place", locationId: "tavern" },
+    });
+    f.repo.applyWorldEffects(OWNER, {
+      campaignId: f.campaign.id,
+      sessionId: f.session.id,
+      actorId: null,
+      origin: "gm",
+      sourceId: "secret",
+      idempotencyKey: "secret",
+      effects: [
+        {
+          kind: "fact.set",
+          subjectKind: "location",
+          subjectId: "tavern",
+          predicate: "cellar",
+          value: "A tunnel runs to the keep",
+          visibility: "gm",
+          significance: "minor",
+        },
+      ],
+    });
+    return shadeId;
+  }
+  const publicFact = (subjectKind: string, subjectId: string, value: string) => ({
+    kind: "fact.set",
+    subjectKind,
+    subjectId,
+    predicate: "rumour",
+    value,
+    visibility: "public",
+    significance: "minor",
+  });
+  const rumours = () => query<{ value_text: string }>("SELECT value_text FROM world_facts WHERE predicate='rumour'");
+
+  it("lists hidden NPCs privately, neutralises the text and drops leaking effects", async () => {
+    const f = await fixture();
+    try {
+      hide(f);
+      const { calls, created } = await resolveWith(f, {
+        summary: "You watch Shade by the hearth",
+        reason: "a tunnel runs to the keep",
+        effectsOnSuccess: [
+          publicFact("campaign", f.campaign.id, "Shade lurks here"),
+          {
+            kind: "clock.create",
+            name: "Shade closes in",
+            segments: 4,
+            visibility: "public",
+            minutesPerSegment: null,
+            onCompleteText: "Too late",
+          },
+          publicFact("actor", f.actorId, "heard that A tunnel runs to the keep"),
+          publicFact("campaign", f.campaign.id, "The hearth is cold"),
+        ],
+      });
+      const messages = resolverCalls(calls)[0]!.messages.map((message) => String(message.content));
+      const scene = messages.find((content) => content.startsWith("CURRENT SCENE"))!;
+      expect(scene).not.toContain("Shade");
+      expect(messages.find((content) => content.startsWith("PRIVATE"))).toContain("Shade");
+      expect(receiptOf(f, created.turnId).summary).toBe("You make your attempt.");
+      expect(f.repo.getTurnAttempt(created.turnId)!.ruling).toMatchObject({ ruling: { reason: "" } });
+      expect(rumours()).toEqual([{ value_text: "The hearth is cold" }]);
+      expect(query("SELECT 1 FROM world_clocks")).toEqual([]);
+    } finally {
+      f.repo.close();
+    }
+  });
+
+  it("lets a successful check reveal a fact about the same subject", async () => {
+    const f = await fixture();
+    try {
+      hide(f);
+      f.dice(20);
+      await resolveWith(f, {
+        kind: "check",
+        check: sleight,
+        effectsOnSuccess: [publicFact("location", "tavern", "A tunnel runs to the keep")],
+      });
+      expect(rumours()).toEqual([{ value_text: "A tunnel runs to the keep" }]);
+    } finally {
+      f.repo.close();
+    }
+  });
+});
