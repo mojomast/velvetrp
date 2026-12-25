@@ -107,7 +107,7 @@ describe("TacticalMapCanvas", () => {
       moveTo: vi.fn(),
       lineTo: vi.fn(),
     };
-    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(context as never);
     vi.spyOn(window, "devicePixelRatio", "get").mockReturnValue(2);
     const { container } = render(<TacticalMapCanvas projection={projection} controlledTokenId="hero" />);
     const canvas = container.querySelector("canvas")!;
