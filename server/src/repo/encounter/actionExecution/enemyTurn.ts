@@ -31,6 +31,10 @@ import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "../damageAd
 import { consumeCombatMarker, hasCombatMarker } from "../combatMarkerRuntime.js";
 import { combatantTerrains, underwaterTerrain, underwaterDamageAdjustment } from "../combatEnvironment.js";
 import { isMonsterKnockdown, planMonsterTurn } from "../monsterTurnPlanner.js";
+import { moraleDue, moraleKey } from "../enemyTactics.js";
+import { npcBehindCombatant, combatantsOf } from "../../autopilotReadRepo.js";
+import { applyWorldEffectsInTransaction } from "../../worldState/worldEffects.js";
+import type { WorldEffect } from "@velvet/contracts";
 import { resolveHitTimeShield } from "../reaction/index.js";
 import {
   advanceRevision,
@@ -46,6 +50,53 @@ import {
 } from "./shared.js";
 import { dndDamageStatus } from "./survival.js";
 import { persistTurnAdvance, planTurnAdvance } from "./turn.js";
+
+/** d20 an enemy must meet to keep fighting. */
+const MORALE_DC = 10;
+
+/**
+ * Records the one morale check and its consequences: an NPC who ran is marked fled; a surrender ends
+ * the fight through the ordinary `encounter.end` effect, leaving the enemy alive.
+ */
+function recordMorale(
+  db: DatabaseDriver.Database,
+  deps: EncounterWriteDependencies,
+  principalId: string,
+  encounter: { campaign_id: string; session_id: string; encounter_id: string },
+  combatantId: string,
+  morale: "held" | "flee" | "surrender",
+  revision: number,
+): void {
+  const campaignId = encounter.campaign_id;
+  const npcId = npcBehindCombatant(db, campaignId, combatantId);
+  const effects: WorldEffect[] = [];
+  if (morale === "flee" && npcId)
+    effects.push({ kind: "entity.status", entityKind: "npc", entityId: npcId, status: "fled" });
+  if (morale === "surrender") {
+    const name = combatantsOf(db, encounter.encounter_id).find((value) => value.combatantId === combatantId)!.name;
+    effects.push(
+      { kind: "encounter.end", reason: "surrender" },
+      {
+        kind: "fact.set",
+        subjectKind: npcId ? "npc" : "campaign",
+        subjectId: npcId ?? campaignId,
+        predicate: "surrendered",
+        value: `${name} surrendered to the party`.slice(0, 300),
+        visibility: "public",
+        significance: "major",
+      },
+    );
+  }
+  applyWorldEffectsInTransaction(db, deps, principalId, {
+    campaignId,
+    sessionId: encounter.session_id,
+    actorId: null,
+    origin: "combat",
+    sourceId: `${encounter.encounter_id}:${revision}`,
+    idempotencyKey: moraleKey(combatantId),
+    effects,
+  });
+}
 
 export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: EncounterWriteDependencies) {
   return (
@@ -99,7 +150,17 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
         if (!current || current.combatant_kind !== "enemy")
           throw new EncounterTurnError("current turn is not an enemy");
         const plan = planMonsterTurn(db, combatId, current, encounter.round_number);
-        const target = plan.target;
+        // Morale is rolled by the server, once per enemy per fight, and only where the AI runs the game.
+        const due = plan.autonomous && !plan.blocked ? moraleDue(db, combatId, current, plan.temperament) : null;
+        let morale: "held" | "flee" | "surrender" | null = null;
+        if (due) {
+          const roll = deps.rng.integer(1, 21);
+          if (!Number.isInteger(roll) || roll < 1 || roll > 20)
+            throw new Error("combat RNG returned an out-of-range d20");
+          morale = roll >= MORALE_DC ? "held" : due;
+        }
+        const fleeing = morale === "flee";
+        const target = fleeing || morale === "surrender" ? null : plan.target;
         const at = now(deps);
         let outcome: any = null,
           legalActionId = "end-turn",
@@ -234,6 +295,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
               running.hit_points = hitPointsAfter;
               running.status = statusAfter;
               if (statusAfter === "dead" || statusAfter === "defeated") break;
+              if (plan.stopWhenDown && statusAfter !== "active") break;
             }
             outcome = outcomes[outcomes.length - 1];
             const concentrationCheck = interruptConcentrationAfterDamage(
@@ -254,6 +316,10 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           after = before + 1,
           overrides = new Map<string, string>();
         if (outcome) overrides.set(target.combatant_id, finalStatus);
+        if (fleeing) {
+          legalActionId = "flee";
+          overrides.set(current.combatant_id, "fled");
+        }
         const turnPlan = planTurnAdvance(db, combatId, encounter, current.combatant_id, overrides),
           changes: CombatantStateChange[] = outcome
             ? [
@@ -266,7 +332,18 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
                   stateRevisionBefore: target.state_revision,
                 },
               ]
-            : [];
+            : fleeing
+              ? [
+                  {
+                    combatantId: current.combatant_id,
+                    hitPointsBefore: current.hit_points,
+                    hitPointsAfter: current.hit_points,
+                    statusBefore: "active",
+                    statusAfter: "fled",
+                    stateRevisionBefore: current.state_revision,
+                  },
+                ]
+              : [];
         const compositionPlan = buildCombatCompositionPlan(db, deps.ids, {
           encounterId: combatId,
           campaignId: encounter.campaign_id,
@@ -289,7 +366,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           after,
           at,
           "combat_action_resolved",
-          { kind: "action_resolved", actionId, action: outcome ? "attack" : "end-turn" },
+          { kind: "action_resolved", actionId, action: outcome ? "attack" : fleeing ? "flee" : "end-turn" },
           "action",
           0,
         );
@@ -306,6 +383,8 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           );
         if (outcome)
           recordStateEvent(db, deps, combatId, target.combatant_id, finalHitPoints, finalStatus, at, commandId, after);
+        if (fleeing)
+          recordStateEvent(db, deps, combatId, current.combatant_id, current.hit_points, "fled", at, commandId, after);
         executeCombatCompositionPlan(db, compositionPlan);
         if (outcome) consumeDndTurnCost(db, combatId, current.combatant_id, "action");
         persistTurnAdvance(db, deps, combatId, turnPlan, at, commandId, after);
@@ -315,10 +394,14 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
         const resolution = combatActionResolutionSchema.parse({
           actionId,
           legalActionId,
-          kind: outcome ? "attack" : "end-turn",
+          kind: outcome ? "attack" : fleeing ? "flee" : "end-turn",
           actingCombatantId: current.combatant_id,
           targetIds,
-          outcomes: outcome ? outcomes : [],
+          outcomes: outcome
+            ? outcomes
+            : fleeing
+              ? [{ kind: "status", targetId: current.combatant_id, statusBefore: "active", statusAfter: "fled" }]
+              : [],
           roundBefore: encounter.round_number,
           roundAfter: combat.round,
           currentCombatantBefore: current.combatant_id,
@@ -333,6 +416,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           },
           result = { campaignId: encounter.campaign_id, encounterId: combatId, resolution, combat, receipt };
         sealReceipt(db, combatId, commandId, after, at, result);
+        if (morale) recordMorale(db, deps, p, encounter, current.combatant_id, morale, after);
         return result;
       })
       .immediate();

@@ -326,8 +326,11 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
         const beaten = combatants.filter(
           (value) => value.team === "enemies" && ["defeated", "dead"].includes(value.status),
         );
-        if (partyDefeated(combatants)) add("The party has been defeated.");
-        else
+        if (partyDefeated(combatants)) {
+          add("The party has been defeated.");
+          if (combatants.some((value) => value.team === "allies" && ["unconscious", "stable"].includes(value.status)))
+            add("Their enemies do not finish off the fallen.");
+        } else
           add(
             `The fight is over.${beaten.length ? " Your side stands victorious." : ""}`,
             [],
@@ -338,6 +341,9 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
       const resolution = (receipt.result as { resolution?: EnemyResolution }).resolution;
       if (!resolution || receipt.key.startsWith("autopilot-end:")) continue;
       const actor = nameOf(resolution.actingCombatantId);
+      if (resolution.kind === "flee") add(`${actor} flees the fight.`);
+      else if (read.surrenderedAt(db, campaignId, resolution.actingCombatantId, receipt))
+        add(`${actor} surrenders, and the fight is over.`);
       for (const outcome of resolution.outcomes) {
         if (outcome.kind === "damage") {
           const target = nameOf(outcome.targetId);
