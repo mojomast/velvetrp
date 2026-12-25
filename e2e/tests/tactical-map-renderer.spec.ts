@@ -631,6 +631,128 @@ test.describe("a new preview and the Confirm bar", () => {
   }
 });
 
+/** Presses Tab until the button has the focus. */
+async function tabTo(page: Page, button: Locator) {
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await button.evaluate((element) => element === document.activeElement)) return;
+  }
+  throw new Error("The button is not reachable with Tab.");
+}
+
+test.describe("keyboard focus and the Confirm bar", () => {
+  const cancelButton = (page: Page) => page.getByRole("button", { name: "Cancel preview", exact: true });
+  /** The focused element is on screen, and the bar does not cover it. */
+  const focusIsClear = async (page: Page) => {
+    const pane = await mapPane(page);
+    const bar = (await confirmBar(page).boundingBox())!;
+    const focused = await page.evaluate(() => {
+      const { top, bottom } = document.activeElement!.getBoundingClientRect();
+      return { top, bottom };
+    });
+    expect(focused.top).toBeGreaterThanOrEqual(pane.top);
+    expect(focused.bottom).toBeLessThanOrEqual(Math.min(pane.bottom, bar.y));
+  };
+
+  for (const viewport of [DESKTOP, LAPTOP, MOBILE]) {
+    test.describe(`${viewport.width}px`, () => {
+      test.use({ viewport });
+
+      test(`R-MAP-12 focusing the visible Confirm bar scrolls nothing (${viewport.width}px)`, async ({ page }) => {
+        await open(page, "scene=preview");
+        await previewMove(page);
+        // Straight from the map, as a pointer or screen reader user gets there.
+        await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
+        const start = (await mapPane(page)).scrolled;
+        await confirmButton(page).focus();
+        expect((await mapPane(page)).scrolled, "straight to Confirm").toEqual(start);
+
+        // By Tab from the map: what lies between may need to scroll, but the bar's own buttons may not.
+        await page.getByRole("group", { name: "Tactical map controls", exact: true }).focus();
+        await tabTo(page, page.locator("summary", { hasText: "Accessible cells and tokens" }));
+        await focusIsClear(page);
+        await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
+        const before = (await mapPane(page)).scrolled;
+        for (const [key, button] of [
+          ["Tab", confirmButton(page)],
+          ["Tab", cancelButton(page)],
+          ["Shift+Tab", confirmButton(page)],
+        ] as const) {
+          await page.keyboard.press(key);
+          await expect(button).toBeFocused();
+          expect((await mapPane(page)).scrolled, key).toEqual(before);
+        }
+        await page.keyboard.press("Shift+Tab");
+        await focusIsClear(page);
+      });
+    });
+  }
+});
+
+test.describe("a player's own turn in a short window", () => {
+  test("R-MAP-12 Confirm is in view after a preview in a very low window (1280x600)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await open(page, "scene=preview");
+    await previewMove(page);
+    await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
+  });
+
+  for (const viewport of [LAPTOP, { width: 1366, height: 768 }, { width: 1280, height: 900 }, DESKTOP]) {
+    const name = `${viewport.width}x${viewport.height}`;
+    test.describe(name, () => {
+      test.use({ viewport });
+
+      test(`R-MAP-11 the combat bar and action list leave a usable map (${name})`, async ({ page }) => {
+        await open(page, "scene=preview&turn=own");
+        const shown = await page.locator("#table-map").evaluate((pane) => {
+          const { top, bottom } = pane.getBoundingClientRect();
+          return Math.min(innerHeight, bottom) - top;
+        });
+        expect(shown, "height of the map pane on screen before any scrolling").toBeGreaterThanOrEqual(300);
+        await previewMove(page);
+        await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
+        const area = await mapPane(page);
+        // Really on top, and not only inside the window: a clipping ancestor or the composer could hide them.
+        for (const label of ["Confirm move", "Cancel preview"]) {
+          const covered = await page.getByRole("button", { name: label, exact: true }).evaluate((button) => {
+            const { left, right, top, bottom } = button.getBoundingClientRect();
+            return [top + 2, bottom - 2].some(
+              (y) => document.elementFromPoint((left + right) / 2, y)?.closest("button") !== button,
+            );
+          });
+          expect(covered, label).toBe(false);
+        }
+        const map = (await canvasOf(page).boundingBox())!;
+        expect(map.y + 160).toBeGreaterThanOrEqual(area.top);
+        expect(map.y + 200).toBeLessThanOrEqual((await confirmBar(page).boundingBox())!.y);
+        expect((await pressableCells(page)).filter(({ x, y }) => x === 4 && y === 4)).toHaveLength(1);
+      });
+
+      test(`R-MAP-11 one scroller reaches everything around the map (${name})`, async ({ page }) => {
+        await open(page, "scene=preview&turn=own");
+        const layout = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          nested: [".table-stage", ".table-notices", ".table-map", ".table-action", ".table-companion"].filter(
+            (selector) => {
+              const element = document.querySelector(selector)!;
+              return element.scrollHeight > element.clientHeight + 1 && getComputedStyle(element).overflowY === "auto";
+            },
+          ),
+        }));
+        expect(layout).toEqual({ overflow: 0, nested: [] });
+        for (const label of ["End turn", "Open combat", "Send action"]) {
+          const button = page.getByRole("button", { name: label, exact: true }).first();
+          await button.scrollIntoViewIfNeeded();
+          await expect(button).toBeInViewport({ ratio: 1 });
+        }
+        const text = page.getByPlaceholder("What are you trying to do, and how?");
+        await text.focus();
+        await expect(text).toBeInViewport({ ratio: 1 });
+      });
+    });
+  }
+});
+
 interface DrawLog {
   __draws: number[];
 }

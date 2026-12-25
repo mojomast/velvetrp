@@ -465,10 +465,6 @@
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
-/* Keeps what is scrolled to, or focused, clear of the stuck Confirm bar. */
-.table-map:has(.tactical-map-confirm) {
-  scroll-padding-bottom: 5rem;
-}
 /* The pane's padding insets the sticky edge; take most of it back, so that the bar covers less of the map. */
 .table-map .tactical-map-confirm {
   bottom: -14px;
@@ -1027,8 +1023,8 @@
     overflow: visible;
   }
   /* Here the page scrolls instead of the pane, and the bar wraps onto two lines. */
-  :root:has(.table-map:not([hidden]) .tactical-map-confirm) {
-    scroll-padding-bottom: 6.5rem;
+  .table-map .tactical-map-panel {
+    --confirm-bar-clearance: 5.5rem;
   }
   .table-map .tactical-map-confirm {
     bottom: 0.25rem;
@@ -1079,6 +1075,41 @@
   }
   .table-action {
     max-height: none;
+  }
+  /* The page scrolls here, so nothing between it and the map's sticky Confirm bar may be a scroll container. */
+  .table-stage:has(.table-map:not([hidden])) {
+    overflow: clip;
+  }
+  .table-map {
+    overflow: visible;
+  }
+  .table-map .tactical-map-confirm {
+    bottom: 0.25rem;
+  }
+}
+/*
+ * In combat the command bar and the action list take about 330px more, which leaves the map pane less than 300px in
+ * windows lower than this, and nothing at all at 720px. So let the page scroll instead of the pane, as on phones, but
+ * only while the map is shown. Clipping keeps the rounded corners without making a scroll container.
+ */
+@media (min-width: 601px) and (max-height: 1199px) {
+  .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) .table-stage {
+    overflow: clip;
+  }
+  .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) :is(.table-notices, .table-action) {
+    max-height: none;
+    overflow: visible;
+  }
+  .adventure-table:has(.combat-command-bar) .table-map {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .adventure-table:has(.combat-command-bar) .table-map .tactical-map-confirm {
+    bottom: 0.25rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

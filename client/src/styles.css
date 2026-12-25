@@ -6341,6 +6341,8 @@ section.tactical-map-panel {
   border-radius: 0.6rem;
   background: color-mix(in srgb, var(--surface, #17191d) 92%, #396b57);
   overflow-wrap: break-word;
+  /* The height of the stuck Confirm bar and the gap under it. */
+  --confirm-bar-clearance: 4rem;
 }
 :root[data-theme="contrast"] .tactical-map-panel {
   border-color: var(--border);
@@ -6414,6 +6416,16 @@ section.tactical-map-panel {
 .tactical-map-destination {
   position: absolute;
   pointer-events: none;
+}
+/*
+ * Keeps what is scrolled to, or focused, clear of the stuck Confirm bar. Not scroll padding on the scroller: that also
+ * applies to the bar's own buttons, which can never clear it, so each focus of one would scroll the page.
+ */
+.tactical-map-destination,
+.tactical-map-panel:has(.tactical-map-confirm)
+  .tactical-map-stage
+  :is(canvas, a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-bottom: var(--confirm-bar-clearance);
 }
 .tactical-map-stage [role="group"]:focus-visible {
   border-radius: 0.35rem;

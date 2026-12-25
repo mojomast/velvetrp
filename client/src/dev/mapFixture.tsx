@@ -3,23 +3,75 @@
  * index.html as input, so neither this module nor map-fixture.html ships.
  *
  * Query: scene=idle|path|preview|combat|terrains|conceal|move|large, theme=light|dark|system|contrast,
- * renderer=2d (handled by the HTML).
+ * renderer=2d (handled by the HTML), turn=own for the combat bar and action list of a player's own turn.
  */
 import React, { useState, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 import "../styles.css";
 import "../components/rpg/play/adventureTable.css";
+import "../components/rpg/play/combatCommandBar.css";
+import "../components/rpg/play/situationActions.css";
 import { TacticalMapCanvas } from "../components/rpg/map/TacticalMapCanvas";
 import { AdventureActionComposer } from "../components/rpg/play/AdventureActionComposer";
 import { buildScene, type Scene } from "./mapFixtureScenes";
 
 const ignore = () => undefined;
 
+/** CombatCommandBar's markup on the player's own turn. */
+const combatBar = (
+  <section className="combat-command-bar" aria-label="Combat controls">
+    <div className="combat-command-status">
+      <p className="eyebrow">ROUND 2 · YOUR TURN</p>
+      <p className="combat-command-hint">Choose an action from the options below, or end your turn.</p>
+      <p className="combat-command-hint">0:00 remaining</p>
+    </div>
+    <div className="combat-command-actions">
+      <button type="button" className="primary" tabIndex={-1}>
+        End turn
+      </button>
+      <button type="button" className="ghost" tabIndex={-1}>
+        Open combat
+      </button>
+    </div>
+  </section>
+);
+
+const OPTIONS = ["Attack: Goblin 2", "Grapple: Goblin 2", "Shove: Goblin 2", "Dash", "Disengage", "Ready", "Hide"];
+
+/** SituationActions' markup with its options shown, which is how it starts. */
+const situationActions = (
+  <section className="situation-actions" aria-label="Situation actions">
+    <div className="situation-actions-heading">
+      <p className="eyebrow">ROUND 2 · YOUR TURN</p>
+      <div className="situation-heading-end">
+        <h3>What can I do?</h3>
+        <span className="situation-count" aria-hidden="true">
+          9
+        </span>
+        <button type="button" className="ghost situation-toggle">
+          Hide options
+        </button>
+      </div>
+    </div>
+    <div className="situation-action-buttons">
+      {[...OPTIONS, "Flee", "End turn"].map((label) => (
+        <button type="button" className="ghost" key={label}>
+          {label}
+        </button>
+      ))}
+    </div>
+    <p className="situation-note">
+      Each button writes an exact declaration. Add context from your character sheet, then declare it; the DM accepts or
+      rejects the attempt and resolves it against the rules.
+    </p>
+  </section>
+);
+
 /**
  * The Adventure Table around its map pane, with the same classes and so the same pane heights as the real page: a
  * bare wrapper hid layout and button-style faults. Its own controls are out of the Tab order, which starts at the map.
  */
-function Table({ children }: { children: ReactNode }) {
+function Table({ ownTurn, children }: { ownTurn: boolean; children: ReactNode }) {
   return (
     <main>
       <div className="adventure-table">
@@ -57,6 +109,7 @@ function Table({ children }: { children: ReactNode }) {
               <button type="button" tabIndex={-1}>
                 Enable ready checks
               </button>
+              {ownTurn && combatBar}
             </div>
             <section id="table-map" className="table-map">
               <section className="campaign-context-drawer campaign-context-pane" aria-label="Living map">
@@ -80,6 +133,7 @@ function Table({ children }: { children: ReactNode }) {
             </section>
             <div className="table-action">
               <div className="table-action-status">Your move</div>
+              {ownTurn && situationActions}
               <AdventureActionComposer
                 presentation="table"
                 actors={[{ actorId: "hero", name: "Visible Hero" }]}
@@ -104,12 +158,12 @@ function Table({ children }: { children: ReactNode }) {
 }
 
 /** The markup around the canvas copies TacticalMapPanel's, so that the app's own styles lay it out. */
-function Fixture({ scene }: { scene: Scene }) {
+function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
   const [projection, setProjection] = useState(scene.projection);
   const path = projection.authoritativePath;
   const destination = scene.preview?.at(-1);
   return (
-    <Table>
+    <Table ownTurn={ownTurn}>
       <section className="tactical-map-panel" aria-labelledby="tactical-map-heading">
         <header>
           <h2 id="tactical-map-heading">Lamplit Vault</h2>
@@ -185,6 +239,6 @@ document.documentElement.dataset.theme = ["light", "system", "contrast"].include
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Fixture scene={buildScene(query.get("scene"))} />
+    <Fixture scene={buildScene(query.get("scene"))} ownTurn={query.get("turn") === "own"} />
   </React.StrictMode>,
 );
