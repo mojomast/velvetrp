@@ -221,6 +221,27 @@ export function driverCombatReceiptsSince(
   ).map((row) => ({ key: row.key, encounterId: row.encounterId, result: JSON.parse(row.json) }));
 }
 
+/** Whether this enemy-turn receipt is the one at which the enemy gave up. */
+export const surrenderedAt = (
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  combatantId: string,
+  receipt: AutopilotCombatReceipt,
+): boolean =>
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM world_effect_commands command, json_each(command.result_json,'$.applied') applied
+        WHERE command.campaign_id=? AND command.idempotency_key=? AND command.source_id=?
+          AND json_extract(applied.value,'$.effect.kind')='encounter.end'`,
+      )
+      .get(
+        campaignId,
+        `enemy-morale:${combatantId}`,
+        `${receipt.encounterId}:${(receipt.result as { receipt: { revisionAfter: number } }).receipt.revisionAfter}`,
+      ),
+  );
+
 export const elapsedMinutesOf = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): number =>
   (
     db

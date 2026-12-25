@@ -102,6 +102,9 @@ The full contract is in the [API reference](api.md).
 - Enemy turns and allied heroes play until the declaring hero has a real decision, up to 24 steps per call. A dying hero's death saves are rolled automatically.
 - The hero's turn ends once their action is spent, so any unused bonus action or movement is forfeited.
 - When a fight ends, rewards are claimed once and a defeated NPC is marked dead.
+- Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.
+- A thinking enemy at a quarter of its hit points or less, whose side is outnumbered or has lost its leader, makes one server-rolled morale check (d20, 10 or more holds). On a failure it flees, or surrenders if it is the last one standing. A surrender ends the fight with the enemy alive; only defeated enemies pay rewards. Mindless creatures never break, and beasts only flee, and only with a way out.
+- Enemies do not move on the tactical map: the engine has no movement command for them.
 - Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check, and a ruling can never kill an opponent outright.
 
 ## Known limits

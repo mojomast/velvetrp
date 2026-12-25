@@ -5,21 +5,21 @@ import { isMonsterKnockdown, monsterBehavior } from "../src/repo/encounter/monst
 describe("monster turn policies", () => {
   it("keeps supported traits deterministic and bounded by the combat model", () => {
     expect(monsterBehavior("srd-5.1:enemy-template:wolf")).toEqual({
-      targetPriority: "lowest-hit-points",
+      temperament: "beast",
       packTactics: true,
       knockdown: true,
       nimbleEscape: false,
     });
     expect(monsterBehavior("srd-5.1:enemy-template:goblin")).toMatchObject({
-      targetPriority: "lowest-hit-points",
+      temperament: "cunning",
       nimbleEscape: true,
     });
     expect(monsterBehavior("srd-5.1:enemy-template:bandit")).toMatchObject({
-      targetPriority: "lowest-hit-points",
+      temperament: "cunning",
       packTactics: false,
     });
     expect(monsterBehavior("velvet:test-fixture:enemy-template:training-dummy")).toEqual({
-      targetPriority: "first-legal",
+      temperament: "mindless",
       packTactics: false,
       knockdown: false,
       nimbleEscape: false,

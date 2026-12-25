@@ -360,8 +360,9 @@ describe("allied heroes", () => {
 
     expect(activeEncounters()).toBe(0);
     expect(commandKeys("autopilot-ally:%").length).toBeGreaterThan(0);
-    expect(text).toContain("The fight is over.");
-    expect(f.repo.isNpcAvailable(f.campaign.id, f.npc.npcId)).toBe(false);
+    // Outnumbered and nearly beaten, the ferryman fails his morale check and lives.
+    expect(text).toContain("Old Hob surrenders, and the fight is over.");
+    expect(f.repo.isNpcAvailable(f.campaign.id, f.npc.npcId)).toBe(true);
   }, 90_000);
 
   it("never plays another human player's hero", async () => {
