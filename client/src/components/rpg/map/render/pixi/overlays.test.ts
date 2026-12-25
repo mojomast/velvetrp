@@ -75,6 +75,33 @@ describe("overlay geometry", () => {
   });
 });
 
+describe("cursor at small cells", () => {
+  /** Screen pixels, relative to the cell centre. */
+  const corners = (cellPx: number) => {
+    const zoom = cellPx / 40;
+    return cursorCorners({ x: 0, y: 0 }, zoom).map((corner) => corner.map((value) => (value - 20) * zoom));
+  };
+  const casingHalf = (LINE_PX.cursor + 3) / 2;
+
+  it.each([16, 24, 40])("R-MAP-08 corners stay separate and clear of the destination ring at %ipx", (cellPx) => {
+    // The gold destination ring as the path layer draws it: radius, plus half of its 3px stroke.
+    const ringEdge = Math.min(9, cellPx * 0.4) + 1.5;
+    const [topLeft, topRight] = corners(cellPx) as [number[], number[], number[], number[]];
+    // Visible space between the two arms along the top side, after their square caps.
+    expect(topRight[4]! - topLeft[4]! - 2 * casingHalf).toBeGreaterThanOrEqual(4);
+    // The inner edge of the casing on each side clears the ring.
+    expect(Math.abs(topLeft[2]!) - casingHalf).toBeGreaterThanOrEqual(ringEdge - 1e-9);
+    // Still an L, not a dot.
+    expect(topLeft[1]! - topLeft[3]!).toBeGreaterThanOrEqual(4);
+  });
+
+  it.each([5, 9])("R-MAP-08 the cursor stays findable at %ipx cells", (cellPx) => {
+    const [topLeft, topRight] = corners(cellPx) as [number[], number[], number[], number[]];
+    expect(topRight[2]! - topLeft[2]!).toBeGreaterThanOrEqual(16);
+    expect(topRight[4]! - topLeft[4]! - 2 * casingHalf).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe("overlay layers", () => {
   it("R-MAP-08 E2 a 1-point path draws no line", () => {
     const layer = createPathLayer(context);

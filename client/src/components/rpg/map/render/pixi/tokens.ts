@@ -1,4 +1,4 @@
-import { Container, Graphics, RenderLayer, Text } from "pixi.js";
+import { CanvasTextMetrics, Container, Graphics, RenderLayer, Text } from "pixi.js";
 import { CELL_SIZE } from "../camera";
 import { MAP_PALETTES, type MapPalette } from "../theme";
 import type { Disposition, FrameToken, MapFrame } from "../types";
@@ -12,6 +12,14 @@ const MONOGRAM_MIN_PX = 4;
 const CASING = 1.5;
 const NEUTRAL_DASHES = 8;
 const DASH_DUTY = 0.62;
+/** Clear space between the corners of the monogram's box and the ring, in world units. */
+const MONOGRAM_GAP = 0.75;
+/** Box heights in em: capitals and digits, and anything that may carry accents or fill the em square. */
+const CAPS_EM = 0.8;
+const TALL_EM = 1.1;
+/** On a large map at Fit the player's own token must still be findable, so its pale ring stops shrinking here. */
+const HALO_MIN_DIAMETER_PX = 14;
+const HALO_MIN_LINE_PX = 2;
 
 /** R-MAP-07: 84% of the footprint's shorter side, in world units. */
 export function tokenDiameter(footprint: { readonly width: number; readonly height: number }): number {
@@ -42,11 +50,19 @@ export function ringShape(disposition: Disposition): { dashes: number; notches: 
   return { dashes: disposition === "neutral" ? NEUTRAL_DASHES : 0, notches: disposition === "hostile" ? 4 : 0 };
 }
 
-/** Font size in world units that keeps the monogram inside the ring, even with the thicker contrast ring. */
-export function monogramFontSize(diameter: number, ringWidth: number, chars: number): number {
-  const inner = diameter - 2 * (CASING + ringWidth);
-  const fit = chars >= 3 ? 0.5 : chars === 2 ? 0.66 : 0.8;
-  return Math.min(diameter * 0.42, inner * fit);
+/**
+ * Font size in world units at which the whole box of the monogram lies inside the inner disc. `widthEm` is the
+ * measured advance width per unit of font size; the default is wider than any bold capitals.
+ */
+export function monogramFontSize(
+  diameter: number,
+  ringWidth: number,
+  chars: number,
+  widthEm = chars * 0.95,
+  heightEm = CAPS_EM,
+): number {
+  const room = diameter / 2 - CASING - ringWidth - MONOGRAM_GAP;
+  return Math.min(diameter * 0.42, (2 * room) / Math.hypot(widthEm, heightEm));
 }
 
 /** A filled ring segment, tessellated here so that it stays round at zoom 4. */
@@ -111,13 +127,6 @@ function drawDisc(token: FrameToken, palette: MapPalette): Graphics {
     }
   }
 
-  if (token.controlled) {
-    const width = palette.tokenRingWidth * 0.6;
-    const outer = radius + 2.1;
-    disc.circle(0, 0, outer).stroke({ color: palette.tokenCasing, width: width + 1.6 });
-    disc.circle(0, 0, outer).stroke({ color: palette.controlledRing, width });
-  }
-
   for (let i = 0; i < shape.notches; i += 1) {
     const points = notchPoints(radius, i);
     disc.poly(points).stroke({ color: palette.tokenCasing, width: CASING * 2, join: "round" });
@@ -126,18 +135,78 @@ function drawDisc(token: FrameToken, palette: MapPalette): Graphics {
   return disc;
 }
 
+/** Radius and line width of the controlled token's extra ring, in world units. */
+function haloShape(token: FrameToken, palette: MapPalette, zoom: number): { radius: number; width: number } {
+  return {
+    radius: Math.max(tokenDiameter(token) / 2 + 2.1, cssPxToWorld(HALO_MIN_DIAMETER_PX / 2, zoom)),
+    width: Math.max(palette.tokenRingWidth * 0.6, cssPxToWorld(HALO_MIN_LINE_PX, zoom)),
+  };
+}
+
+function drawHalo(halo: Graphics, token: FrameToken, palette: MapPalette, zoom: number): void {
+  const { radius, width } = haloShape(token, palette, zoom);
+  const casing = width + Math.max(1.6, cssPxToWorld(HALO_MIN_LINE_PX, zoom));
+  halo
+    .clear()
+    .circle(0, 0, radius)
+    .stroke({ color: palette.tokenCasing, width: casing })
+    .circle(0, 0, radius)
+    .stroke({ color: palette.controlledRing, width });
+}
+
+/** How far from its centre a token's disc and rings reach, in world units. */
+function tokenReach(token: FrameToken, palette: MapPalette, zoom: number): number {
+  const radius = tokenDiameter(token) / 2;
+  if (token.controlled) {
+    const halo = haloShape(token, palette, zoom);
+    return halo.radius + halo.width / 2;
+  }
+  return ringShape(token.disposition).notches > 0 ? radius + Math.min(6, radius * 0.28) : radius;
+}
+
+interface Box {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** True when `box` touches the disc or rings of any token but `own`, at their frame positions. */
+function coversAnother(
+  box: Box,
+  own: FrameToken,
+  tokens: readonly FrameToken[],
+  palette: MapPalette,
+  zoom: number,
+): boolean {
+  return tokens.some((other) => {
+    if (other === own) return false;
+    const centre = tokenCentre(other);
+    const x = other.x * CELL_SIZE + centre.x;
+    const y = other.y * CELL_SIZE + centre.y;
+    const dx = x - Math.max(box.left, Math.min(x, box.right));
+    const dy = y - Math.max(box.top, Math.min(y, box.bottom));
+    return Math.hypot(dx, dy) < tokenReach(other, palette, zoom);
+  });
+}
+
 interface TokenView {
   readonly token: FrameToken;
   readonly node: Container;
   readonly monogram: Text;
   readonly monogramPx: number;
   readonly label: Text;
+  /** Measured once, in CSS pixels. */
+  readonly labelSize: { readonly width: number; readonly height: number };
+  readonly halo: Graphics | null;
 }
 
 export function createTokenLayer(context: PixiLayerContext): PixiLayer {
   const root = new Container({ label: "tokens" });
-  // Labels draw above every disc, so the token in the row below cannot cover the name of the one above.
+  // Labels draw above the other discs, but beneath the controlled token, which no other label may cover.
   const labels = new RenderLayer();
+  // For a label with no free side: beneath every disc.
+  const buried = new RenderLayer();
   let palette = MAP_PALETTES[context.theme];
   let views = new Map<string, TokenView>();
   const posed = new Set<string>();
@@ -148,8 +217,9 @@ export function createTokenLayer(context: PixiLayerContext): PixiLayer {
 
   const clear = () => {
     labels.detachAll();
+    buried.detachAll();
     for (const child of root.removeChildren()) {
-      if (child !== labels) child.destroy({ children: true });
+      if (child !== labels && child !== buried) child.destroy({ children: true });
     }
     views = new Map();
     posed.clear();
@@ -162,12 +232,21 @@ export function createTokenLayer(context: PixiLayerContext): PixiLayer {
     const centre = tokenCentre(token);
     body.position.set(centre.x, centre.y);
     const diameter = tokenDiameter(token);
-    const monogramPx = monogramFontSize(diameter, palette.tokenRingWidth, Array.from(token.monogram).length);
     const monogram = new Text({
       text: token.monogram,
-      style: { fontFamily: FONT_FAMILY, fontSize: monogramPx, fontWeight: "700", fill: palette.monogram },
+      style: { fontFamily: FONT_FAMILY, fontSize: diameter * 0.42, fontWeight: "700", fill: palette.monogram },
       anchor: 0.5,
     });
+    // Measured at the largest size it could have, then shrunk until its box fits the inner disc.
+    const widthEm = CanvasTextMetrics.measureText(monogram.text, monogram.style).width / monogram.style.fontSize;
+    const monogramPx = monogramFontSize(
+      diameter,
+      palette.tokenRingWidth,
+      Array.from(token.monogram).length,
+      widthEm,
+      /^[ -~]*$/.test(token.monogram) ? CAPS_EM : TALL_EM,
+    );
+    monogram.style.fontSize = monogramPx;
     const label = new Text({
       text: truncateLabel(token.label),
       style: {
@@ -180,11 +259,37 @@ export function createTokenLayer(context: PixiLayerContext): PixiLayer {
       anchor: { x: 0.5, y: 0 },
       roundPixels: true,
     });
-    label.position.set(0, diameter / 2 + (ringShape(token.disposition).notches > 0 ? 2 : 1));
-    body.addChild(drawDisc(token, palette), monogram, label);
+    const { width, height } = CanvasTextMetrics.measureText(label.text, label.style);
+    const halo = token.controlled ? new Graphics() : null;
+    body.addChild(drawDisc(token, palette), ...(halo ? [halo] : []), monogram, label);
     node.addChild(body);
-    labels.attach(label);
-    return { token, node, monogram, monogramPx, label };
+    return { token, node, monogram, monogramPx, label, labelSize: { width, height }, halo };
+  };
+
+  /** Below the token if that covers no other disc, else above it, else below but beneath every disc. */
+  const placeLabel = ({ token, label, labelSize }: TokenView, tokens: readonly FrameToken[]) => {
+    const centre = tokenCentre(token);
+    const x = token.x * CELL_SIZE + centre.x;
+    const y = token.y * CELL_SIZE + centre.y;
+    const offset = tokenDiameter(token) / 2 + (ringShape(token.disposition).notches > 0 ? 2 : 1);
+    const width = cssPxToWorld(labelSize.width, zoom);
+    const height = cssPxToWorld(labelSize.height, zoom);
+    const free = (top: number) =>
+      !coversAnother(
+        { left: x - width / 2, right: x + width / 2, top: y + top, bottom: y + top + height },
+        token,
+        tokens,
+        palette,
+        zoom,
+      );
+    const below = free(offset);
+    const above = !below && free(-offset - height);
+    label.position.set(0, above ? -offset - height : offset);
+
+    label.parentRenderLayer?.detach(label);
+    if (!below && !above) buried.attach(label);
+    // The controlled token's own label stays with its node, over everything.
+    else if (!token.controlled) labels.attach(label);
   };
 
   return {
@@ -195,12 +300,15 @@ export function createTokenLayer(context: PixiLayerContext): PixiLayer {
         // Everything is replaced at once, so nothing of a token that left the projection survives (R-MAP-01).
         clear();
         frame = input.frame;
+        root.addChild(buried);
         for (const token of frame.tokens) {
           const view = createView(token);
           views.set(token.tokenId, view);
+          // The controlled token is last in draw order, so this puts the other labels just beneath it.
+          if (token.controlled) root.addChild(labels);
           root.addChild(view.node);
         }
-        root.addChild(labels);
+        if (!labels.parent) root.addChild(labels);
       }
 
       const step = textZoomStep(input.zoom);
@@ -213,6 +321,8 @@ export function createTokenLayer(context: PixiLayerContext): PixiLayer {
           view.monogram.visible = view.monogramPx * zoom >= MONOGRAM_MIN_PX;
           view.label.visible = zoom >= LABEL_MIN_ZOOM;
           view.label.scale.set(cssPxToWorld(1, zoom));
+          if (view.halo) drawHalo(view.halo, view.token, palette, zoom);
+          if (view.label.visible) placeLabel(view, input.frame.tokens);
           if (rasterise) {
             view.monogram.resolution = pixelRatio * step;
             // Labels keep one size on screen, so only the device ratio matters to them.
@@ -243,6 +353,7 @@ export function createTokenLayer(context: PixiLayerContext): PixiLayer {
     destroy() {
       clear();
       labels.destroy();
+      buried.destroy();
       root.destroy({ children: true });
     },
   };

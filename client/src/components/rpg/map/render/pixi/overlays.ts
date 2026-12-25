@@ -66,12 +66,19 @@ export function pathCentres(
   }));
 }
 
-/** Four L-shaped corners as [x1, y1, x2, y2, x3, y3], kept inside the cell and legible when the cell is tiny. */
+/**
+ * Four separate L-shaped corners as [x1, y1, x2, y2, x3, y3]. Inside the cell when there is room; on small cells
+ * they move outwards so that the destination ring of the path shows between them.
+ */
 export function cursorCorners(cell: TacticalMapPoint, zoom: number): number[][] {
-  const size = Math.max(CELL_SIZE, cssPxToWorld(14, zoom));
-  const inset = cssPxToWorld(LINE_PX.cursor / 2 + CASING_PX, zoom);
-  const half = Math.max(size / 2 - inset, size / 4);
-  const arm = size * 0.28;
+  // In CSS pixels. Below 16px cells the bracket stops shrinking, to stay findable.
+  const cellPx = Math.max(16, CELL_SIZE * zoom);
+  const edge = LINE_PX.cursor / 2 + CASING_PX;
+  const ringEdge = Math.min(9, cellPx * 0.4) + 1.5;
+  const halfPx = Math.max(cellPx / 2 - edge, ringEdge + edge);
+  const half = cssPxToWorld(halfPx, zoom);
+  // Short enough to leave a gap between neighbouring corners after their square caps.
+  const arm = cssPxToWorld(Math.min(cellPx * 0.28, halfPx - 2 * edge), zoom);
   const cx = (cell.x + 0.5) * CELL_SIZE;
   const cy = (cell.y + 0.5) * CELL_SIZE;
   return [
