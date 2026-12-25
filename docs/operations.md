@@ -107,6 +107,7 @@ Velvet loads `.env` itself at startup: `VELVET_ENV_FILE` when set, otherwise `.e
 | `VELVET_E2E_SOURCE_DATA_DIR` | live-test | `<repository>/server/data` | Source directory checked by live E2E for `velvet.sqlite`. Not a production data-directory override. |
 | `ROUTETOK_BASE_URL` | live-test | `http://127.0.0.1:8787/v1` | Optional RouteTok endpoint used only by the explicit `probe:routetok` command. |
 | `PROXY_API_KEY` | live-test | Blank | RouteTok probe credential. Keep empty in examples and never persist it in source control. |
+| `TACTICAL_SHOTS_DIR` | internal-tool | Unset | Directory where the tactical map renderer E2E spec writes review screenshots. Unset skips them. |
 | `PLANNING_BOARD_PORT` | internal-tool | `8789` | Loopback planning-board port. |
 | `PLANNING_BOARD_STATE` | internal-tool | `<repository>/.velvet/planning-board.json` | Planning-board state file. |
 
