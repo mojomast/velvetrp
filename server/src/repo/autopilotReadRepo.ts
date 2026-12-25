@@ -291,3 +291,114 @@ export function unsummarizedTurns(
     )
     .all(campaignId, sessionId, afterTurnId, limit) as SummaryTurn[];
 }
+
+/** What a turn's window of the world ledger holds, for deciding whether the Director has a beat to play. */
+export type WorldChange = "time-advanced" | "clock-or-event" | "major-change" | "arrival";
+
+/**
+ * The first kind of change recorded in the room since a moment, or null. The Director's own writes
+ * are ignored so that one beat cannot trigger the next.
+ */
+export function worldChangeSince(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  since: string,
+): WorldChange | null {
+  const has = (sql: string, ...values: unknown[]) => Boolean(db.prepare(sql).get(...values));
+  if (
+    has(
+      `SELECT 1 FROM world_scheduled_events WHERE campaign_id=? AND session_id=? AND fired_at>=?
+      UNION ALL SELECT 1 FROM world_clocks WHERE campaign_id=? AND status='complete' AND updated_at>=?`,
+      campaignId,
+      sessionId,
+      since,
+      campaignId,
+      since,
+    )
+  )
+    return "clock-or-event";
+  if (
+    has(
+      `SELECT 1 FROM campaign_actor_locations_v28 WHERE campaign_id=? AND session_id=? AND updated_at>=?`,
+      campaignId,
+      sessionId,
+      since,
+    )
+  )
+    return "arrival";
+  if (
+    has(
+      `SELECT 1 FROM world_facts fact JOIN world_effect_commands command ON command.command_id=fact.source_command_id
+        WHERE fact.campaign_id=? AND fact.significance='major' AND fact.created_at>=? AND command.origin<>'director'
+      UNION ALL SELECT 1 FROM world_facts fact
+        JOIN world_effect_commands command ON command.command_id=fact.superseded_by_command_id
+        WHERE fact.campaign_id=? AND fact.significance='major' AND fact.superseded_at>=? AND command.origin<>'director'
+      UNION ALL SELECT 1 FROM world_entity_status status
+        JOIN world_effect_commands command ON command.command_id=status.source_command_id
+        WHERE status.campaign_id=? AND status.updated_at>=? AND command.origin<>'director'`,
+      campaignId,
+      since,
+      campaignId,
+      since,
+      campaignId,
+      since,
+    )
+  )
+    return "major-change";
+  return has(
+    `SELECT 1 FROM world_effect_commands WHERE campaign_id=? AND session_id=? AND origin='world-tick'
+      AND occurred_at>=? AND json_extract(request_json,'$.toMinutes')>json_extract(request_json,'$.fromMinutes')`,
+    campaignId,
+    sessionId,
+    since,
+  )
+    ? "time-advanced"
+    : null;
+}
+
+/** Whether a fight ended and had its outcome recorded in the room since a moment. */
+export const encounterSettledSince = (
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  since: string,
+): boolean =>
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM world_effect_commands WHERE campaign_id=? AND session_id=? AND idempotency_key LIKE 'combat-outcome:%'
+          AND occurred_at>=?`,
+      )
+      .get(campaignId, sessionId, since),
+  );
+
+export const turnStamp = (
+  db: DatabaseDriver.Database,
+  turnId: string,
+): { principalId: string; createdAt: string } | null =>
+  (db.prepare("SELECT principal_id principalId,created_at createdAt FROM adventure_turns WHERE id=?").get(turnId) as
+    { principalId: string; createdAt: string } | undefined) ?? null;
+
+/** Whether this turn's ruling rolled a check or applied any world effect. */
+export const turnAttemptChanged = (db: DatabaseDriver.Database, turnId: string): boolean =>
+  Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM turn_attempt_executions WHERE turn_id=? AND state='committed'
+          AND (json_array_length(result_json,'$.applied')>0 OR json_type(result_json,'$.result.check')='object')`,
+      )
+      .get(turnId),
+  );
+
+export const hasDirectorRunFor = (
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  turnId: string,
+): boolean =>
+  Boolean(
+    db
+      .prepare("SELECT 1 FROM dm_runs WHERE campaign_id=? AND session_id=? AND idempotency_key LIKE ?")
+      .get(campaignId, sessionId, `director:${turnId}:%`),
+  );

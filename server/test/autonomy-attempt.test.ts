@@ -119,8 +119,9 @@ function scripted(f: Fixture, ruling: unknown, narration = "The room stays watch
   };
   return { calls, dependencies };
 }
+/** The standalone forced ruling; the planner's own request also offers the ruling tool. */
 const resolverCalls = (calls: ProviderCompletionInput[]) =>
-  calls.filter((call) => call.tools?.some((tool) => tool.name === "submit_attempt_ruling"));
+  calls.filter((call) => call.promptVersion === "attempt-ruling-v1");
 
 const ruling = (patch: Record<string, unknown>) => ({
   kind: "automatic",

@@ -469,6 +469,7 @@ describe("long-run autonomy campaign", () => {
       sceneSummaries: scenes.length,
       httpCalls: game.httpPaths.length,
       providerCalls: game.providerRecords.length,
+      callsByPurpose: game.callsByPurpose(),
       replays: 3,
       elapsedMs: game.elapsedMs(),
     };

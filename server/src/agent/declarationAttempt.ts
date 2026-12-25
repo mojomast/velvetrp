@@ -54,3 +54,21 @@ export function isRoutineObservationDeclaration(declaration: string): boolean {
     .replace(/\btake stock of (?:who and what|what and who) is here\b/u, "take stock of what is here");
   return !/\b(?:and|then|before|after|while|but)\b|[;,]|[.!?]\s+\S/u.test(singleObservation);
 }
+
+/**
+ * True when a declaration states a deed, so a planner that answered it with prose still owes it a
+ * ruling. Questions, plain talk and routine observation need none. Deliberately generous: a wrong
+ * "yes" costs one model call, a wrong "no" loses the player's action.
+ */
+export function statesConcreteAction(declaration: string): boolean {
+  if (isRoutineObservationDeclaration(declaration)) return false;
+  const text = declaration.normalize("NFKC").trim().toLocaleLowerCase("en-US");
+  if (!text || text.endsWith("?") || /^(?:ooc\b|out of character\b)/u.test(text)) return false;
+  if (/^(?:where|what|who|whom|whose|why|when|how|which|is|are|was|were|do|does|did|can|could|may|might)\b/u.test(text))
+    return false;
+  if (/^["“][^"“”]*["”]$/u.test(text)) return false;
+  const speech =
+    /^(?:i\s+)?(?:(?:quietly|politely|loudly|then)\s+)?(?:talk|speak|chat|say|ask|tell|greet|thank|answer|reply|explain|describe|discuss|wonder|think|consider|listen)s?\b/u;
+  // Speech followed by a further step ("... and then I shove him") is still a deed.
+  return !speech.test(text) || /\b(?:and|then|while)\b|[;.!]\s+\S/u.test(text);
+}
