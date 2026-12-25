@@ -46,3 +46,52 @@ Branch `feat/tactical-renderer`, cut from `main` at `731da99ba268b98dc1db07eb28a
 | T14-11 | A projection arriving in the same commit as the map being shown costs two Pixi draws, both of the new picture | Resuming first would briefly show the old one |
 | T14-12 | Clearance for the Confirm bar is a scroll margin on the map's contents, not scroll padding on the page | Padding also applied to the bar's own buttons, so focusing Confirm by keyboard made the page jump |
 | T14-13 | In combat, on the Map tab, in windows under 1,200px high, the page scrolls instead of the map pane, so the composer sits below the map | The pane was 36px high at 1280x720 (also in the original), which made G2 impossible to pass. Other tabs are unchanged. **This is a play-page layout change: owner to confirm** |
+
+## Rules, tests and screenshots
+
+Unit tests are beside the source in `client/src/components/rpg/map`. "E2E" is `e2e/tests/tactical-map-renderer.spec.ts`. Every example (E1, E2, E3) has a passing test whose name contains its ID. Screenshot names are `<viewport>-<scene>.png`, for 1440x1000, 1280x720 and 390x844; write them with `TACTICAL_SHOTS_DIR=<dir> npx playwright test e2e/tests/tactical-map-renderer.spec.ts -g screenshot`.
+
+| Rule | Tests | Screenshots |
+|---|---|---|
+| R-MAP-01 Information boundary | `render/frame.test.ts`, `render/motion.test.ts`, `render/canvas2d.test.ts`, `render/pixi/*.test.ts`, lifecycle, E2E | `terrains` |
+| R-MAP-02 One canvas, one renderer | `TacticalMapCanvas.lifecycle.test.tsx`, E2E | - |
+| R-MAP-03 Choosing and losing a renderer | `render/select.test.ts`, `render/pixi/index.test.ts`, lifecycle, E2E | `2d`, `2d-path` |
+| R-MAP-04 Camera | `render/camera.test.ts`, lifecycle, `TacticalMapCanvas.test.tsx`, E2E | `exploration-100` |
+| R-MAP-05 Terrain | `render/frame.test.ts`, `render/pixi/terrain.test.ts` | `terrains`, `terrains-grey` |
+| R-MAP-06 Fog | `render/frame.test.ts`, `render/pixi/fog.test.ts` | `exploration`, `contrast` |
+| R-MAP-07 Tokens | `render/frame.test.ts`, `render/theme.test.ts`, `render/pixi/tokens.test.ts` | `combat`, `combat-grey` |
+| R-MAP-08 Overlays | `render/frame.test.ts`, `render/pixi/overlays.test.ts` | `path`, `preview-*` |
+| R-MAP-09 Movement animation | `render/motion.test.ts`, `render/pixi/index.test.ts`, lifecycle, E2E | `move-middle`, `move-reduced-end` |
+| R-MAP-10 Render on demand | `render/pixi/scheduler.test.ts`, `render/pixi/index.test.ts`, E2E | - |
+| R-MAP-11 Size | `render/camera.test.ts`, lifecycle, E2E | all |
+| R-MAP-12 Accessibility | `TacticalMapTextTable.test.tsx`, lifecycle, E2E | - |
+
+## Budgets
+
+Measured on two cores with software WebGL (SwiftShader) in headless Chromium.
+
+| Measure | Budget | Result |
+|---|---|---|
+| Growth of the main JS entry | 10 kB gzip | 4.2 kB (408.03 kB) |
+| Lazy Pixi code the browser loads | 200 kB gzip | 147 kB |
+| Pan draw, 64x64 cells and 64 tokens, p95 of 200 | 16 ms | 0.8 to 1.3 ms |
+| Full frame rebuild, worst of 10 | 150 ms | 77.5 ms |
+
+Not budgeted: the first draw after load takes about 195 ms, and a one-tile change on the 64x64 map takes about 230 ms from click to drawn, most of it React and the 4,096-row text table.
+
+## Gates
+
+| Gate | Result |
+|---|---|
+| G1 Conformance | Pass on the third run. Earlier runs found old pictures reappearing after the map was hidden (Pixi and 2D) and 2D line width carried between pictures |
+| G2 Visual | Every rubric line passes. **One item is open for the owner**, below |
+| G3 Production path | Pass, including blocked Pixi files and WebGL disabled |
+
+**Open, for the owner (T14-13).** In combat, in windows under 1,200px high, the composer now sits below the map. Scrolling down with the mouse wheel over the map zooms it (R-MAP-04) instead of moving on to the composer. Scrolling with the pointer outside the map, or moving by keyboard, works.
+
+## Existing problems noticed, not changed
+
+- `campaignMaps.css` is imported nowhere.
+- Focus falls to the page body after Cancel or Confirm, and the 15-second refresh clears an open preview (`TacticalMapPanel.tsx`).
+- "End turn" is black on black in the contrast theme.
+- Two `scripts` tests (Sintermark world) already fail on `main`.
