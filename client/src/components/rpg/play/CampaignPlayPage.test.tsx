@@ -234,21 +234,19 @@ async function settleLiveRefresh(client: CampaignPlayApi) {
 function rewindApi(): NonNullable<CampaignPlayApi["campaignRewind"]> {
   return {
     getAdministration: vi.fn().mockResolvedValue({ campaign: { id: "campaign", revision: 7 } }),
-    listTimelines: vi
-      .fn()
-      .mockResolvedValue({
-        activeTimelineId: "timeline-one",
-        timelines: [
-          {
-            id: "timeline-one",
-            parentTimelineId: null,
-            forkedFromRevision: null,
-            revision: 7,
-            createdAt: "2030-01-01T00:00:00.000Z",
-            active: true,
-          },
-        ],
-      }),
+    listTimelines: vi.fn().mockResolvedValue({
+      activeTimelineId: "timeline-one",
+      timelines: [
+        {
+          id: "timeline-one",
+          parentTimelineId: null,
+          forkedFromRevision: null,
+          revision: 7,
+          createdAt: "2030-01-01T00:00:00.000Z",
+          active: true,
+        },
+      ],
+    }),
     listCheckpoints: vi.fn().mockResolvedValue({ checkpoints: [] }),
     createCheckpoint: vi.fn(),
     restoreCheckpoint: vi.fn(),

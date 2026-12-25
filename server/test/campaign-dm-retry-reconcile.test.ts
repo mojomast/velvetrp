@@ -27,6 +27,29 @@ function aiFixture(): Promise<Fixture> {
 }
 
 describe("campaign DM planning retry and reconcile", () => {
+  it("settles a beat a crash cut off when the room is next read, without calling the model again", async () => {
+    const f = await aiFixture();
+    f.graph();
+    const run = f.repo.openDmBeat(OWNER, f.campaign.id, f.session.id, {
+      intent: "open",
+      expectedModeRevision: 1,
+      idempotencyKey: "cut-off",
+    });
+    // The process claims the paid call and dies before any answer is recorded.
+    expect(f.repo.claimDmPlanning(OWNER, run.runId, "fake", "fake")).not.toBeNull();
+    const state = () => f.repo.getDmHistory(OWNER, f.campaign.id, f.session.id).runs.at(-1)!.state;
+    expect(state()).toBe("planning");
+    f.advance(10 * 60_000);
+    expect(state()).toBe("unknown");
+    // The room is free: a fresh beat can be opened at once.
+    const next = f.repo.openDmBeat(OWNER, f.campaign.id, f.session.id, {
+      intent: "open",
+      expectedModeRevision: 1,
+      idempotencyKey: "after-cut-off",
+    });
+    expect(next.state).toBe("planning");
+  });
+
   it("retries a deterministic 4xx planning rejection a bounded number of times and settles a retriable blocked beat", async () => {
     const f = await aiFixture();
     f.graph();

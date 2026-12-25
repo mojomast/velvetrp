@@ -400,6 +400,22 @@ export function createCampaignDmRepository(
       "UPDATE dm_runs SET state=?,blockers_json=?,revision=revision+1 WHERE run_id=? AND state IN ('planning','awaiting-approval')",
     ).run(state, json([code]), r.run_id);
   };
+  /**
+   * Ends an outstanding beat whose authority, provider deadline or lifetime has passed. The provider is
+   * never called again: an unanswered paid call stays recorded as unknown.
+   */
+  const settleOverdue = (prior: RunRow): boolean => {
+    const dispatch = db
+      .prepare("SELECT deadline_at FROM dm_dispatches WHERE run_id=? AND status='claimed'")
+      .get(prior.run_id) as { deadline_at: string } | undefined;
+    if (!active(prior)) stop(prior, "cancelled", "authority-safety-or-mode-changed");
+    else if (dispatch && now() >= dispatch.deadline_at) {
+      stop(prior, "unknown", "provider-outcome-unknown-no-automatic-retry");
+      db.prepare("UPDATE dm_dispatches SET status='unknown' WHERE run_id=? AND status='claimed'").run(prior.run_id);
+    } else if (now() >= prior.expires_at) stop(prior, "cancelled", "beat-expired");
+    else return false;
+    return true;
+  };
   const holdNarration = (r: RunRow) => {
     const visible = db
       .prepare(
@@ -1932,17 +1948,7 @@ export function createCampaignDmRepository(
             )
             .get(c, s) as RunRow | undefined;
           if (prior) {
-            const dispatch = db
-              .prepare("SELECT deadline_at FROM dm_dispatches WHERE run_id=? AND status='claimed'")
-              .get(prior.run_id) as any;
-            if (!active(prior)) stop(prior, "cancelled", "authority-safety-or-mode-changed");
-            else if (dispatch && now() >= dispatch.deadline_at) {
-              stop(prior, "unknown", "provider-outcome-unknown-no-automatic-retry");
-              db.prepare("UPDATE dm_dispatches SET status='unknown' WHERE run_id=? AND status='claimed'").run(
-                prior.run_id,
-              );
-            } else if (now() >= prior.expires_at) stop(prior, "cancelled", "beat-expired");
-            else throw new CampaignDmConflictError("room already has an outstanding beat");
+            if (!settleOverdue(prior)) throw new CampaignDmConflictError("room already has an outstanding beat");
           }
           const snap = snapshot(delegated, c, s, input),
             at = now(),
@@ -1992,6 +1998,25 @@ export function createCampaignDmRepository(
     getDmHistory(p, c, s) {
       guard();
       room(p, c, s);
+      const outstanding = db
+        .prepare(
+          "SELECT * FROM dm_runs WHERE campaign_id=? AND session_id=? AND state IN ('planning','awaiting-approval')",
+        )
+        .get(c, s) as RunRow | undefined;
+      // A beat cut off by a crash or restart must not hold the room until somebody presses a button.
+      if (outstanding) {
+        const narration = db
+          .prepare("SELECT 1 FROM dm_narration_dispatches WHERE run_id=? AND status='claimed' AND deadline_at<=?")
+          .get(outstanding.run_id, now());
+        if (narration) api.getDmNarrationWork(outstanding.principal_id, outstanding.run_id);
+        else if (
+          now() >= outstanding.expires_at ||
+          db
+            .prepare("SELECT 1 FROM dm_dispatches WHERE run_id=? AND status='claimed' AND deadline_at<=?")
+            .get(outstanding.run_id, now())
+        )
+          db.transaction(() => settleOverdue(row(outstanding.run_id))).immediate();
+      }
       return {
         control: api.getDmControl(p, c),
         runs: (
