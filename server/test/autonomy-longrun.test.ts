@@ -331,8 +331,12 @@ describe("long-run autonomy campaign", () => {
 
     // Phase 3: a named, present NPC is attacked and the fight runs to its end.
     const attack = `I attack ${fightTarget!.name}`;
+    const encountersBeforeAttack = query("SELECT count(*) n FROM encounter")[0]!.n as number;
     await step(attack, { tag: "attack" });
-    expect(query("SELECT count(*) n FROM encounter WHERE status='active'")[0]!.n).toBe(1);
+    // The attack always creates a fight, but a critical hit can also finish it in this same turn.
+    expect(query("SELECT count(*) n FROM encounter")[0]!.n, "the attack started no fight").toBe(
+      encountersBeforeAttack + 1,
+    );
     let rounds = 1;
     while (rounds < MAX_FIGHT_ROUNDS && query("SELECT count(*) n FROM encounter WHERE status='active'")[0]!.n > 0) {
       await step(attack, { tag: "attack" });
