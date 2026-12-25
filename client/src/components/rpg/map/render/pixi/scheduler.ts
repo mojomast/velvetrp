@@ -16,6 +16,38 @@ export interface DrawScheduler {
   destroy(): void;
 }
 
-export function createDrawScheduler(_options: DrawSchedulerOptions): DrawScheduler {
-  throw new Error("not implemented: createDrawScheduler");
+export function createDrawScheduler(options: DrawSchedulerOptions): DrawScheduler {
+  const requestFrame = options.requestFrame ?? ((callback) => window.requestAnimationFrame(callback));
+  const cancelFrame = options.cancelFrame ?? ((handle) => window.cancelAnimationFrame(handle));
+  let pending: number | null = null;
+  let paused = false;
+  let destroyed = false;
+
+  const invalidate = () => {
+    if (pending !== null || paused || destroyed) return;
+    pending = requestFrame((nowMs) => {
+      // Cleared first, so that an invalidation made while drawing asks for a further frame.
+      pending = null;
+      if (options.draw(nowMs)) invalidate();
+    });
+  };
+  const cancel = () => {
+    if (pending === null) return;
+    cancelFrame(pending);
+    pending = null;
+  };
+
+  return {
+    invalidate,
+    setPaused(next) {
+      if (next === paused || destroyed) return;
+      paused = next;
+      if (paused) cancel();
+      else invalidate();
+    },
+    destroy() {
+      destroyed = true;
+      cancel();
+    },
+  };
 }
