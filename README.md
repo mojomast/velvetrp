@@ -154,6 +154,7 @@ The [worldbuilding guide](docs/campaign-generation.md) explains stage minimums, 
 | **World and social systems** | Directed travel, actor placement and camp, NPC placement, factions and reputation, quests and objectives, clues/story graphs, present-vendor commerce, bilateral trade, and companion creation/grant administration. |
 | **Campaign management** | Lifecycle and settings, room attachment/detachment, membership records, timelines, checkpoints, recaps, history, import/export, and immutable content-pack publication/pinning. |
 | **AI controls** | Optional human/AI Director, proposal review and takeover, bounded tool execution, prompt studio, provider settings, token usage, cost estimates, and deterministic recovery. |
+| **Autonomous play** | Per-campaign autonomy: `assisted`, `autopilot`, or `full`. On autopilot the AI rules on free-form attempts, plays enemies, ends fights, moves the story on, and records lasting facts, deaths, and deadlines; owners and GMs can rewind to a checkpoint. New Quick Adventures start on autopilot. See [Autonomy](docs/autonomy.md). |
 | **Optional presentation** | Self-hosted scene illustrations and OmniVoice narration with persistent narrator/NPC casting, captions, and explicit playback controls. Both require separate configuration. |
 
 ### Optional integrations
