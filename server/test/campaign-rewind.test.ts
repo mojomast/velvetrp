@@ -422,6 +422,18 @@ describe("campaign rewind safeguards", () => {
     expect((await listed()).map((row) => row.label)).toEqual([expect.stringMatching(/^After 10 turns at .+/)]);
     const then = world(campaignId);
 
+    // The second hero belongs to someone else, so autopilot cannot win the fight with it before we look.
+    execute("INSERT INTO principals(id,display_name,is_local) VALUES('player-one','Player',0)");
+    execute(
+      "INSERT INTO campaign_memberships(campaign_id,principal_id,role,created_at) VALUES(?,'player-one','player',?)",
+      campaignId,
+      new Date().toISOString(),
+    );
+    execute(
+      "UPDATE campaign_actor_private_state SET controller_principal_id='player-one' WHERE campaign_id=? AND actor_id<>?",
+      campaignId,
+      actorId,
+    );
     await game.play("I pick a fight.", {
       tag: "fight",
       ruling: automatic("Steel is drawn.", (scene) => [{ kind: "encounter.start", npcId: scene.presentNpcs[0]!.id }]),
@@ -437,12 +449,6 @@ describe("campaign rewind safeguards", () => {
       expectedRevision: game.revision(),
       idempotencyKey: `rewind-${randomUUID()}`,
     });
-    execute("INSERT INTO principals(id,display_name,is_local) VALUES('player-one','Player',0)");
-    execute(
-      "INSERT INTO campaign_memberships(campaign_id,principal_id,role,created_at) VALUES(?,'player-one','player',?)",
-      campaignId,
-      new Date().toISOString(),
-    );
     expect(() => repository.restoreCampaignCheckpoint("player-one", campaignId, request())).toThrow();
     expect(() =>
       repository.restoreCampaignCheckpoint(OWNER, campaignId, { ...request(), expectedRevision: 9999 }),
