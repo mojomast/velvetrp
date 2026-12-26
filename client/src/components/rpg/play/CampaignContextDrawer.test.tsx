@@ -256,6 +256,44 @@ describe("CampaignContextDrawer NPC presence", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps the combat binding when the fight moves on between two reads", async () => {
+    const actor = { kind: "actor", actorId: "actor", combatantId: "selected-combatant", team: "allies" };
+    const fightAt = (revision: number) => ({
+      encounterId: "encounter",
+      sessionId: "session",
+      name: "Gate skirmish",
+      status: "active",
+      combatId: "combat",
+      revision,
+      combatants: [actor],
+      createdAt: at,
+      updatedAt: at,
+    });
+    const list = vi
+      .fn()
+      .mockResolvedValue({ encounters: [fightAt(3)] })
+      .mockResolvedValueOnce({ encounters: [fightAt(2)] });
+    const client = api({
+      listCampaignEncounters: list,
+      getCombatState: vi.fn().mockResolvedValue({
+        round: 1,
+        currentCombatant: "selected-combatant",
+        combatants: [{ ...actor, hitPoints: 10, maximumHitPoints: 10, status: "active" }],
+        legalActions: [],
+        revision: 3,
+      }),
+      getTacticalMap: vi.fn().mockRejectedValue(new ApiError(404, "missing")),
+      generateTacticalMap: vi.fn(),
+      previewTacticalMapMove: vi.fn(),
+      moveTacticalMapToken: vi.fn(),
+    } as never);
+    render(<CampaignContextDrawer {...props} mapsOnly audience="gm" api={client} />);
+    fireEvent.click(screen.getByRole("button", { name: "Combat grid" }));
+    fireEvent.click(screen.getByText("Combat readiness"));
+    expect(await screen.findByText(/Verified selected combatant: selected-combatant/)).toBeTruthy();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
   it.each(["verified", "missing", "ambiguous", "stale", "read-only"])(
     "checks exact combat roster binding: %s",
     async (scenario) => {

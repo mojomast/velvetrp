@@ -61,3 +61,20 @@ describe("authoritative artwork", () => {
     expect(findActiveSceneImage([bound], "cave", [])).toBeNull();
   });
 });
+
+const hue = (identity: string) => Number(/^hsl\((\d+) /.exec(speakerColor(identity))![1]);
+
+describe("speaker colours", () => {
+  it("never gives another speaker a colour close to the Dungeon Master's", () => {
+    const narrator = hue("dungeon-master");
+    for (let index = 0; index < 5000; index += 1) {
+      const distance = Math.abs(hue(`actor-${index}`) - narrator);
+      expect(Math.min(distance, 360 - distance)).toBeGreaterThanOrEqual(30);
+    }
+  });
+
+  it("keeps a speaker's colour stable and still varied", () => {
+    expect(speakerColor("actor-1")).toBe(speakerColor("actor-1"));
+    expect(new Set(Array.from({ length: 200 }, (_, index) => speakerColor(`actor-${index}`))).size).toBeGreaterThan(80);
+  });
+});
