@@ -381,7 +381,7 @@ export interface FreeformTravelRepository {
     sessionId: string,
     actorId: string,
     text: string,
-    options?: { candidateId?: string },
+    options?: { candidateId?: string; partyActorIds?: readonly string[] },
   ): FreeformTravelMaterialization;
 }
 
@@ -534,9 +534,10 @@ export function createFreeformTravelRepository(
     const connection = db
       .prepare(
         `SELECT artifact_key,server_resource_id FROM campaign_generation_accepted_artifacts_v52
-      WHERE campaign_id=? AND source_draft_id=? AND artifact_kind='connection' LIMIT 1`,
+      WHERE campaign_id=? AND source_draft_id=? AND artifact_kind='connection' AND artifact_key=?`,
       )
-      .get(campaignId, draft.draftId) as { artifact_key: string; server_resource_id: string | null } | undefined;
+      .get(campaignId, draft.draftId, `ff-conn-${sha256(`${identity}:${normalized}`).slice(0, 40)}`) as
+      { artifact_key: string; server_resource_id: string | null } | undefined;
     if (!location?.server_resource_id || !connection?.server_resource_id) {
       throw new FreeformTravelConflictError("materialized location or connection is unavailable");
     }
@@ -639,6 +640,7 @@ export function createFreeformTravelRepository(
             .get(campaignId) as { active_timeline_id: string; administration_revision: number } | undefined;
           if (!campaign) throw new FreeformTravelUnavailableError("campaign is unavailable");
 
+          const returnKey = generatedArtifactKeySchema.parse(`ff-back-${digest.slice(0, 40)}`);
           const content = generatedCampaignContentProviderSchema.parse({
             locations: [
               {
@@ -654,6 +656,14 @@ export function createFreeformTravelRepository(
                 fromLocationKey: candidate.fromLocationKey,
                 toLocationKey: candidate.locationKey,
                 description: candidate.description,
+                visibility: "public",
+              },
+              // Connections are one-way, so a new place without this would strand whoever goes there.
+              {
+                key: returnKey,
+                fromLocationKey: candidate.locationKey,
+                toLocationKey: candidate.fromLocationKey,
+                description: `The way back from ${candidate.name} to ${candidate.fromLocationName}.`,
                 visibility: "public",
               },
             ],
@@ -692,7 +702,7 @@ export function createFreeformTravelRepository(
             expectedDraftRevision: draft.revision,
             expectedCampaignRevision: draft.campaignRevision,
             idempotencyKey: applyKey,
-            selectedArtifactKeys: [candidate.locationKey, candidate.connectionKey],
+            selectedArtifactKeys: [candidate.locationKey, candidate.connectionKey, returnKey],
           });
 
           const location = db
@@ -715,7 +725,7 @@ export function createFreeformTravelRepository(
             .get(campaignId, draft.draftId) as { receipt_id: string } | undefined;
           const travel = ports.travelActor(principalId, actorId, {
             connectionId: connection.server_resource_id,
-            partyActorIds: [actorId],
+            partyActorIds: [...(options?.partyActorIds ?? [actorId])],
             expectedRevision: worldRevision(campaignId, sessionId),
             idempotencyKey: travelKey,
           });

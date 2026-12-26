@@ -902,7 +902,25 @@ function createRepositoryComposition<T>(
     encounterRepository,
     () => assertOpen(),
   );
-  const worldRepository = createWorldRepository(db, dependencies, () => {
+  const worldDependencies = {
+    ...dependencies,
+    // Resolved when a ruling travels, long after the freeform repository below exists.
+    travelToNewPlace: (
+      principalId: string,
+      input: { campaignId: string; sessionId: string; actorId: string; partyActorIds: string[]; destination: string },
+    ) => {
+      const made = freeformTravelRepository.materializeFreeformTravel(
+        principalId,
+        input.campaignId,
+        input.sessionId,
+        input.actorId,
+        `go to ${input.destination}`,
+        { partyActorIds: input.partyActorIds },
+      );
+      return made.status === "materialized" ? { name: made.candidate.name } : null;
+    },
+  };
+  const worldRepository = createWorldRepository(db, worldDependencies, () => {
     assertOpen();
     if (transactionDepth > 0) throw new Error("world operation cannot run inside a repository transaction");
   });

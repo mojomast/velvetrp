@@ -197,3 +197,84 @@ describe("money", () => {
     await game.app.close();
   }, 60_000);
 });
+
+describe("going somewhere", () => {
+  const travel = (destination: string): WorldEffect => ({ kind: "party.travel", destination });
+  const setUp = async () => {
+    const played = await start();
+    const { game } = played;
+    const placeOf = (actorId: string) =>
+      query<{ name: string }>(
+        `SELECT place.public_name name FROM campaign_actor_locations_v28 at JOIN campaign_locations_v28 place
+        USING(campaign_id,location_id) WHERE at.actor_id=?`,
+        actorId,
+      )[0]!.name;
+    const ally = query<{ id: string }>(
+      "SELECT actor_id id FROM campaign_actor_locations_v28 WHERE campaign_id=? AND actor_id<>?",
+      game.campaignId,
+      game.actorId,
+    )[0]!.id;
+    const places = () => query("SELECT 1 FROM campaign_locations_v28").length;
+    return { ...played, placeOf, ally, places };
+  };
+
+  it("creates the place once, brings the companion, and leaves a way back", async () => {
+    const { game, automatic, placeOf, ally, places, lastEffects } = await setUp();
+    const [home, before] = [placeOf(game.actorId), places()];
+    await automatic("I walk to the abandoned lighthouse", travel("the abandoned lighthouse"));
+    expect(lastEffects().rejected).toEqual([]);
+    expect(placeOf(game.actorId)).toBe("abandoned lighthouse");
+    expect(placeOf(ally)).toBe("abandoned lighthouse");
+    expect(places()).toBe(before + 1);
+    expect(lastEffects().applied[0]!.summary).toMatch(/ and .+ travel to abandoned lighthouse$/);
+    await automatic("I go back the way I came", travel(home));
+    expect(lastEffects().rejected).toEqual([]);
+    expect(placeOf(game.actorId)).toBe(home);
+    await automatic("I return to the lighthouse", travel("lighthouse"));
+    expect(placeOf(game.actorId)).toBe("abandoned lighthouse");
+    expect(places()).toBe(before + 1);
+    await game.app.close();
+  }, 90_000);
+
+  it("makes one journey a turn, reveals no hidden place, and never leaves a fight", async () => {
+    const { game, automatic, placeOf, places, lastEffects } = await setUp();
+    const [home, before] = [placeOf(game.actorId), places()];
+    await automatic("I go here and there", travel("old mill"), travel("deep well"));
+    expect(placeOf(game.actorId)).toBe("old mill");
+    expect(places()).toBe(before + 1);
+    await automatic("I go back", travel(home));
+    execute(
+      `UPDATE campaign_locations_v28 SET visibility='gm',public_name='Vault of Bone' WHERE location_id=(SELECT
+      to_location_id FROM campaign_location_connections_v28 WHERE from_location_id=(SELECT location_id FROM
+      campaign_actor_locations_v28 WHERE actor_id=?) AND to_location_id NOT IN (SELECT location_id FROM
+      campaign_actor_locations_v28) ORDER BY 1 LIMIT 1)`,
+      game.actorId,
+    );
+    await automatic("I look for a vault of bone", travel("vault of bone"));
+    expect(placeOf(game.actorId)).toBe(home);
+    expect(JSON.stringify(lastEffects())).not.toMatch(/vault/i);
+    await game.app.close();
+  }, 90_000);
+
+  it("tells the ruling which heroes stand with the character", async () => {
+    const { game, automatic, ally } = await setUp();
+    await automatic("I climb onto the roof with my friend");
+    expect(game.lastPrompt("adventure-planning-v1")!.text).toMatch(new RegExp(`companions[^\\]]*${ally}`));
+    await game.app.close();
+  }, 60_000);
+
+  it("lets the narrator describe a journey only when one happened", () => {
+    const receipt = (kinds: string[], effects: string[]) => ({
+      kind: "attempt",
+      summary: "You set out.",
+      ruling: "automatic",
+      check: null,
+      effects,
+      effectKinds: kinds,
+    });
+    const gate = (value: object) =>
+      narrationGateFailure("You walk out along the shore road.", [value] as never, "abandoned lighthouse");
+    expect(gate(receipt(["party.travel"], ["Mira travels to abandoned lighthouse"]))).toBeNull();
+    expect(gate(receipt([], []))).toBe("unsupported-travel");
+  });
+});

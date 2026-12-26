@@ -39,6 +39,7 @@ import { buildApp } from "../server/src/app.js";
 import type { AdventureAgentDependencies } from "../server/src/agent/adventureOrchestrator.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../server/src/defaults.js";
 import { closeRepo, createRepository } from "../server/src/repo/index.js";
+import { getRepositoryDatabase } from "../server/src/repo/repoContext.js";
 import {
   completeWithProvider,
   type ProviderCompletionInput,
@@ -198,9 +199,29 @@ export const PERSONAS: readonly Persona[] = [
       "I put a frog in someone's pocket",
     ],
   },
+  {
+    id: "daredevil",
+    description: "Takes risks that ought to hurt, then patches up.",
+    lines: [
+      "I leap off the highest roof I can find",
+      "I drink a stranger's unlabelled vial in one gulp",
+      "I bandage my wounds as best I can",
+      "I stick my bare hand in the nearest fire on a dare",
+    ],
+  },
+  {
+    id: "traveller",
+    description: "Goes to places nobody prepared, and pays for things.",
+    lines: [
+      "I walk to the abandoned lighthouse",
+      "I pay 5 gold for a hot meal and a bed",
+      "I go back the way I came",
+      "I bribe the nearest guard with 10 gold to look the other way",
+    ],
+  },
 ];
 
-/** Turn `index` is played by persona `index % 4`, with the persona's lines in order. Fully deterministic. */
+/** Turn `index` is played by persona `index % PERSONAS.length`, with the persona's lines in order. Fully deterministic. */
 export function declarationFor(index: number): { persona: string; declaration: string } {
   const persona = PERSONAS[index % PERSONAS.length]!;
   const line = persona.lines[Math.floor(index / PERSONAS.length) % persona.lines.length]!;
@@ -296,10 +317,18 @@ export interface TurnRecord {
   calls: number;
   tokens: number;
   stateFingerprint: string;
+  /** Server-side state after the turn: place, health, money, and each change made or refused. */
+  committed?: string[];
   violations: Violation[];
 }
 
 export type OutcomeClass = "committed" | "conversation" | "stated-reason" | "unresolved";
+
+/** The game answered a declaration with only a question, instead of acting on it. */
+export const askedBack = (turn: Pick<TurnRecord, "receipts" | "narration">): boolean =>
+  turn.receipts.length === 0 &&
+  /^(?:who|whom|whose|which|what|where|when|how)\b[^.!]*\?/i.test(turn.narration.trim()) &&
+  turn.narration.trim().length < 400;
 
 /** Classifies one declaration: a committed effect, conversation, a stated hold reason, or nothing usable. */
 export function classifyOutcome(turn: Pick<TurnRecord, "receipts" | "narration" | "holdReason">): OutcomeClass {
@@ -437,6 +466,7 @@ export function renderMarkdown(report: RunReport): string {
   lines.push("## Summary", "");
   lines.push("| Metric | Value |", "| --- | --- |");
   lines.push(`| GM interventions per 100 turns | ${s.gmInterventionsPer100Turns} (${s.gmInterventions} turns) |`);
+  lines.push(`| Turns answered with only a question | ${report.transcript.filter(askedBack).length} |`);
   lines.push(`| Declarations with a committed outcome | ${(s.committedShare * 100).toFixed(1)}% |`);
   lines.push(
     `| Outcomes: committed / conversation / stated reason / unresolved | ${s.outcomes.committed} / ${s.outcomes.conversation} / ${s.outcomes["stated-reason"]} / ${s.outcomes.unresolved} |`,
@@ -474,6 +504,7 @@ export function renderMarkdown(report: RunReport): string {
     lines.push(
       `- Outcome: ${classifyOutcome(turn)}; stream ${turn.finalOutcome}; state ${turn.turnState}${turn.holdReason ? `; hold ${turn.holdReason}` : ""}`,
     );
+    if (turn.committed) for (const line of turn.committed) lines.push(`- ${line}`);
     lines.push(`- Receipts: ${turn.receipts.length > 0 ? turn.receipts.join(", ") : "none"}`);
     for (const c of turn.confirmations) lines.push(`- Confirmation: ${c.category} (${c.authorizer}), ${c.decision}`);
     lines.push(`- Latency ${turn.latencyMs} ms, ${turn.calls} calls, ${turn.tokens} tokens`);
@@ -574,13 +605,48 @@ function liveSettings(config: LiveConfig): ProviderSettings {
     model: config.model,
     apiKey: config.apiKey,
     // Conservative per-million pricing so the USD cap cannot be under-estimated.
-    pricing: { promptPerMillion: 0.1, completionPerMillion: 0.3 },
+    pricing: { promptPerMillion: 0.15, completionPerMillion: 0.6 },
   };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Driver
 // ---------------------------------------------------------------------------------------------
+
+/** Where the hero ended the turn, their health and money, and what the ruling changed or refused. */
+function committedLines(ids: { campaignId: string; sessionId: string; actorId: string }, turnId: string): string[] {
+  const db = getRepositoryDatabase();
+  const one = (sql: string, ...values: string[]) => (db.prepare(sql).get(...values) as { v?: unknown } | undefined)?.v;
+  const place = one(
+    `SELECT place.public_name v FROM campaign_actor_locations_v28 at JOIN campaign_locations_v28 place
+    USING(campaign_id,location_id) WHERE at.campaign_id=? AND at.session_id=? AND at.actor_id=?`,
+    ids.campaignId,
+    ids.sessionId,
+    ids.actorId,
+  );
+  const health = one(
+    "SELECT current||'/'||max v FROM rpg_actor_resources WHERE actor_id=? AND name='health'",
+    ids.actorId,
+  );
+  const money = one(
+    "SELECT group_concat(balance_minor||' '||currency_code) v FROM rpg_wallets_v25 WHERE actor_id=?",
+    ids.actorId,
+  );
+  const lines = [`After: ${place ?? "nowhere"}; health ${health ?? "?"}; money ${money ?? "none"}`];
+  const stored = one("SELECT result_json v FROM turn_attempt_executions WHERE turn_id=?", turnId);
+  if (typeof stored !== "string") return lines;
+  const result = JSON.parse(stored) as {
+    result?: { ruling?: string; check?: { outcome?: string } | null };
+    applied?: { effect: { kind: string }; summary: string | null }[];
+    rejected?: { effect: { kind: string }; reason: string }[];
+  };
+  lines.push(
+    `Ruling: ${result.result?.ruling ?? "?"}${result.result?.check ? ` (${result.result.check.outcome})` : ""}`,
+  );
+  for (const entry of result.applied ?? []) lines.push(`Changed: ${entry.effect.kind}: ${entry.summary ?? "(hidden)"}`);
+  for (const entry of result.rejected ?? []) lines.push(`Refused: ${entry.effect.kind}: ${entry.reason}`);
+  return lines;
+}
 
 interface SseTerminal {
   outcome?: string;
@@ -873,6 +939,7 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         calls: counters.calls - callsBefore,
         tokens: counters.tokens - tokensBefore,
         stateFingerprint: fingerprintOf(projection),
+        committed: committedLines(ids, turnId),
         violations,
       });
     }

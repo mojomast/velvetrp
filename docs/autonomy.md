@@ -46,10 +46,11 @@ A ruling may carry these effects:
 - `actor.harm` and `actor.heal` for the acting character's wounds
 - `condition.set` and `condition.clear` for poisoned, exhausted, frightened, blinded, an injured arm or an injured leg
 - `money.pay` and `money.gain` for whole coins of the character's main currency
+- `party.travel` for going somewhere else, including places nobody prepared
 
 The guardrails are these:
 
-- Every effect is checked against a strict schema. A list holds at most six effects. A scheduled event may carry at most three effects, none of which can take or gain items, move money, change wounds or start a fight.
+- Every effect is checked against a strict schema. A list holds at most six effects. A scheduled event may carry at most three effects, none of which can take or gain items, move money, change wounds, travel or start a fight.
 - Each effect runs in its own savepoint. An invalid effect is rejected with a reason and the valid effects still apply.
 - An NPC can be made `dead` or `captured` by a ruling only through the success effects of a check. Anywhere else, including inside a scheduled event, the server drops the status.
 - Below `full`, a ruling cannot take an important item: one that is equipped, magical, or priced at 10 gold or more. Every dropped or given item counts as `important-item-loss` in the confirmation policy; this narrower definition applies only to rulings. The catalog records no rarity, so rare items are caught by their magic binding or price. The receipt says the character still has the item and asks the player to drop or give it explicitly. At `full` it is taken.
@@ -57,6 +58,9 @@ The guardrails are these:
 - Healing and gaining money need the success effects of a check. Healing works once per 60 world minutes, and a gain is at most 50.
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
+- `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey, it takes an hour, and nobody can leave during a fight. A name that matches a hidden place is refused without saying so.
+- The ruling sees the other heroes in the scene as `companions`, separately from NPCs.
+- The model is told to act on the likeliest reading. It may ask the player to clarify only when a wrong guess would cost something they cannot get back.
 - GM-only NPCs who are present are listed for the ruling only under the private label. If a ruling's summary or reason contains the name of a hidden NPC, hidden location or GM-only clock, or a GM-only fact value of 12 or more characters word for word, the server replaces that text with a neutral sentence before saving it.
 - An effect whose public text (a fact value, clock name or completion text, scheduled summary or gained item label) would publish one of those is dropped. The exception is a successful check that sets a public fact about the same subject as the secret.
 - Identifiers are checked against the campaign. Summaries use public names, never IDs. A GM-visibility effect returns no summary, so players never see it in a receipt.
