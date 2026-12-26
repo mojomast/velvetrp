@@ -6,12 +6,21 @@
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { Readable } from "node:stream";
 
 const UPSTREAM = "https://opencode.ai/inference/go/openai/v1/chat/completions";
 const key = (process.env.OPENCODE_GO_API_KEY ?? "").trim();
 if (!key) throw new Error("OPENCODE_GO_API_KEY is required");
 const session = randomUUID();
+/** One upstream request at a time, with a pause between them, so a playtest never crowds the account. */
+const GAP_MS = 1_000;
+let queue = Promise.resolve();
+const takeTurn = async () => {
+  const previous = queue;
+  let release;
+  queue = new Promise((resolve) => (release = resolve));
+  await previous;
+  return () => setTimeout(release, GAP_MS);
+};
 
 createServer(async (request, response) => {
   if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
@@ -20,10 +29,11 @@ createServer(async (request, response) => {
   }
   const abort = new AbortController();
   response.on("close", () => abort.abort());
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const release = await takeTurn();
   const started = Date.now();
   try {
-    const chunks = [];
-    for await (const chunk of request) chunks.push(chunk);
     const upstream = await fetch(UPSTREAM, {
       method: "POST",
       redirect: "error",
@@ -44,14 +54,12 @@ createServer(async (request, response) => {
       const text = await upstream.text();
       console.log(text.replaceAll(key, "[REDACTED]").slice(0, 400));
       response.end(text);
-    } else if (upstream.body)
-      Readable.fromWeb(upstream.body)
-        .on("error", () => response.destroy())
-        .pipe(response);
-    else response.end();
+    } else response.end(Buffer.from(await upstream.arrayBuffer()));
   } catch (error) {
     console.log(`relay failed: ${error instanceof Error ? error.name : "unknown"}`);
     if (!response.headersSent) response.writeHead(502);
     response.end();
+  } finally {
+    release();
   }
 }).listen(8899, "127.0.0.1", () => console.log("relay ready"));
