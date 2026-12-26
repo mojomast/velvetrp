@@ -574,7 +574,7 @@ function liveSettings(config: LiveConfig): ProviderSettings {
     model: config.model,
     apiKey: config.apiKey,
     // Conservative per-million pricing so the USD cap cannot be under-estimated.
-    pricing: { promptPerMillion: 0.1, completionPerMillion: 0.3 },
+    pricing: { promptPerMillion: 0.15, completionPerMillion: 0.6 },
   };
 }
 
