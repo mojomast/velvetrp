@@ -678,6 +678,9 @@ function fingerprintOf(projection: unknown): string {
   return createHash("sha256").update(JSON.stringify(projection)).digest("hex").slice(0, 16);
 }
 
+/** Pauses before retrying a call the provider refused for load; about five minutes in all. */
+const BUSY_WAITS_SECONDS = [15, 30, 60, 90, 120];
+
 export interface RunOptions {
   mode: "dry-run" | "live";
   turns: number;
@@ -704,7 +707,9 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
   const model = live?.model ?? DRY_RUN_MODEL;
   const settings = live ? liveSettings(live) : { ...defaultProviderSettings(), model: DRY_RUN_MODEL };
 
+  let providerBusy = false;
   const budgetReason = (): string | null => {
+    if (providerBusy) return "provider-busy";
     if (counters.calls >= options.limits.maxCalls) return "max-calls";
     if (counters.tokens >= options.limits.maxTokens) return "max-tokens";
     if (counters.usd >= options.limits.maxUsd) return "max-usd";
@@ -716,11 +721,22 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
     const stop = budgetReason();
     if (stop) throw new BudgetStop(stop);
     let result: ProviderCompletionResult;
-    try {
-      result = live ? await completeWithProvider(input) : await dryProvider(input);
-    } catch (error) {
-      counters.calls += 1;
-      throw new Error(redact((error as Error).message, secret).slice(0, 200));
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        result = live ? await completeWithProvider(input) : await dryProvider(input);
+        break;
+      } catch (error) {
+        counters.calls += 1;
+        const message = redact((error as Error).message, secret).slice(0, 200);
+        // A busy service is not the game's fault: wait for a slot, then stop rather than play blank turns.
+        if (!live || (error as { status?: number }).status !== 429) throw new Error(message);
+        const wait = BUSY_WAITS_SECONDS[attempt];
+        if (wait === undefined || budgetReason()) {
+          providerBusy = true;
+          throw new Error(message);
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+      }
     }
     counters.calls += 1;
     const usage = result.usage;
