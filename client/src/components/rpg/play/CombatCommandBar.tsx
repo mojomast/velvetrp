@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type {
+  CampaignAutonomyLevel,
   CombatActionCommandResponse,
   CombatEndCommandResponse,
   CombatEnemyTurnCommandRequest,
@@ -51,6 +52,8 @@ export interface CombatCommandBarProps {
   disabled?: boolean;
   /** The story-first table uses the shared durable combat review/recovery controller. */
   reviewInTool?: boolean;
+  /** Autopilot and full let the server run enemy turns and settle the encounter. */
+  autonomyLevel?: CampaignAutonomyLevel;
   onOpenCombat: () => void;
   onInsertDeclaration: (declaration: string) => void;
   onChanged: () => void;
@@ -71,10 +74,12 @@ export function CombatCommandBar({
   refreshKey = 0,
   disabled = false,
   reviewInTool = false,
+  autonomyLevel = "assisted",
   onOpenCombat,
   onInsertDeclaration,
   onChanged,
 }: CombatCommandBarProps) {
+  const autonomous = autonomyLevel === "autopilot" || autonomyLevel === "full";
   const active = useActiveCombat(campaignId, sessionId, api, refreshKey);
   const [pending, setPending] = useState<"complete" | "enemy" | "skip" | "takeover" | "reclaim" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -315,7 +320,12 @@ export function CombatCommandBar({
             Resume play
           </button>
         )}
-        {canManage && enemyTurn && api.resolveEnemyTurn && !reviewInTool && (
+        {canManage && autonomous && (enemyTurn || terminal) && (
+          <p className="combat-command-auto" role="status">
+            Enemies act automatically
+          </p>
+        )}
+        {canManage && enemyTurn && api.resolveEnemyTurn && !reviewInTool && !autonomous && (
           <button
             type="button"
             className="primary"
@@ -325,7 +335,7 @@ export function CombatCommandBar({
             Run enemy turn
           </button>
         )}
-        {canManage && terminal && (
+        {canManage && terminal && !autonomous && (
           <button
             type="button"
             className="primary"

@@ -1,0 +1,50 @@
+.rewind-panel {
+  display: grid;
+  gap: 0.85rem;
+}
+.rewind-panel h3,
+.rewind-panel h4,
+.rewind-panel h5,
+.rewind-panel p {
+  margin: 0;
+}
+.rewind-panel h3:focus,
+.rewind-panel h4:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.rewind-blocked {
+  border-left: 3px solid var(--danger);
+  padding-left: 0.75rem;
+  color: var(--text);
+}
+.rewind-problem {
+  border-left: 3px solid var(--danger);
+  padding-left: 0.75rem;
+}
+.rewind-status:empty {
+  display: none;
+}
+.rewind-confirm {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.9rem;
+  display: grid;
+  gap: 0.6rem;
+  background: var(--surface);
+}
+.rewind-confirm ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.2rem;
+}
+.rewind-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.rewind-last ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}

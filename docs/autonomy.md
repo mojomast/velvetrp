@@ -1,0 +1,140 @@
+# Autonomy and the living world
+
+This page describes how the AI runs a campaign without a human game master, and how player actions change the world.
+
+## Autonomy levels
+
+Each campaign has one autonomy level. A campaign with no stored setting is `assisted`.
+
+- **assisted** keeps the original behaviour. A free-form declaration that no advertised tool covers is held with a short reason.
+- **autopilot** rules on free-form attempts, plays enemies and allied heroes, ends fights, runs Director beats, and asks for confirmation only before item loss or gifts (a ruling, which cannot ask, refuses to take an important item), abandoning a quest, character progression, consuming an item that has no supported effect, and GM overrides.
+- **full** does the same and asks only before GM overrides and no-effect consumes.
+
+Only the GM can change the level. The repository reads it from the database for every proposal; callers and the model cannot supply it. `maxBeatsPerTurn` (0 to 5, default 1) caps the Director beats that follow a turn. A Quick adventure starts at `autopilot` with the AI Director on.
+
+## What happens in a turn
+
+The attempt lane runs only in a campaign that is not `assisted`. Routine observation such as "I look around" is never ruled on.
+
+1. **Attack declarations come first.** A declaration that names a valid target starts combat before planning, at every level. An attack the server refuses is held with a player-readable reason, unless the initiator is not authorized; then the turn continues unchanged. Throwing, tossing, hurling, flinging or lobbing something at a target is an attack only when the thing is a weapon or a hard or harmful object (a knife, rock, mug, chair or torch, for example). A thrown rope or coin is left to the ruling.
+2. **Exact tools are offered, minus raw dice.** The planner keeps the exact tools. The raw check and dice tools are withheld unless the declaration explicitly asks to roll. The same request also offers `submit_attempt_ruling` with the scene data.
+3. **The planner answers.** It calls an exact tool, submits a ruling, or stops for talk. An exact action beside a ruling wins; a ruling beside a read wins. The deterministic rest and commerce follow-ons also outrank a ruling.
+4. **The fallback ruling.** If the planner answered a concrete action with prose or an unusable ruling, the server makes one more structured call that is forced to answer with `submit_attempt_ruling`. Questions, talk and routine observation never cost a second call. The ruling sees the declaration, the scene, the actor sheet, the player-safe world state and, labelled as private, the GM facts. The ruling is one of `conversation`, `automatic`, `check`, `impossible` or `clarify`, with a summary, a reason, an optional list of steps, a check shape and separate effect lists for success and failure.
+5. **The ruling is saved before any dice are rolled.** A stored ruling is never asked for again, so a resumed turn continues from it.
+6. **The server rolls.** Any model-supplied totals, DCs or modifiers are discarded. An `automatic` ruling uses the success list.
+7. **The effects commit.** The matching effects and the result commit in one transaction. A repeated commit for the same turn replays the stored result.
+8. **Narration.** The narration step receives the attempt receipt and the current world state. A `conversation` ruling commits nothing and falls through to ordinary conversation narration. An `impossible` or `clarify` ruling becomes a hold with its reason.
+9. **New details.** The narration call of an original turn may list up to four new minor details (`newDetails`), recorded as public facts only when that same response supplies the accepted narration. Malformed entries are dropped. It never supersedes an existing fact and never blocks or fails the turn.
+
+A request re-plans a superseded proposal at most three times, then holds.
+
+If the ruling call fails, times out or returns something unusable, the turn keeps the old hold. The turn is never failed because of it.
+
+## Effects and guardrails
+
+A ruling may carry these effects:
+
+- `fact.set` and `fact.retract` for facts about an NPC, location, item, route, faction, quest, actor or the campaign
+- `entity.status` for NPCs, locations, routes and shops
+- `npc.attitude` for affinity, trust and fear changes of up to 20 points
+- `npc.move` to move an NPC to a location or out of the scene
+- `item.take` and `item.gain` for carried mundane items
+- `clock.create` and `clock.advance`
+- `event.schedule` for a later consequence
+- `time.advance` for elapsed world time
+- `encounter.start` and `encounter.end` for combat
+- `actor.harm` and `actor.heal` for the acting character's wounds
+- `condition.set` and `condition.clear` for poisoned, exhausted, frightened, blinded, an injured arm or an injured leg
+- `money.pay` and `money.gain` for whole coins of the character's main currency
+
+The guardrails are these:
+
+- Every effect is checked against a strict schema. A list holds at most six effects. A scheduled event may carry at most three effects, none of which can take or gain items, move money, change wounds or start a fight.
+- Each effect runs in its own savepoint. An invalid effect is rejected with a reason and the valid effects still apply.
+- An NPC can be made `dead` or `captured` by a ruling only through the success effects of a check. Anywhere else, including inside a scheduled event, the server drops the status.
+- Below `full`, a ruling cannot take an important item: one that is equipped, magical, or priced at 10 gold or more. Every dropped or given item counts as `important-item-loss` in the confirmation policy; this narrower definition applies only to rulings. The catalog records no rarity, so rare items are caught by their magic binding or price. The receipt says the character still has the item and asks the player to drop or give it explicitly. At `full` it is taken.
+- The model names how bad a wound is; the server rolls it as a share of maximum health: minor 5-15%, moderate 15-35%, serious 35-65%, deadly 65-120%. A ruling always leaves at least 1 hit point, at every level, so only combat can bring a character down. It cannot change wounds during a fight.
+- Healing and gaining money need the success effects of a check. Healing works once per 60 world minutes, and a gain is at most 50.
+- A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.
+- A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
+- GM-only NPCs who are present are listed for the ruling only under the private label. If a ruling's summary or reason contains the name of a hidden NPC, hidden location or GM-only clock, or a GM-only fact value of 12 or more characters word for word, the server replaces that text with a neutral sentence before saving it.
+- An effect whose public text (a fact value, clock name or completion text, scheduled summary or gained item label) would publish one of those is dropped. The exception is a successful check that sets a public fact about the same subject as the secret.
+- Identifiers are checked against the campaign. Summaries use public names, never IDs. A GM-visibility effect returns no summary, so players never see it in a receipt.
+- In an attempt, NPC effects apply only to NPCs present in the scene, and attitude changes apply to the acting character.
+- The model never supplies dice, totals or DCs.
+- The attempt row moves from `ruled` to `committed` once and is never deleted. Reconciliation facts are always stored as minor and public.
+
+## World facts, statuses, clocks and events
+
+**Facts** have a subject, a predicate, a value, a visibility and a significance. Each subject and predicate has at most one active fact. Setting a fact supersedes the previous one, and retracting one supersedes it too. Rows are never deleted.
+
+**Statuses** are kept per entity. An NPC can be `alive`, `dead`, `captured` or `fled`. A missing row means the first value of its kind. When an NPC stops being alive, it leaves every room where it was present, its bound shops close, and a major fate fact is written. The fact is public unless the NPC is hidden.
+
+**Clocks** have 2 to 12 segments and advance by 1 to 3 at a time. Completing a clock writes a major fact named after it, with the clock's completion text. A clock with a minutes-per-segment setting also advances as world time passes.
+
+**Scheduled events** wait a set number of minutes. When `time.advance` passes their due time, each fires once.
+
+Travel, rests, Director beats and `time.advance` all move world time. The server ticks clocks and events once for each stretch of elapsed time.
+
+The player-facing projection holds at most 40 facts, 20 statuses, 8 clocks and 3 recent summaries, within 6,000 bytes. The player view never includes GM rows. Facts about the current location, the acting character and the NPCs present are ranked first.
+
+## Party defeat
+
+When no allied hero is left standing in an autonomous campaign, the server ends the fight. If any hero survives, eight hours pass, survivors wake with 1 hit point, and a major public fact records the defeat. If every hero is dead, a major fact records that instead.
+
+At every level, a dead character's declaration returns the `campaign-over-for-character` hold, which asks the player to create or choose another character.
+
+## Director beats
+
+After a completed original turn in an autonomous campaign, with the Director in `ai` mode and no active encounter, the server runs up to `maxBeatsPerTurn` beats in the background, but only when there is something to do. The trigger is read from the database without a model call:
+
+- the scene was never opened
+- world time advanced, or a clock or scheduled event completed
+- a major fact or an entity status changed (not by the Director itself)
+- the party arrived somewhere
+- a fight finished and its outcome was recorded
+- a lull: two consecutive turns with no committed change since the last beat
+
+Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. A lull beat is skipped for a turn after two ambient-only beats in a row.
+
+Every 12 completed turns the server writes a scene summary, and every eight scene summaries it writes an arc summary. Both have a plain deterministic fallback. The newest summaries appear in later prompts.
+
+## HTTP endpoints
+
+- `GET /api/rpg/v1/campaigns/:campaignId/autonomy` returns the level, beats per turn and revision.
+- `PUT /api/rpg/v1/campaigns/:campaignId/autonomy` takes `{ level, maxBeatsPerTurn, expectedRevision }`. A stale revision returns `409 RPG_AUTONOMY_STALE`.
+- `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection.
+- `GET /api/rpg/v1/campaigns/:campaignId/commands/:commandId/receipt` returns a public receipt. For an attempt, it returns the summary, ruling, check and public effect summaries.
+
+The full contract is in the [API reference](api.md).
+
+## Combat on autopilot
+
+- Enemy turns and allied heroes play until the declaring hero has a real decision, up to 24 steps per call. A dying hero's death saves are rolled automatically.
+- An allied hero is played for its person only if nobody controls it, the declaring player controls it, or the GM or owner controls it and that hero has never declared a turn in this room. Otherwise the fight waits. Another player who declares an action meanwhile is told whose turn it is.
+- The hero's turn ends once their action is spent, so any unused bonus action or movement is forfeited.
+- When a fight ends, rewards are claimed once and a defeated NPC is marked dead.
+- Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.
+- A thinking enemy at a quarter of its hit points or less, whose side is outnumbered or has lost its leader, makes one server-rolled morale check (d20, 10 or more holds). On a failure it flees, or surrenders if it is the last one standing. A surrender ends the fight with the enemy alive; only defeated enemies pay rewards. Mindless creatures never break, and beasts only flee, and only with a way out.
+- Enemies do not move on the tactical map: the engine has no movement command for them.
+- Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check, and a ruling can never kill an opponent outright.
+
+## Known limits
+
+- Facts, statuses, clocks and scheduled events have no timeline column, so a timeline fork does not rewind them. World effect commands and scene summaries do carry a timeline.
+- A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
+- Campaign export leaves out world state.
+- `VELVET_FALLBACK_MODEL` applies only to a Director beat started by autopilot whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
+- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
+- A journey that stops at a hazard waits for the player to continue it.
+
+## Running the autonomy playtest
+
+`npm run playtest:autonomy` plays a Quick Adventure on autopilot in an isolated temporary data directory and judges it with deterministic invariants. It is a tool for the owner, not a CI test.
+
+- `npm run playtest:autonomy -- --dry-run --turns=8` uses a scripted provider. It makes no network call and reads no credential, so it checks the harness and the report only.
+- `PROXY_API_KEY=... npm run playtest:autonomy -- --live --turns=30` uses your own model. `--live` is required; without it, or with both flags, the script exits before any call. The key comes from `PROXY_API_KEY` or the existing proxy key file, and it is never printed or written to the report. `PROXY_BASE_URL` and `PROXY_MODEL` select the endpoint and model.
+- Caps stop the run at the next call or turn boundary: `--max-calls` (default 120), `--max-tokens` (800000), `--max-usd` (2, estimated), `--max-minutes` (30), and `--turns` (default 30, at most 200).
+- Output is `PATH.md` and `PATH.json` (`--out=PATH`, default under the OS temp directory). They hold GM interventions per 100 turns, the share of declarations with a committed outcome, stated hold reasons, contradictions, invariant violations, the longest run with no state change, model calls and tokens per turn, latency percentiles, and the full transcript. `--keep-data` keeps the temporary database for inspection.
+
+Declarations come from four personas (quest-giver killer, plot ignorer, talker, prankster) in a fixed order. The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.

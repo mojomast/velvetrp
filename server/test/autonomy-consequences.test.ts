@@ -1,0 +1,199 @@
+/** What a declaration costs: strangers who answer, wounds, lasting conditions and money. */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { WorldEffect } from "@velvet/contracts";
+import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
+import { closeRepo } from "../src/repo/index.js";
+import { hamperedMode } from "../src/repo/worldState/actorCondition.js";
+import { narrationGateFailure } from "../src/routes/rpg/v1/adventureTurns.js";
+import { LongrunGame, execute, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
+import { useTmpDataDir } from "./helpers.js";
+
+useTmpDataDir();
+beforeEach(() => {
+  for (const flag of ["CAMPAIGN", "MECHANICS", "COMBAT"]) process.env[`FEATURE_RPG_${flag}`] = "true";
+});
+afterEach(async () => {
+  await settleAutopilotBackground();
+  for (const flag of ["CAMPAIGN", "MECHANICS", "COMBAT"]) delete process.env[`FEATURE_RPG_${flag}`];
+  closeRepo();
+});
+
+async function start(level: "autopilot" | "full" = "full") {
+  const game = new LongrunGame();
+  await game.start();
+  execute("UPDATE campaign_autonomy SET level=? WHERE campaign_id=?", level, game.campaignId);
+  const automatic = (text: string, ...effects: WorldEffect[]) =>
+    game.play(text, { tag: "x", ruling: { kind: "automatic", summary: "You try it.", onSuccess: () => effects } });
+  const certainCheck = (text: string, ...effects: WorldEffect[]) =>
+    game.play(text, {
+      tag: "x",
+      ruling: {
+        kind: "check",
+        summary: "You try it.",
+        check: { ability: "wisdom", skill: null, difficulty: "medium", mode: "normal" },
+        onSuccess: () => effects,
+        onFailure: () => effects,
+      } as RulingSpec,
+    });
+  const health = () =>
+    query<{ current: number; max: number }>(
+      "SELECT current,max FROM rpg_actor_resources WHERE actor_id=? AND name='health'",
+      game.actorId,
+    )[0]!;
+  const gold = () =>
+    query<{ n: number }>("SELECT balance_minor n FROM rpg_wallets_v25 WHERE actor_id=?", game.actorId)[0]?.n ?? 0;
+  const facts = () =>
+    query<{ predicate: string }>(
+      "SELECT predicate FROM world_facts WHERE subject_id=? AND superseded_at IS NULL",
+      game.actorId,
+    ).map((row) => row.predicate);
+  const lastEffects = () =>
+    JSON.parse(
+      query<{ json: string }>("SELECT result_json json FROM turn_attempt_executions ORDER BY rowid DESC LIMIT 1")[0]!
+        .json,
+    ) as { applied: { summary: string }[]; rejected: { reason: string; playerNotice?: string }[] };
+  const attitude = () => query("SELECT trust FROM campaign_npc_relationships_v32 WHERE actor_id=?", game.actorId);
+  return { game, automatic, certainCheck, health, gold, facts, lastEffects, attitude };
+}
+
+describe("a stranger answers", () => {
+  it("introduces the person and lets the same turn reach the narrator with the question", async () => {
+    const { game } = await start();
+    const before = query("SELECT npc_id FROM campaign_npcs_v28").length;
+    const turn = await game.play("I ask the stable boy his name", {
+      tag: "talk",
+      ruling: { kind: "conversation", summary: "You ask." },
+    });
+    const names = query<{ name: string }>("SELECT public_name name FROM campaign_npcs_v28").map((row) => row.name);
+    expect(names).toHaveLength(before + 1);
+    expect(names).toContain("stable boy");
+    expect(turn.narration).not.toMatch(/a new face appears/i);
+    expect(game.lastPrompt("adventure-planning-v1")!.text).toContain("stable boy");
+    await game.app.close();
+  }, 60_000);
+});
+
+describe("wounds", () => {
+  it("rolls harm on the server, says so, and never kills", async () => {
+    const { game, automatic, health, lastEffects } = await start();
+    const { max } = health();
+    await automatic("I leap from the tower", { kind: "actor.harm", severity: "serious" });
+    const after = health().current;
+    expect(after).toBeLessThan(max);
+    expect(after).toBeGreaterThanOrEqual(1);
+    expect(lastEffects().applied[0]!.summary).toContain(`loses ${max - after} hit points (${after} of ${max} left)`);
+    for (let index = 0; index < 4; index++)
+      await automatic("I leap from the tower again", { kind: "actor.harm", severity: "deadly" });
+    expect(health().current).toBe(1);
+    expect(lastEffects().rejected[0]!.playerNotice).toMatch(/barely standing/);
+    await game.app.close();
+  }, 60_000);
+
+  it("heals only on a check, and only once an hour", async () => {
+    const { game, automatic, certainCheck, health, lastEffects } = await start();
+    execute("UPDATE rpg_actor_resources SET current=1 WHERE actor_id=? AND name='health'", game.actorId);
+    await automatic("I bandage my wounds", { kind: "actor.heal", amount: "minor" });
+    expect(health().current).toBe(1);
+    let healed = 1;
+    // Only a success may heal, so try until the honest dice allow it.
+    for (let index = 0; index < 40 && healed === 1; index++) {
+      await certainCheck("I bandage my wounds", { kind: "actor.heal", amount: "minor" });
+      healed = health().current;
+    }
+    expect(healed).toBeGreaterThan(1);
+    for (let index = 0; index < 40 && !lastEffects().rejected.length; index++)
+      await certainCheck("I bandage them again", { kind: "actor.heal", amount: "minor" });
+    expect(lastEffects().rejected[0]!.playerNotice).toMatch(/already been tended/);
+    expect(health().current).toBe(healed);
+    await game.app.close();
+  }, 120_000);
+
+  it("is stated truthfully by the narrator, or not at all", () => {
+    const receipt = {
+      kind: "attempt" as const,
+      summary: "You leap from the tower.",
+      ruling: "automatic" as const,
+      check: null,
+      effects: ["Mira loses 4 hit points (6 of 10 left)"],
+      effectKinds: ["actor.harm" as const],
+      occurredAt: "2036-01-01T00:00:00.000Z",
+    };
+    const gate = (text: string) => narrationGateFailure(text, [receipt] as never);
+    expect(gate("You leap from the tower and Mira loses 4 hit points, with 6 of 10 left.")).toBeNull();
+    expect(gate("You leap from the tower and Mira loses 9 hit points.")).toBe("unsupported-vitals");
+  });
+});
+
+describe("lasting conditions", () => {
+  it("makes checks harder until time cures it, and an early cure cancels the timer", async () => {
+    const { game, automatic, facts, lastEffects } = await start();
+    const poison: WorldEffect = { kind: "condition.set", actorId: "invented", condition: "poisoned", minutes: 60 };
+    await automatic("I drink the murky vial", poison);
+    expect(facts()).toContain("condition-poisoned");
+    await automatic("I look for shade", { kind: "condition.clear", actorId: "invented", condition: "poisoned" });
+    expect(facts()).not.toContain("condition-poisoned");
+    expect(query("SELECT 1 FROM world_scheduled_events WHERE status='pending'")).toEqual([]);
+    await automatic("I drink the murky vial", poison);
+    await automatic("I drink it once more", poison);
+    expect(lastEffects().rejected[0]!.reason).toMatch(/already/);
+    expect(game.lastPrompt("adventure-planning-v1")!.text).toMatch(/conditions\\*":\[\\*"poisoned/);
+    await automatic("I wait it out", { kind: "time.advance", minutes: 90 });
+    expect(facts()).not.toContain("condition-poisoned");
+    await game.app.close();
+  }, 60_000);
+
+  it.each([
+    [["poisoned"], "charisma", "normal", "disadvantage"],
+    [["poisoned"], "charisma", "advantage", "normal"],
+    [["injured-leg"], "dexterity", "normal", "disadvantage"],
+    [["injured-leg"], "wisdom", "normal", "normal"],
+    [[], "wisdom", "advantage", "advantage"],
+  ] as const)("%s hampers %s from %s to %s", (conditions, ability, mode, expected) => {
+    expect(hamperedMode(conditions, ability, mode)).toBe(expected);
+  });
+});
+
+describe("money", () => {
+  const purse = (actorId: string, amount: number) =>
+    execute("UPDATE rpg_wallets_v25 SET balance_minor=? WHERE actor_id=?", amount, actorId);
+
+  it("takes the coins, and grants nothing the character cannot pay for", async () => {
+    const { game, automatic, gold, facts, lastEffects } = await start();
+    purse(game.actorId, 15);
+    const key: WorldEffect = { kind: "item.gain", label: "gate key", quantity: 1 };
+    await automatic("I bribe the porter with 10 gold", key, { kind: "money.pay", amount: 10 });
+    expect(gold()).toBe(5);
+    expect(facts()).toContain("carries-gate-key");
+    await automatic(
+      "I buy a horse",
+      { kind: "item.gain", label: "grey horse", quantity: 1 },
+      { kind: "money.pay", amount: 40 },
+    );
+    expect(gold()).toBe(5);
+    expect(facts()).not.toContain("carries-grey-horse");
+    expect(lastEffects().rejected[0]!.playerNotice).toMatch(/cannot pay 40/);
+    expect(query("SELECT delta_minor d FROM rpg_currency_ledger_v25 WHERE reason='ruled-payment'")).toEqual([
+      { d: -10 },
+    ]);
+    await game.app.close();
+  }, 60_000);
+
+  it("asks before a large payment the player did not name, below full", async () => {
+    const { game, automatic, gold, lastEffects } = await start("autopilot");
+    purse(game.actorId, 2000);
+    await automatic("I hire the whole crew", { kind: "money.pay", amount: 1500 });
+    expect(gold()).toBe(2000);
+    expect(lastEffects().rejected[0]!.playerNotice).toMatch(/Nothing was paid.*1500/);
+    await automatic("I pay 1,500 gold to hire the whole crew", { kind: "money.pay", amount: 1500 });
+    expect(gold()).toBe(500);
+    await game.app.close();
+  }, 60_000);
+
+  it("never hands out money without a successful check", async () => {
+    const { game, automatic, gold } = await start();
+    const before = gold();
+    await automatic("I find a purse of gold", { kind: "money.gain", amount: 50 });
+    expect(gold()).toBe(before);
+    await game.app.close();
+  }, 60_000);
+});

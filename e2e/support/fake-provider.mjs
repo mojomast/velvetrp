@@ -34,6 +34,28 @@ function hasToolResult(messages, name) {
   return (messages ?? []).some((message) => message?.role === "tool" && ids.has(message.tool_call_id));
 }
 
+/** Sends the narration tool call the way providers do: its JSON arguments split across chunks. */
+function streamNarrationCall(response, id) {
+  response.writeHead(200, { "Content-Type": "text/event-stream" });
+  const send = (delta, finish = null, usage) =>
+    response.write(
+      `data: ${JSON.stringify({
+        id: "chatcmpl-e2e",
+        object: "chat.completion.chunk",
+        model: "velvet-e2e-model",
+        choices: [{ index: 0, delta, finish_reason: finish }],
+        ...(usage ? { usage } : {}),
+      })}\n\n`,
+    );
+  const args = JSON.stringify({ narration: replyText });
+  const head = { index: 0, id, type: "function", function: { name: "submit_adventure_narration", arguments: "" } };
+  send({ role: "assistant", content: null, tool_calls: [head] });
+  for (let at = 0; at < args.length; at += 12)
+    send({ tool_calls: [{ index: 0, function: { arguments: args.slice(at, at + 12) } }] });
+  send({}, "tool_calls", { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 });
+  response.end("data: [DONE]\n\n");
+}
+
 const server = createServer((request, response) => {
   if (request.method === "GET" && request.url === "/health") {
     response.writeHead(200, { "Content-Type": "application/json" });
@@ -64,8 +86,11 @@ const server = createServer((request, response) => {
       response.writeHead(400).end();
       return;
     }
-    if (!streaming) {
-      response.writeHead(200, { "Content-Type": "application/json" });
+    // Campaign narration streams its forced tool call; every other streaming request is plain chat.
+    const streamsNarration =
+      streaming && (parsed.tools ?? []).some((tool) => tool?.function?.name === "submit_adventure_narration");
+    if (!streaming || streamsNarration) {
+      if (!streamsNarration) response.writeHead(200, { "Content-Type": "application/json" });
       if ((parsed.tools ?? []).some((tool) => Object.prototype.hasOwnProperty.call(tool?.function ?? {}, "strict"))) {
         response.writeHead(400).end();
         return;
@@ -95,6 +120,10 @@ const server = createServer((request, response) => {
           return;
         }
         narrationResponses += 1;
+        if (streamsNarration) {
+          streamNarrationCall(response, `e2e-narration-${narrationResponses}`);
+          return;
+        }
         response.end(
           completion({
             content: null,

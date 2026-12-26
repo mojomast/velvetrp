@@ -144,8 +144,13 @@ export const adventureNarrationHoldReasonSchema = z.enum([
   "location-mismatch",
   "already-at-location",
   "pending-compound-step",
+  "attempt-impossible",
+  "attempt-clarify",
   "no-advertised-match",
   "unknown-person",
+  "combat-refused",
+  "combat-waiting",
+  "campaign-over-for-character",
 ]);
 /** Closed narration outcome vocabulary used by playtests to separate holds from gate failures. */
 export const adventureNarrationOutcomeSchema = z.enum([
@@ -313,6 +318,14 @@ export const adventureTurnNarrationDeltaEventSchema = streamEnvelope(
   "narration_delta",
   z.object({ text: z.string().min(1).max(8_000) }).strict(),
 );
+/**
+ * Additive, display-only preview of narration still being generated: the whole accepted text so far, which
+ * replaces any earlier preview. Never persisted or replayed; `narration_delta` alone is authoritative.
+ */
+export const adventureTurnNarrationPreviewEventSchema = streamEnvelope(
+  "narration_preview",
+  z.object({ text: z.string().min(1).max(8_000) }).strict(),
+);
 /** Maximum advertised affordances carried by one choice event. */
 export const MAX_ADVENTURE_AFFORDANCES = 12;
 /** Closed family vocabulary for advertised, server-authored affordances. */
@@ -377,6 +390,7 @@ export const adventureTurnStreamEventSchema = z.discriminatedUnion("type", [
   adventureTurnConfirmationRequiredEventSchema,
   adventureTurnMechanicsCommittedEventSchema,
   adventureTurnNarrationDeltaEventSchema,
+  adventureTurnNarrationPreviewEventSchema,
   adventureTurnChoiceEventSchema,
   adventureTurnTerminalEventSchema,
 ]);

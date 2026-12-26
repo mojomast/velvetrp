@@ -12,6 +12,8 @@ import {
 } from "@velvet/contracts";
 import { getM15ActorRevision, m15Authorized, type M15Dependencies } from "./actorResourceRepo.js";
 import type { EconomyRepository } from "./economyRepo.js";
+import { EconomyConflictError } from "./economy/economyWriteRepo.js";
+import { shopClosedReason } from "./worldState/worldEntityStatus.js";
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 type Scope = {
@@ -135,7 +137,8 @@ function visibleVendors(db: DatabaseDriver.Database, s: Scope): any[] {
   WHERE binding.campaign_id=? AND (location.visibility='public' OR EXISTS(SELECT 1 FROM campaign_location_discoveries_v28 discovery WHERE discovery.campaign_id=binding.campaign_id AND discovery.actor_id=? AND discovery.location_id=presence.location_id))
   ORDER BY npc.public_name,shop.name,binding.npc_id`,
     )
-    .all(s.sessionId, s.actorId, s.sessionId, s.campaignId, s.actorId) as any[];
+    .all(s.sessionId, s.actorId, s.sessionId, s.campaignId, s.actorId)
+    .filter((vendor: any) => shopClosedReason(db, s.campaignId, vendor.shop_id) === null) as any[];
 }
 function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{ public: Public; plan: Plan }> {
   const output: Array<{ public: Public; plan: Plan }> = [],
@@ -583,7 +586,7 @@ export function createAdventureCommerceRepository(
               )
               .get(turnId, proposalId) as any,
             s = scope(db, principal, turnId);
-          if (!bound || !s || !bound.requires_confirmation || bound.decision !== "approved")
+          if (!bound || !s || (bound.requires_confirmation && bound.decision !== "approved"))
             throw new Error("commerce proposal is not executable");
           const args = JSON.parse(bound.arguments_json),
             selection = adventureCommerceSelectionSchema.parse({ candidateId: args.candidateId, digest: args.digest });
@@ -593,6 +596,8 @@ export function createAdventureCommerceRepository(
             plan = JSON.parse(bound.private_json) as Plan;
           if (s.revision !== plan.sourceRevision || plan.expiresAt <= deps.clock.now().toISOString())
             throw new Error("commerce quote is stale");
+          const closed = shopClosedReason(db, s.campaignId, plan.shopId);
+          if (closed) throw new EconomyConflictError(closed);
           if (!visibleVendors(db, s).some((value) => value.shop_id === plan.shopId))
             throw new Error("vendor is no longer visible");
           const before = (

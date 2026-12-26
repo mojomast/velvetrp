@@ -329,16 +329,22 @@ describe("Campaign DM controls", () => {
     await waitFor(() => expect(api.commandCampaignDmMode).toHaveBeenCalledOnce());
     expect(api.commandCampaignDmBeat).toHaveBeenCalledOnce();
   });
-  it("does not resume planning on mount or focus and leaves unknown outcomes locked", async () => {
-    const { props, api } = fixture("ai", [{ ...run, state: "unknown" }]);
-    localStorage.setItem("velvet.dm.v1:campaign:room", JSON.stringify({ kind: "run", runId: "run" }));
+  it("never repeats an unknown outcome, and lets play go on", async () => {
+    const { props, api } = fixture("ai", [
+      { ...run, state: "completed" },
+      { ...run, runId: "run-2", intent: "continue", state: "unknown" },
+    ]);
+    localStorage.setItem("velvet.dm.v1:campaign:room", JSON.stringify({ kind: "run", runId: "run-2" }));
+    vi.mocked(api.getCampaignDmRun).mockResolvedValue({ ...run, runId: "run-2", intent: "continue", state: "unknown" });
     render(<CampaignDmPanel {...props} />);
-    await screen.findByText(/An outcome is unknown/);
+    await screen.findByText(/its outcome is unknown. It will not be repeated/);
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(api.commandCampaignDmBeat).not.toHaveBeenCalled();
     expect(api.resumeCampaignDmRun).not.toHaveBeenCalled();
     expect(screen.queryByText("Resume saved run")).toBeNull();
-    expect(props.onLockChange).toHaveBeenLastCalledWith(true);
+    // One unanswered model call must not end the game: the composer unlocks and a new scene can be asked for.
+    await waitFor(() => expect(props.onLockChange).toHaveBeenLastCalledWith(false));
+    expect((screen.getByText("Continue scene") as HTMLButtonElement).disabled).toBe(false);
   });
   it("binds continue evidence only when supplied and prevents a second opening", async () => {
     const { props, api } = fixture("ai", [{ ...run, state: "completed" }]);

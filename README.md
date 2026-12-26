@@ -154,6 +154,7 @@ The [worldbuilding guide](docs/campaign-generation.md) explains stage minimums, 
 | **World and social systems** | Directed travel, actor placement and camp, NPC placement, factions and reputation, quests and objectives, clues/story graphs, present-vendor commerce, bilateral trade, and companion creation/grant administration. |
 | **Campaign management** | Lifecycle and settings, room attachment/detachment, membership records, timelines, checkpoints, recaps, history, import/export, and immutable content-pack publication/pinning. |
 | **AI controls** | Optional human/AI Director, proposal review and takeover, bounded tool execution, prompt studio, provider settings, token usage, cost estimates, and deterministic recovery. |
+| **Autonomous play** | Per-campaign autonomy: `assisted`, `autopilot`, or `full`. On autopilot the AI rules on free-form attempts, plays enemies, ends fights, moves the story on, and records lasting facts, deaths, and deadlines; owners and GMs can rewind to a checkpoint. New Quick Adventures start on autopilot. See [Autonomy](docs/autonomy.md). |
 | **Optional presentation** | Self-hosted scene illustrations and OmniVoice narration with persistent narrator/NPC casting, captions, and explicit playback controls. Both require separate configuration. |
 
 ### Optional integrations
@@ -270,7 +271,7 @@ Interrupted durable operations reconcile against saved state instead of blindly 
 | `e2e/` | Deterministic and opt-in live browser workflows |
 | `docs/` | Product guides, API, operations, architecture, research, and roadmap |
 
-The [API reference](docs/api.md) owns the full contract: **185 counted** explicit trusted-local RPG operations plus feature discovery, excluding implicit HEAD aliases.
+The [API reference](docs/api.md) owns the full contract: **189 counted** explicit trusted-local RPG operations plus feature discovery, excluding implicit HEAD aliases.
 
 ## Data and privacy
 
@@ -287,7 +288,7 @@ Development databases are kept, not deleted, when the schema changes. Back up an
 Velvet is an actively developed MVP with real playable systems and explicit limits:
 
 - **Preparation still matters.** A completed generated world needs a character, an attached room, and activation/startup preparation. Item and monster concepts bind to exact catalog definitions or stay inert; accepting them does not grant inventory or spawn combat.
-- **Free-form intent exceeds the current tool set.** The adventure agent executes only advertised actions. NPC attack/combat initiation and short-rest declarations remain observed gaps in live evaluation even though explicit encounter/rest controls exist.
+- **Free-form intent exceeds the current tool set.** In assisted campaigns the adventure agent executes only advertised actions, and other free-form declarations are held. Declared NPC attacks start combat and declared short rests become confirmation proposals through server paths. On autopilot and above, the AI rules on the remaining attempts, within a fixed set of world effects; see [autonomy](docs/autonomy.md).
 - **SRD execution is partial.** Catalog coverage does not imply every spell, class feature, or rules interaction is implemented. Multiclass progression and other exclusions are recorded in the coverage inventory.
 - **Memory and recovery are bounded.** Recall is source-filtered and size-limited, not an omniscient semantic memory. Worldbuilding journals survive same-tab reloads, not cross-device recovery. Legacy chat recovery uses transcript snapshots rather than a durable operation-status endpoint.
 - **Some product scope remains open.** Delegated companion grant exercise/dismissal, Discord/VTT adapters, and simultaneous encounters remain follow-up work. The current policy layer is limited and is not a comprehensive moderation system.

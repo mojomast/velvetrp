@@ -136,6 +136,13 @@ deterministically from the declared name tokens; only the actor's accepted publi
 location and its public factions supply placement context
 (`freeformNpcRepo.ts:241-248`, `:339-357`).
 
+The person phrase stops at the first request, question or pronoun word, and a
+trailing lower-case adverb is dropped: "I ask the stable boy his name" introduces a
+stable boy, and "I greet the innkeeper warmly" an innkeeper. Pronouns, "everyone" and
+"the crowd" introduce nobody. In an autonomous campaign the turn continues with the
+new person in the scene, so they can answer; an assisted campaign still ends the turn
+with a notice that they have appeared.
+
 Materialization writes a public `npc` persona and a separate GM-only `lore`
 artifact, and returns `npcId`, `draftId`, `contentReceiptId`, and
 `gmGoalsArtifactKey` (`freeformNpc.ts:81-97`, `freeformNpcRepo.ts:446-497`). The

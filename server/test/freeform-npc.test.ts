@@ -153,6 +153,28 @@ describe("freeform npc classification", () => {
   });
 });
 
+describe("names taken from a declaration", () => {
+  it.each([
+    ["I ask the stable boy his name", "stable boy"],
+    ["I greet the innkeeper warmly", "innkeeper"],
+    ["I ask the child why she is crying", "child"],
+    ["I ask the old fisherman where the wreck lies", "old fisherman"],
+    ["I greet the guard captain", "guard captain"],
+    ["I talk to the hooded woman by the fire", "hooded woman"],
+    ["I greet Emily", "Emily"],
+    ["I speak with Sister Emily", "Sister Emily"],
+  ])("%s introduces %s", (text, name) => {
+    expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: true, name });
+  });
+
+  it.each(["I greet everyone", "I ask him about the road", "I greet the crowd by the gate"])(
+    "%s introduces nobody",
+    (text) => {
+      expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: false, reason: "no-npc-intent" });
+    },
+  );
+});
+
 describe("freeform npc materialization", () => {
   it("materializes a public persona with a durable receipt and a separate GM-only goals artifact", async () => {
     const f = await dmFixture();

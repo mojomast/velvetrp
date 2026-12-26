@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { timelineLineage, visibleDirectorRunSql } from "../repo/campaign/timelineLineage.js";
 import type { Repository } from "../repo/index.js";
 import { VoiceError, type Source, type SourceReader } from "./service.js";
 const PRINCIPAL = "local-owner";
@@ -23,10 +24,10 @@ export function createVoiceSourceReader(repo: Repository, db: Database.Database)
       if (kind === "dm") {
         const row = db
           .prepare(
-            `SELECT run.session_id FROM dm_runs run JOIN campaigns c ON c.id=run.campaign_id
-     WHERE run.run_id=? AND run.campaign_id=? AND run.timeline_id=c.active_timeline_id`,
+            `SELECT run.session_id FROM dm_runs run
+     WHERE run.run_id=? AND run.campaign_id=? AND ${visibleDirectorRunSql("run", "?")}`,
           )
-          .get(id, campaign) as { session_id: string } | undefined;
+          .get(id, campaign, timelineLineage(db, campaign)) as { session_id: string } | undefined;
         if (!row) return null;
         const run = repo.getDmRun(PRINCIPAL, campaign, row.session_id, id);
         if (run.state !== "completed" || !run.narration) return null;
@@ -37,7 +38,7 @@ export function createVoiceSourceReader(repo: Repository, db: Database.Database)
           .prepare("SELECT session_id FROM adventure_turns WHERE id=? AND campaign_id=? AND mode='original'")
           .get(id, campaign) as { session_id: string } | undefined;
         if (!row) return null;
-        // This is the same latest-selected, active-timeline projection shown in the transcript.
+        // This is the same latest-selected, remembered-history projection shown in the transcript.
         // Source digest includes exact text + completion revision; an old swipe cannot be played as its replacement.
         const turn = repo
           .getAdventureTurnTranscript(PRINCIPAL, campaign, row.session_id, 100)

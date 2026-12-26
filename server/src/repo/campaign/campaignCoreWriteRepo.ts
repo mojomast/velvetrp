@@ -41,6 +41,7 @@ import {
 } from "./campaignErrors.js";
 import { createCampaignRoomSessionLifecycleRepository } from "./campaignRoomSessionLifecycleRepo.js";
 import { hasAttachedRunningNpcPresence } from "../world/npcPresenceRepo.js";
+import { hasWorldSessionHistory, WORLD_HISTORY_DETACH_MESSAGE } from "../worldState/worldSessionHistory.js";
 
 interface CampaignRow {
   id: string;
@@ -528,6 +529,9 @@ export function detachCampaignSessionSync(
       const detached = toCampaignSessionAttachment(attachment);
       if (hasAttachedRunningNpcPresence(db, normalized.campaignId, normalized.sessionId)) {
         throw new CampaignSessionAttachmentConflictError("running sessions with present NPCs cannot be detached");
+      }
+      if (hasWorldSessionHistory(db, normalized.campaignId, normalized.sessionId)) {
+        throw new CampaignSessionAttachmentConflictError(WORLD_HISTORY_DETACH_MESSAGE);
       }
       db.prepare("DELETE FROM campaign_sessions WHERE campaign_id = ? AND session_id = ?").run(
         normalized.campaignId,

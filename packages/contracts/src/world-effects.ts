@@ -1,0 +1,189 @@
+import { z } from "zod";
+import { resourceIdSchema } from "./domain-primitives.js";
+
+/** Bounded world effects: the model proposes them, the server validates and commits. */
+export const MAX_WORLD_EFFECTS = 6;
+export const MAX_SCHEDULED_WORLD_EFFECTS = 3;
+
+export const worldSubjectKindSchema = z.enum([
+  "npc",
+  "location",
+  "item",
+  "route",
+  "faction",
+  "quest",
+  "actor",
+  "campaign",
+]);
+export type WorldSubjectKind = z.infer<typeof worldSubjectKindSchema>;
+export const worldVisibilitySchema = z.enum(["public", "gm"]);
+export type WorldVisibility = z.infer<typeof worldVisibilitySchema>;
+export const worldFactSignificanceSchema = z.enum(["minor", "major"]);
+export type WorldFactSignificance = z.infer<typeof worldFactSignificanceSchema>;
+export const worldEntityKindSchema = z.enum(["npc", "location", "route", "shop"]);
+export type WorldEntityKind = z.infer<typeof worldEntityKindSchema>;
+/** The first status of each kind is the one a missing row means. */
+export const WORLD_ENTITY_STATUSES = {
+  npc: ["alive", "dead", "captured", "fled"],
+  location: ["intact", "damaged", "destroyed", "closed"],
+  route: ["open", "blocked", "destroyed"],
+  shop: ["open", "closed"],
+} as const satisfies Record<WorldEntityKind, readonly [string, ...string[]]>;
+export const worldEntityStatusValueSchema = z.enum([
+  "alive",
+  "dead",
+  "captured",
+  "fled",
+  "intact",
+  "damaged",
+  "destroyed",
+  "closed",
+  "open",
+  "blocked",
+]);
+export type WorldEntityStatusValue = z.infer<typeof worldEntityStatusValueSchema>;
+
+export const worldFactPredicateSchema = z
+  .string()
+  .max(60)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const text = (max: number) => z.string().trim().min(1).max(max);
+const attitudeDelta = z.number().int().min(-20).max(20);
+
+const factSet = z
+  .object({
+    kind: z.literal("fact.set"),
+    subjectKind: worldSubjectKindSchema,
+    subjectId: resourceIdSchema,
+    predicate: worldFactPredicateSchema,
+    value: text(300),
+    visibility: worldVisibilitySchema,
+    significance: worldFactSignificanceSchema,
+  })
+  .strict();
+const factRetract = z
+  .object({
+    kind: z.literal("fact.retract"),
+    subjectKind: worldSubjectKindSchema,
+    subjectId: resourceIdSchema,
+    predicate: worldFactPredicateSchema,
+  })
+  .strict();
+const entityStatus = z
+  .object({
+    kind: z.literal("entity.status"),
+    entityKind: worldEntityKindSchema,
+    entityId: resourceIdSchema,
+    status: worldEntityStatusValueSchema,
+  })
+  .strict()
+  .superRefine((effect, context) => {
+    if (!(WORLD_ENTITY_STATUSES[effect.entityKind] as readonly string[]).includes(effect.status))
+      context.addIssue({ code: "custom", path: ["status"], message: "status does not apply to this entity kind" });
+  });
+const npcAttitude = z
+  .object({
+    kind: z.literal("npc.attitude"),
+    npcId: resourceIdSchema,
+    actorId: resourceIdSchema,
+    affinity: attitudeDelta,
+    trust: attitudeDelta,
+    fear: attitudeDelta,
+  })
+  .strict();
+const npcMove = z
+  .object({ kind: z.literal("npc.move"), npcId: resourceIdSchema, locationId: resourceIdSchema.nullable() })
+  .strict();
+const itemTake = z
+  .object({ kind: z.literal("item.take"), itemId: resourceIdSchema, quantity: z.number().int().min(1).max(1000) })
+  .strict();
+const itemGain = z
+  .object({ kind: z.literal("item.gain"), label: text(80), quantity: z.number().int().min(1).max(5) })
+  .strict();
+const clockCreate = z
+  .object({
+    kind: z.literal("clock.create"),
+    name: text(80),
+    segments: z.number().int().min(2).max(12),
+    visibility: worldVisibilitySchema,
+    minutesPerSegment: z.number().int().min(1).max(43200).nullable(),
+    onCompleteText: text(300),
+  })
+  .strict();
+const clockAdvance = z
+  .object({ kind: z.literal("clock.advance"), clockId: resourceIdSchema, by: z.number().int().min(1).max(3) })
+  .strict();
+const timeAdvance = z.object({ kind: z.literal("time.advance"), minutes: z.number().int().min(1).max(1440) }).strict();
+const encounterStart = z.object({ kind: z.literal("encounter.start"), npcId: resourceIdSchema }).strict();
+const encounterEnd = z
+  .object({ kind: z.literal("encounter.end"), reason: z.enum(["surrender", "parley", "flee"]) })
+  .strict();
+
+/** How badly something hurts. The server turns the word into rolled damage. */
+export const harmSeveritySchema = z.enum(["minor", "moderate", "serious", "deadly"]);
+export type HarmSeverity = z.infer<typeof harmSeveritySchema>;
+/** Lasting trouble that makes some checks harder until it is cured or wears off. */
+export const actorConditionSchema = z.enum([
+  "poisoned",
+  "exhausted",
+  "frightened",
+  "blinded",
+  "injured-arm",
+  "injured-leg",
+]);
+export type ActorCondition = z.infer<typeof actorConditionSchema>;
+const actorHarm = z.object({ kind: z.literal("actor.harm"), severity: harmSeveritySchema }).strict();
+const actorHeal = z.object({ kind: z.literal("actor.heal"), amount: z.enum(["minor", "moderate"]) }).strict();
+const conditionSet = z
+  .object({
+    kind: z.literal("condition.set"),
+    actorId: resourceIdSchema,
+    condition: actorConditionSchema,
+    minutes: z.number().int().min(1).max(43200).nullable(),
+  })
+  .strict();
+const conditionClear = z
+  .object({ kind: z.literal("condition.clear"), actorId: resourceIdSchema, condition: actorConditionSchema })
+  .strict();
+/** Whole units of the campaign's main currency. */
+const moneyPay = z.object({ kind: z.literal("money.pay"), amount: z.number().int().min(1).max(100_000) }).strict();
+const moneyGain = z.object({ kind: z.literal("money.gain"), amount: z.number().int().min(1).max(50) }).strict();
+
+const immediateEffects = [
+  factSet,
+  factRetract,
+  entityStatus,
+  npcAttitude,
+  npcMove,
+  itemTake,
+  itemGain,
+  clockCreate,
+  clockAdvance,
+  timeAdvance,
+  encounterStart,
+  encounterEnd,
+  actorHarm,
+  actorHeal,
+  conditionSet,
+  conditionClear,
+  moneyPay,
+  moneyGain,
+] as const;
+
+/** Effects a scheduled event may carry: everything except scheduling another event. */
+export const scheduledWorldEffectSchema = z.discriminatedUnion("kind", immediateEffects);
+export type ScheduledWorldEffect = z.infer<typeof scheduledWorldEffectSchema>;
+
+const eventSchedule = z
+  .object({
+    kind: z.literal("event.schedule"),
+    afterMinutes: z.number().int().min(1).max(43200),
+    summary: text(300),
+    visibility: worldVisibilitySchema,
+    effects: z.array(scheduledWorldEffectSchema).max(MAX_SCHEDULED_WORLD_EFFECTS),
+  })
+  .strict();
+
+export const worldEffectSchema = z.discriminatedUnion("kind", [...immediateEffects, eventSchedule]);
+export type WorldEffect = z.infer<typeof worldEffectSchema>;
+export const worldEffectListSchema = z.array(worldEffectSchema).max(MAX_WORLD_EFFECTS);

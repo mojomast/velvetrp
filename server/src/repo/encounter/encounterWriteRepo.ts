@@ -1,4 +1,5 @@
 import type DatabaseDriver from "better-sqlite3";
+import { captureAutomaticCheckpoint } from "../campaignAdmin/automaticCheckpoints.js";
 import {
   type CombatActionCommandRequest,
   type CombatActionResolution,
@@ -164,7 +165,9 @@ export function createEncounterWriteRepository(
       const bundle = db
         .prepare(
           `SELECT campaign_id,reward_bundle_id,recipient_actor_id FROM reward_bundle
-        WHERE encounter_id=? AND reward_bundle_id=? AND recipient_actor_id IN(SELECT actor_id FROM campaign_actor_private_state WHERE controller_principal_id=?)`,
+        WHERE encounter_id=? AND reward_bundle_id=? AND recipient_actor_id IN(SELECT actor_id FROM campaign_actor_private_state WHERE controller_principal_id=?)
+          AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound WHERE rewound.campaign_id=reward_bundle.campaign_id
+            AND rewound.kind='reward-bundle' AND rewound.record_id=reward_bundle.reward_bundle_id)`,
         )
         .get(combatId, rewardBundleId, principal) as any;
       if (!bundle) throw new EncounterUnavailableError("reward bundle unavailable");
@@ -191,7 +194,25 @@ export function createEncounterWriteRepository(
       return executeCombatPower(db, deps, principal, input);
     },
     initiateCombatFromTarget(principal, input) {
-      return executeInitiateCombatFromTarget(db, deps, { ...input, principalId: principal });
+      // The automatic checkpoint commits or rolls back with the fight it precedes.
+      return db
+        .transaction(() => {
+          try {
+            db.transaction(() =>
+              captureAutomaticCheckpoint(db, deps, {
+                campaignId: input.campaignId,
+                sessionId: input.sessionId,
+                actorId: input.actorId,
+                reason: "fight",
+                key: input.idempotencyKey ?? deps.ids.nextId(),
+              }),
+            )();
+          } catch {
+            // Best effort: a missed checkpoint never stops a fight from starting.
+          }
+          return executeInitiateCombatFromTarget(db, deps, { ...input, principalId: principal });
+        })
+        .immediate();
     },
     getCombatPowerLegalActions(principal, combatId) {
       const actions = buildCombatPowerLegalActions(db, principal, combatId);

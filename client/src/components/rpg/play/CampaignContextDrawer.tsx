@@ -352,21 +352,29 @@ function BoundCampaignContextDrawer({
     void api
       .listCampaignEncounters(campaignId)
       .then(async ({ encounters: rows }) => {
-        const roomRows = rows.filter((entry) => entry.sessionId === sessionId);
-        const activeRows = roomRows.filter((entry) => entry.status === "active" && entry.combatId !== null);
-        const active = activeRows.length === 1 ? activeRows[0] : undefined;
+        let roomRows = rows.filter((entry) => entry.sessionId === sessionId);
         let activeCombat: EncounterView["activeCombat"] = null;
-        if (active?.combatId)
+        // A move or attack may commit between these reads. The same fight at a newer revision is read again: giving up
+        // would drop the binding, and rebuild the map under a player who has just moved.
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const activeRows = roomRows.filter((entry) => entry.status === "active" && entry.combatId !== null);
+          const active = activeRows.length === 1 ? activeRows[0] : undefined;
+          if (!active?.combatId) break;
           try {
             const combat = await api.getCombatState(active.combatId);
-            const latest = (await api.listCampaignEncounters(campaignId)).encounters.filter(
-              (entry) => entry.sessionId === sessionId && entry.status === "active",
+            const latestRows = (await api.listCampaignEncounters(campaignId)).encounters.filter(
+              (entry) => entry.sessionId === sessionId,
             );
-            const stable =
+            const latest = latestRows.filter((entry) => entry.status === "active");
+            const sameFight =
               latest.length === 1 &&
               latest[0]!.encounterId === active.encounterId &&
-              latest[0]!.combatId === active.combatId &&
-              latest[0]!.revision === active.revision;
+              latest[0]!.combatId === active.combatId;
+            const stable = sameFight && latest[0]!.revision === active.revision;
+            if (sameFight && !stable && current) {
+              roomRows = latestRows;
+              continue;
+            }
             const matches = active.combatants.filter(
               (entry) => entry.kind === "actor" && entry.actorId === selectedActorId,
             );
@@ -389,6 +397,8 @@ function BoundCampaignContextDrawer({
           } catch {
             /* Missing runtime evidence never grants map control. */
           }
+          break;
+        }
         if (current) setEncounters({ state: "ready", value: { encounters: roomRows, activeCombat } });
       })
       .catch(() => {

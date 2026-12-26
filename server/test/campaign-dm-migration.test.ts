@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createRepository } from "../src/repo/index.js";
 import { ensureCurrentSchema } from "../src/repo/db/schema.js";
 import { upgradeCampaignDmSchema } from "../src/repo/db/campaignDmUpgrade.js";
-import { useTmpDataDir } from "./helpers.js";
+import { useTmpDataDir, downgradeToPreVersionedSchema } from "./helpers.js";
 import { dmFixture } from "./fixtures/dmCampaign.js";
 
 useTmpDataDir();
@@ -127,6 +127,7 @@ describe("exact DM schema upgrade", () => {
     ).toThrow("injected");
     expect(objects(db)).toEqual(before);
     expect((db.prepare("SELECT state FROM dm_runs").get() as any).state).toBe("planning");
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_mode_commands").all()).toEqual(command);
     expect(db.prepare("SELECT request_json FROM dm_runs").all()).toEqual(request);
@@ -164,6 +165,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(mode);
     expect(db.prepare("SELECT * FROM dm_mode_commands").all()).toEqual(commands);
@@ -188,6 +190,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(control);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name='dm_planning_rounds'").get()).toEqual({
@@ -215,6 +218,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(control);
     expect(db.prepare("SELECT name FROM sqlite_master WHERE name='dm_world_time_receipts'").get()).toEqual({
@@ -255,6 +259,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(control);
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name='dm_receipts'").get()).toMatchObject({
@@ -299,6 +304,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(control);
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name='dm_receipts'").get()).toMatchObject({
@@ -344,6 +350,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(control);
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name='dm_receipts'").get()).toMatchObject({
@@ -387,6 +394,7 @@ describe("exact DM schema upgrade", () => {
       }),
     ).toThrow("rollback");
     expect(objects(db)).toEqual(before);
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM dm_control").all()).toEqual(control);
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name='dm_planning_rounds'").get()).toMatchObject({
@@ -403,6 +411,7 @@ describe("exact DM schema upgrade", () => {
       db = new DatabaseDriver(filename);
     predecessor(db, oldMap);
     const before = db.prepare("SELECT * FROM campaigns").all();
+    downgradeToPreVersionedSchema(db);
     ensureCurrentSchema(db, filename);
     expect(db.prepare("SELECT * FROM campaigns").all()).toEqual(before);
     expect(db.prepare("SELECT * FROM dm_control WHERE campaign_id=?").get(campaign.id)).toEqual({

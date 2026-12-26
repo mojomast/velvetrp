@@ -28,6 +28,7 @@ import {
   errorFromResponse,
   finalizeCharacterDraft,
   forkCampaignTimeline,
+  restoreCampaignCheckpoint,
   getActorEffects,
   getActorInventory,
   getActorResources,
@@ -744,6 +745,20 @@ describe("M3.7 adventure play API binding", () => {
       const parser = createAdventureTurnSseParser(vi.fn(), "variant");
       parser.push(frame(started) + frame(terminal) + frame({ ...terminal, sequence: 2 }));
     }).toThrow(/after its terminal/);
+  });
+
+  it("accepts narration previews ahead of the authoritative delta", () => {
+    const received: string[] = [];
+    const parser = createAdventureTurnSseParser((event) => received.push(event.type), "initial");
+    const frames = [
+      started,
+      { type: "narration_preview", sequence: 1, timestamp: at, payload: { text: "Rain falls." } },
+      { type: "narration_delta", sequence: 2, timestamp: at, payload: { text: "Rain falls." } },
+      { ...terminal, sequence: 3 },
+    ];
+    parser.push(frames.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+    parser.finish();
+    expect(received).toEqual(["turn_started", "narration_preview", "narration_delta", "terminal"]);
   });
 
   it("binds bootstrap, GET, confirmation, and stream response headers to exact identities", async () => {
@@ -4055,6 +4070,71 @@ describe("HTTP runtime contracts", () => {
       forkCampaignTimeline("campaign-one", input, { ...checkpoint, id: "checkpoint-other" }),
     ).rejects.toBeInstanceOf(ApiInputError);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("binds a checkpoint restore receipt to the checkpoint, forked timeline and restore marker", async () => {
+    const at = "2030-01-02T00:00:00.000Z";
+    const checkpoint = { id: "checkpoint-one", timelineId: "timeline-one", timelineRevision: 7 };
+    const input = { checkpointId: checkpoint.id, expectedRevision: 4, idempotencyKey: "restore-command" };
+    const receipt = {
+      commandId: "command-one",
+      type: "timeline_forked",
+      revisionBefore: 4,
+      revisionAfter: 5,
+      occurredAt: at,
+      events: [
+        {
+          eventId: "event-one",
+          commandId: "command-one",
+          type: "timeline_forked",
+          revision: 5,
+          occurredAt: at,
+          data: { checkpointId: checkpoint.id, restore: true },
+        },
+      ],
+    };
+    const timeline = {
+      id: "timeline-two",
+      parentTimelineId: checkpoint.timelineId,
+      forkedFromRevision: checkpoint.timelineRevision,
+      revision: checkpoint.timelineRevision,
+      createdAt: at,
+      active: true,
+    };
+    const body = {
+      checkpointId: checkpoint.id,
+      timeline,
+      restored: ["Quest and story progress"],
+      notRestored: ["Characters added after the checkpoint still exist."],
+      receipt,
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...body, receipt: { ...receipt, type: "checkpoint_created" } }), { status: 201 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ...body, checkpointId: "checkpoint-other" }), { status: 201 }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(restoreCampaignCheckpoint("campaign-one", input, checkpoint)).rejects.toThrow(/committed status/);
+    await expect(restoreCampaignCheckpoint("campaign-one", input, checkpoint)).rejects.toThrow(/did not match/);
+    await expect(restoreCampaignCheckpoint("campaign-one", input, checkpoint)).rejects.toThrow(/did not match/);
+    await expect(restoreCampaignCheckpoint("campaign-one", input, checkpoint)).resolves.toMatchObject({
+      checkpointId: checkpoint.id,
+      timeline: { parentTimelineId: checkpoint.timelineId, active: true },
+      restored: ["Quest and story progress"],
+    });
+    expect(fetchMock.mock.calls[3]?.[0]).toBe("/api/rpg/v1/campaigns/campaign-one/checkpoint-restores");
+    expect(fetchMock.mock.calls[3]?.[1]).toEqual(expect.objectContaining({ method: "POST", cache: "no-store" }));
+    expect(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body))).toEqual(input);
+    await expect(
+      restoreCampaignCheckpoint("campaign-one", input, { ...checkpoint, id: "checkpoint-other" }),
+    ).rejects.toBeInstanceOf(ApiInputError);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("decodes structured API problems without breaking legacy fields", async () => {

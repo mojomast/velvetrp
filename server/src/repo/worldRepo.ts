@@ -1,6 +1,7 @@
 import type DatabaseDriver from "better-sqlite3";
 import { createActorJourneyRepository, type ActorJourneyRepository } from "./world/actorJourneyRepo.js";
 import type { RandomNumberGenerator } from "../runtime.js";
+import { createWorldStateRepository, type WorldStateRepository } from "./worldState/index.js";
 import {
   createNpcPresenceRepository,
   createWorldReadRepository,
@@ -11,6 +12,7 @@ import {
   type WorldWriteRepository,
 } from "./world/index.js";
 
+export * from "./worldState/index.js";
 export {
   WorldAuthorizationError,
   WorldConflictError,
@@ -36,7 +38,12 @@ export {
 
 /** Public world facade combining commands with principal-filtered projections. */
 export interface WorldRepository
-  extends WorldReadRepository, WorldWriteRepository, NpcPresenceRepository, ActorJourneyRepository {}
+  extends
+    WorldReadRepository,
+    WorldWriteRepository,
+    NpcPresenceRepository,
+    ActorJourneyRepository,
+    WorldStateRepository {}
 
 export function createWorldRepository(
   db: DatabaseDriver.Database,
@@ -47,5 +54,6 @@ export function createWorldRepository(
   const writes = createWorldWriteRepository(db, { ...deps, guard });
   const npcPresence = createNpcPresenceRepository(db, deps, guard);
   const journeys = createActorJourneyRepository(db, deps, guard);
-  return { ...reads, ...writes, ...npcPresence, ...journeys };
+  const worldState = createWorldStateRepository(db, deps, guard);
+  return { ...reads, ...writes, ...npcPresence, ...journeys, ...worldState };
 }

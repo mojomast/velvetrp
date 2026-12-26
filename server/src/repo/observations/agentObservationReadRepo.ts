@@ -5,6 +5,7 @@ import {
   type AgentObservationChannel,
   type AgentObservationKind,
 } from "./agentObservationRepo.js";
+import { timelineLineage, visibleObservationSql } from "../campaign/timelineLineage.js";
 
 export const NPC_DISCLOSURE_TRUST_THRESHOLD = 0;
 export const DEFAULT_AGENT_KNOWLEDGE_LIMIT = 8;
@@ -131,7 +132,7 @@ export function createAgentObservationReadRepository(db: DatabaseDriver.Database
 
   const selectRanked = db.prepare(`SELECT ${OBSERVATION_COLUMNS} FROM agent_observations
     WHERE campaign_id=@campaign
-      AND timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=@campaign)
+      AND ${visibleObservationSql("agent_observations", "@lineage")}
       AND agent_kind=@kind AND agent_id=@agent
       AND velvet_agent_knowledge_score(text)>0
     ORDER BY velvet_agent_knowledge_score(text) DESC,
@@ -140,7 +141,7 @@ export function createAgentObservationReadRepository(db: DatabaseDriver.Database
     LIMIT @limit`);
   const selectRecent = db.prepare(`SELECT ${OBSERVATION_COLUMNS} FROM agent_observations
     WHERE campaign_id=@campaign
-      AND timeline_id=(SELECT active_timeline_id FROM campaigns WHERE id=@campaign)
+      AND ${visibleObservationSql("agent_observations", "@lineage")}
       AND agent_kind=@kind AND agent_id=@agent
     ORDER BY created_at DESC, observation_id ASC
     LIMIT @limit`);
@@ -189,6 +190,7 @@ export function createAgentObservationReadRepository(db: DatabaseDriver.Database
         try {
           rows = selectRanked.all({
             campaign: input.campaignId,
+            lineage: timelineLineage(db, input.campaignId),
             kind: input.agentKind,
             agent: input.agentId,
             limit,
@@ -199,6 +201,7 @@ export function createAgentObservationReadRepository(db: DatabaseDriver.Database
       } else {
         rows = selectRecent.all({
           campaign: input.campaignId,
+          lineage: timelineLineage(db, input.campaignId),
           kind: input.agentKind,
           agent: input.agentId,
           limit,

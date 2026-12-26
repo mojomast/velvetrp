@@ -648,7 +648,7 @@ export function renderRerankBenchmark(input: {
   lines.push("## Reproduce");
   lines.push("");
   lines.push("```bash");
-  lines.push("set -a; . /tmp/opencode/jev/jev.env; set +a   # TYPESAFE_API_KEY");
+  lines.push(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a   # TYPESAFE_API_KEY`);
   lines.push("npx tsx scripts/evaluate-system-one-rerank-lane.ts --repeat 3");
   lines.push("```");
   lines.push("");

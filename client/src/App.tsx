@@ -120,6 +120,7 @@ import {
   getDirectCombatPowerResult,
   getCampaignContextInspectionReferences,
   getCampaignContextInspection,
+  getCampaignWorldState,
   generateSceneImage,
   getSceneImageGallery,
   getSceneImageJob,
@@ -136,6 +137,7 @@ import {
   generateTacticalMap,
   getTacticalMap,
   listAllContentPackPublications,
+  createCampaignCheckpoint,
   listCampaignCheckpoints,
   listCampaignEncounters,
   listCampaignEvents,
@@ -147,6 +149,7 @@ import {
   listCombatRewards,
   moveTacticalMapToken,
   placeActor,
+  restoreCampaignCheckpoint,
   previewTacticalMapMove,
   projectFactionsForPlayers,
   projectNpcsForPlayers,
@@ -347,6 +350,14 @@ const campaignImportApi: CampaignImportApi = { dryRun: dryRunCampaignImport, app
 const campaignExportApi: CampaignExportApi = { export: getCampaignExport };
 const campaignPlayApi: CampaignPlayApi = {
   dm: { ...campaignDmApi, getCampaignContextInspectionReferences, getCampaignContextInspection },
+  getCampaignWorldState,
+  campaignRewind: {
+    getAdministration: getCampaignAdministration,
+    listTimelines: listCampaignTimelines,
+    listCheckpoints: listCampaignCheckpoints,
+    createCheckpoint: createCampaignCheckpoint,
+    restoreCheckpoint: restoreCampaignCheckpoint,
+  },
   getCampaignPlayBootstrap,
   getReadyCheck: getCampaignReadyCheck,
   commandReadyCheck: commandCampaignReadyCheck,

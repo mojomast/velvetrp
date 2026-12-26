@@ -871,6 +871,7 @@ function createRepositoryComposition<T>(
     db,
     dependencies,
     inventoryRepository,
+    rawActorResourceRepository,
     m15Guard,
   );
   const adventureCommerceRepository = createAdventureCommerceRepository(db, dependencies, economyRepository, m15Guard);
@@ -913,6 +914,7 @@ function createRepositoryComposition<T>(
       if (transactionDepth > 0) throw new Error("M2.10 quest operation cannot run inside a repository transaction");
     },
     dependencies,
+    rawCharacterProgressionRepository,
   );
   const questRepository = new Proxy(rawQuestRepository, {
     get(target, property, receiver) {
@@ -1194,6 +1196,8 @@ function createRepositoryComposition<T>(
                     turn,
                     command,
                   ) ?? adventurePowerRestRepository.getAdventurePowerRestNarrationReceipt(principal, turn, command)),
+    getAttemptPublicReceipt: (principal, campaign, command) =>
+      worldRepository.getAttemptPublicReceipt(principal, campaign, command),
     getMechanicReceipt: (principal, campaign, command) => {
       const receipt = campaignEventReadRepository.getCommandReceipt(principal, campaign, command);
       return receipt ? receipt.events.map((event) => ({ type: event.type, data: event.data })) : null;

@@ -79,7 +79,7 @@ function eventSummary(event: CampaignHistoryHttpEvent): { text: string; technica
   }
   return { text: `Rolled ${event.data.expression}; total ${event.data.total}.` };
 }
-function receiptDetail(receipt: CampaignHistoryHttpPublicReceipt): string {
+export function receiptDetail(receipt: CampaignHistoryHttpPublicReceipt): string {
   if (receipt.kind === "combat-consumable")
     return `${receipt.itemName} used on ${receipt.target}; ${receipt.outcomes.map((outcome) => (outcome.kind === "damage" ? `${outcome.applied} ${outcome.damageType} damage` : outcome.kind === "healing" ? `${outcome.applied} healing` : `${outcome.resource} ${outcome.applied >= 0 ? "+" : ""}${outcome.applied}`)).join(", ")}.`;
   if (receipt.kind === "combat-power")
@@ -87,6 +87,12 @@ function receiptDetail(receipt: CampaignHistoryHttpPublicReceipt): string {
   if (receipt.kind === "administration")
     return `${receipt.type.replaceAll("_", " ")} committed revision ${receipt.revisionAfter}.`;
   if (receipt.kind === "combat") return `Combat advanced from round ${receipt.roundBefore} to ${receipt.roundAfter}.`;
+  if (receipt.kind === "attempt")
+    return [
+      receipt.summary,
+      ...(receipt.check ? [`${receipt.check.skill ?? receipt.check.ability} check: ${receipt.check.outcome}.`] : []),
+      ...receipt.effects,
+    ].join(" ");
   if (receipt.kind === "travel") return `Travel completed to ${receipt.destination}.`;
   if (receipt.kind === "journey")
     return receipt.status === "completed"
@@ -420,7 +426,7 @@ export function CampaignEventLogPage({
                   <article className="receipt-card" tabIndex={-1}>
                     <h3>Public command receipt</h3>
                     <p>{receiptDetail(receipt)}</p>
-                    <p>Committed revision {receipt.revisionAfter}.</p>
+                    {"revisionAfter" in receipt && <p>Committed revision {receipt.revisionAfter}.</p>}
                     <time dateTime={receipt.occurredAt}>{new Date(receipt.occurredAt).toLocaleString()}</time>
                   </article>
                 )}

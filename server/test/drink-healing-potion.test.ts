@@ -335,6 +335,26 @@ describe("drinking a held healing potion consumes it", () => {
     f.repo.close();
   });
 
+  it("still asks before consuming an item with no supported effect in an autonomous campaign", async () => {
+    for (const level of ["autopilot", "full"] as const) {
+      const f = fixture();
+      f.repo.setCampaignAutonomy("local-owner", f.campaign.id, {
+        level,
+        maxBeatsPerTurn: 1,
+        expectedRevision: f.repo.getCampaignAutonomy("local-owner", f.campaign.id).revision,
+      });
+      const turn = makeTurn(f, "I drink a healing potion.");
+      const result = await orchestrateAdventureTurn(
+        f.repo,
+        turn.turnId,
+        deps(async () => narration(STAY_PUT)),
+      );
+      expect(result.outcome, JSON.stringify(result.turn)).toBe("awaiting-confirmation");
+      expect(JSON.stringify(result.turn)).toContain("without applying an item effect");
+      f.repo.close();
+    }
+  });
+
   it("commits the consume over HTTP after the player approves the proposal", async () => {
     // Live miss after #55 on a quick adventure: stream proposed inventory_item_consume
     // and POST confirm returned 200, but the turn stayed declared with no receipts;
@@ -396,6 +416,13 @@ describe("drinking a held healing potion consumes it", () => {
       });
       expect(created.statusCode, created.body).toBe(201);
       const ids = created.json() as { campaignId: string; sessionId: string; actorId: string };
+      // Quick Adventure starts on autopilot, which drinks without asking; this test covers the approval path.
+      const assisted = await app.inject({
+        method: "PUT",
+        url: `/api/rpg/v1/campaigns/${ids.campaignId}/autonomy`,
+        payload: { level: "assisted", maxBeatsPerTurn: 1, expectedRevision: 1 },
+      });
+      expect(assisted.statusCode, assisted.body).toBe(200);
       const invUrl = `/api/rpg/v1/campaigns/${ids.campaignId}/actors/${ids.actorId}/inventory`;
       const before = (await app.inject({ method: "GET", url: invUrl })).json();
       expect(potionQty(before), JSON.stringify(before).slice(0, 800)).toBeGreaterThan(0);

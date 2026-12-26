@@ -26,8 +26,57 @@ export interface MechanicReceiptCardProps {
 }
 
 type Receipt = CampaignHistoryHttpPublicReceiptResponse["receipt"];
+
+/**
+ * Public `attempt` receipt: a declared action ruled by the server. Defined locally because the
+ * shared contract may not include `attempt` yet; keep it in step with the contract when it lands.
+ */
+export interface AttemptReceipt {
+  kind: "attempt";
+  summary: string;
+  ruling: string;
+  check: {
+    ability: string;
+    skill: string | null;
+    difficulty: string;
+    dc: number;
+    total: number;
+    outcome: string;
+  } | null;
+  effects: string[];
+  occurredAt: string;
+}
+
+/** Runtime check for an `attempt` receipt, so an unknown or malformed payload never renders as one. */
+export function isAttemptReceipt(value: unknown): value is AttemptReceipt {
+  if (!value || typeof value !== "object") return false;
+  const receipt = value as Record<string, unknown>;
+  if (
+    receipt.kind !== "attempt" ||
+    typeof receipt.summary !== "string" ||
+    typeof receipt.ruling !== "string" ||
+    typeof receipt.occurredAt !== "string" ||
+    !Array.isArray(receipt.effects) ||
+    !receipt.effects.every((effect) => typeof effect === "string") ||
+    !("check" in receipt)
+  )
+    return false;
+  if (receipt.check === null) return true;
+  if (!receipt.check || typeof receipt.check !== "object") return false;
+  const check = receipt.check as Record<string, unknown>;
+  return (
+    typeof check.ability === "string" &&
+    (check.skill === null || typeof check.skill === "string") &&
+    typeof check.difficulty === "string" &&
+    typeof check.dc === "number" &&
+    typeof check.total === "number" &&
+    typeof check.outcome === "string"
+  );
+}
+
 type LoadIdentity = { campaignId: string; api: MechanicReceiptApi; commandId: string };
-type Load = LoadIdentity & ({ state: "loading" } | { state: "error" } | { state: "ready"; receipt: Receipt });
+type Load = LoadIdentity &
+  ({ state: "loading" } | { state: "error" } | { state: "ready"; receipt: Receipt | AttemptReceipt });
 
 type CombatReceipt = Extract<Receipt, { kind: "combat" }>;
 
@@ -134,7 +183,51 @@ function CombatOutcome({ outcome }: { outcome: CombatReceipt["outcome"] }) {
   }
 }
 
-function ReceiptBody({ receipt }: { receipt: Receipt }) {
+function AttemptBody({ receipt }: { receipt: AttemptReceipt }) {
+  return (
+    <dl>
+      <div>
+        <dt>Attempt</dt>
+        <dd>{receipt.summary}</dd>
+      </div>
+      <div>
+        <dt>Ruling</dt>
+        <dd>{receipt.ruling}</dd>
+      </div>
+      {receipt.check && (
+        <div>
+          <dt>Check</dt>
+          <dd>
+            {receipt.check.skill ?? receipt.check.ability} ({receipt.check.ability}) · total {receipt.check.total} vs DC{" "}
+            {receipt.check.dc} ({receipt.check.difficulty}) · {receipt.check.outcome}
+          </dd>
+        </div>
+      )}
+      {receipt.effects.length > 0 && (
+        <div>
+          <dt>Consequences</dt>
+          <dd>
+            <ul>
+              {receipt.effects.map((effect, index) => (
+                <li key={index}>{effect}</li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+      )}
+      <div>
+        <dt>Committed at</dt>
+        <dd>
+          <time dateTime={receipt.occurredAt}>{new Date(receipt.occurredAt).toLocaleString()}</time>
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function ReceiptBody({ receipt }: { receipt: Receipt | AttemptReceipt }) {
+  if (isAttemptReceipt(receipt)) return <AttemptBody receipt={receipt} />;
+  if ((receipt as { kind?: unknown }).kind === "attempt") return <p>Attempt details could not be displayed.</p>;
   if (receipt.kind === "progression")
     return (
       <dl>
@@ -479,6 +572,15 @@ function ReceiptBody({ receipt }: { receipt: Receipt }) {
             <dd>{receipt.recipient}</dd>
           </div>
         )}
+        {receipt.healing && (
+          <div>
+            <dt>Healing</dt>
+            <dd>
+              {receipt.healing.applied} hit points ({receipt.healing.healthBefore} → {receipt.healing.healthAfter},
+              rolled {receipt.healing.rolled})
+            </dd>
+          </div>
+        )}
         <div>
           <dt>Inventory revision</dt>
           <dd>
@@ -806,7 +908,10 @@ function combatOutcomeLine(outcome: CombatReceipt["outcome"]): string {
 }
 
 /** One dense, factual line per committed mechanic for compact surfaces such as the replay. */
-function compactReceiptLine(receipt: Receipt): string {
+function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
+  if ((receipt as { kind?: unknown }).kind === "attempt" && !isAttemptReceipt(receipt)) return "Attempt unavailable.";
+  if (isAttemptReceipt(receipt))
+    return `Attempt · ${receipt.summary}${receipt.check ? ` · ${receipt.check.skill ?? receipt.check.ability} DC ${receipt.check.dc} · ${receipt.check.outcome}` : ""}${receipt.effects.length ? ` · ${receipt.effects.join("; ")}` : ""}`;
   if (receipt.kind === "progression")
     return `Progression ${receipt.className} ${receipt.levelBefore}→${receipt.levelAfter}${receipt.features.length ? ` · ${receipt.features.join(", ")}` : ""}${receipt.resources.map((resource) => ` · ${resource.label} ${resource.before}→${resource.after}`).join("")}`;
   if (receipt.kind === "quest-lifecycle")
@@ -822,7 +927,7 @@ function compactReceiptLine(receipt: Receipt): string {
   if (receipt.kind === "rest")
     return `Rest ${receipt.restName} · ${receipt.recovery.map((delta) => `${delta.label} ${delta.before}→${delta.after}`).join(", ")}`;
   if (receipt.kind === "inventory")
-    return `Inventory ${receipt.action} ${receipt.quantity}× ${receipt.itemLabel}${receipt.slot ? ` (${receipt.slot})` : ""}${receipt.recipient ? ` → ${receipt.recipient}` : ""}`;
+    return `Inventory ${receipt.action} ${receipt.quantity}× ${receipt.itemLabel}${receipt.slot ? ` (${receipt.slot})` : ""}${receipt.recipient ? ` → ${receipt.recipient}` : ""}${receipt.healing ? `, healed ${receipt.healing.applied} HP` : ""}`;
   if (receipt.kind === "check") {
     const rolls = receipt.rolls.map((roll) => `${roll.value}${roll.kept ? "" : "✗"}`).join(",");
     const sign = receipt.abilityModifier >= 0 ? "+" : "";

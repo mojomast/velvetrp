@@ -176,6 +176,7 @@ import type { WorldRepository } from "../../../repo/worldRepo.js";
 import { npcHttpRoutes } from "./npcRoutes.js";
 import { factionHttpRoutes } from "./factionRoutes.js";
 import { npcPresenceHttpRoutes } from "./npcPresenceRoutes.js";
+import { autonomyHttpRoutes, type AutonomyHttpRepository } from "./autonomy.js";
 import { companionAdministrationHttpRoutes } from "./companionAdministration.js";
 import type { CompanionRepository } from "../../../repo/companionRepo.js";
 import type { AdventureAgentDependencies } from "../../../agent/adventureOrchestrator.js";
@@ -218,6 +219,7 @@ export interface CampaignListRepository
         | "createCampaignCheckpoint"
         | "listCampaignCheckpoints"
         | "forkCampaignTimeline"
+        | "restoreCampaignCheckpoint"
         | "createCampaignRecap"
         | "listCampaignRecaps"
         | "getCampaignAdministrationReceipt"
@@ -272,6 +274,7 @@ export interface CampaignListRepository
       >
     >,
     Partial<Pick<WorldRepository, "getNpcCast" | "mutateNpcPresence">>,
+    Partial<AutonomyHttpRepository>,
     Partial<
       Pick<
         CompanionRepository,
@@ -452,6 +455,7 @@ type CampaignHistoryLaneRepository = Pick<
   | "createCampaignCheckpoint"
   | "listCampaignCheckpoints"
   | "forkCampaignTimeline"
+  | "restoreCampaignCheckpoint"
   | "createCampaignRecap"
   | "listCampaignRecaps"
   | "getCampaignAdministrationReceipt"
@@ -677,6 +681,7 @@ function assertCampaignHistoryRepository(
     typeof repository.createCampaignCheckpoint !== "function" ||
     typeof repository.listCampaignCheckpoints !== "function" ||
     typeof repository.forkCampaignTimeline !== "function" ||
+    typeof repository.restoreCampaignCheckpoint !== "function" ||
     typeof repository.createCampaignRecap !== "function" ||
     typeof repository.listCampaignRecaps !== "function" ||
     typeof repository.getCampaignAdministrationReceipt !== "function" ||
@@ -896,6 +901,17 @@ function assertFactionHttpRepository(
   if (methods.some((method) => typeof repository[method] !== "function"))
     throw new UnsupportedCampaignRepositoryError();
 }
+function assertAutonomyRepository(
+  repository: CampaignListRepository,
+): asserts repository is CampaignListRepository & AutonomyHttpRepository {
+  if (
+    typeof repository.getCampaignAutonomy !== "function" ||
+    typeof repository.setCampaignAutonomy !== "function" ||
+    typeof repository.getRoomWorldState !== "function"
+  )
+    throw new UnsupportedCampaignRepositoryError();
+}
+
 function assertNpcPresenceHttpRepository(
   repository: CampaignListRepository,
 ): asserts repository is CampaignListRepository & NpcPresenceHttpLaneRepository {
@@ -1254,6 +1270,11 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
     assertFactionHttpRepository(repository);
     return repository;
   };
+  const autonomyRepositoryAccessor = (): AutonomyHttpRepository => {
+    const repository = getCampaignRepository();
+    assertAutonomyRepository(repository);
+    return repository;
+  };
   const npcPresenceRepositoryAccessor = (): NpcPresenceHttpLaneRepository => {
     const repository = getCampaignRepository();
     assertNpcPresenceHttpRepository(repository);
@@ -1359,6 +1380,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   await app.register(npcHttpRoutes, { npcRepositoryAccessor });
   await app.register(factionHttpRoutes, { factionRepositoryAccessor });
   await app.register(npcPresenceHttpRoutes, { npcPresenceRepositoryAccessor });
+  await app.register(autonomyHttpRoutes, { autonomyRepositoryAccessor });
   await app.register(companionAdministrationHttpRoutes, { companionRepositoryAccessor });
   await app.register(tacticalMapHttpRoutes, { tacticalMapRepositoryAccessor });
   await app.register(adventureTurnsHttpRoutes, {

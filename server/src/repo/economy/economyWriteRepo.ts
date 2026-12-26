@@ -14,6 +14,7 @@ import {
   type M15Result,
 } from "../actorResourceRepo.js";
 import type { EconomyReadHelpers } from "./economyReadRepo.js";
+import { shopClosedReason } from "../worldState/worldEntityStatus.js";
 
 /** Raised when a principal is not a party authorized to change a trade. */
 export class EconomyAuthorizationError extends Error {
@@ -69,6 +70,18 @@ export interface EconomyWriteRepository {
     actorId: string,
     input: ActorScopedEconomyCommand,
   ): M15Result<{ quote?: object; purchase?: object; sale?: object; trade?: object }>;
+  /** Moves money to or from someone outside the ledger, as an adjudicated story outcome. Never below zero. */
+  settleRuledPayment(
+    principal: string,
+    input: {
+      campaignId: string;
+      actorId: string;
+      currencyCode: string;
+      deltaMinor: number;
+      expectedRevision: number;
+      idempotencyKey: string;
+    },
+  ): M15Result<{ balanceMinor: number }>;
 }
 
 const MAX_MINOR = Number.MAX_SAFE_INTEGER;
@@ -166,6 +179,8 @@ export function createEconomyWriteRepository(
       additionalActorIds: counterpart ? [counterpart] : [],
       apply: (_after, now, commandId) => {
         if (command.type === "request_purchase_quote") {
+          const closed = shopClosedReason(db, command.campaignId, command.shopId);
+          if (closed) throw new EconomyConflictError(closed);
           const stock = db
             .prepare(
               "SELECT * FROM rpg_shop_stock_v25 WHERE campaign_id=? AND shop_id=? AND item_pack_id=? AND item_pack_version=? AND item_definition_id=?",
@@ -215,6 +230,8 @@ export function createEconomyWriteRepository(
             )
             .get(command.quoteId, command.campaignId, actor) as any;
           if (!quote) throw new EconomyConflictError("quote unavailable");
+          const closed = shopClosedReason(db, command.campaignId, quote.shop_id);
+          if (closed) throw new EconomyConflictError(closed);
           if (quote.expires_at <= now) throw new QuoteExpiredError("quote expired");
           if (quote.available_quantity < quote.quantity) throw new ShopStockExhaustedError("shop stock exhausted");
           const existing = db
@@ -307,6 +324,8 @@ export function createEconomyWriteRepository(
             )
             .get(command.quoteId, command.campaignId, actor) as any;
           if (!quote) throw new EconomyConflictError("vendor quote unavailable");
+          const closed = shopClosedReason(db, command.campaignId, quote.shop_id);
+          if (closed) throw new EconomyConflictError(closed);
           if (quote.expires_at <= now) throw new QuoteExpiredError("quote expired");
           if (quote.inventory_revision !== command.expectedRevision)
             throw new EconomyConflictError("vendor quote inventory revision changed");
@@ -597,5 +616,39 @@ export function createEconomyWriteRepository(
                   };
     return mutateEconomy(principal, command);
   };
-  return { mutateEconomy, mutateEconomyForActor: mutateForActor };
+  const settleRuledPayment: EconomyWriteRepository["settleRuledPayment"] = (principal, input) => {
+    if (!Number.isSafeInteger(input.deltaMinor) || input.deltaMinor === 0)
+      throw new EconomyConflictError("a payment must move a whole amount");
+    return runM15Mutation(db, deps, assertMutation, {
+      principal,
+      campaignId: input.campaignId,
+      actorId: input.actorId,
+      family: "economy",
+      type: "ruled_payment",
+      expectedRevision: input.expectedRevision,
+      idempotencyKey: input.idempotencyKey,
+      request: input,
+      changedKeys: [`economy:${input.actorId}`],
+      apply: (_after, now, commandId) => {
+        const { campaignId, actorId, currencyCode, deltaMinor } = input;
+        if (!ref(campaignId, currencyCode)) throw new EconomyConflictError("currency has no pinned reference");
+        if (deltaMinor < 0) debit(campaignId, actorId, currencyCode, -deltaMinor, now, commandId, "ruled-payment");
+        else {
+          if ((walletRow(campaignId, actorId, currencyCode)?.balance_minor ?? 0) > MAX_MINOR - deltaMinor)
+            throw new EconomyConflictError("wallet credit exceeds supported range");
+          db.prepare(
+            `INSERT INTO rpg_wallets_v25(campaign_id,actor_id,currency_code,balance_minor,updated_at) VALUES(?,?,?,?,?)
+            ON CONFLICT(campaign_id,actor_id,currency_code) DO UPDATE SET
+            balance_minor=balance_minor+excluded.balance_minor,updated_at=excluded.updated_at`,
+          ).run(campaignId, actorId, currencyCode, deltaMinor, now);
+          db.prepare(
+            `INSERT INTO rpg_currency_ledger_v25(entry_id,campaign_id,actor_id,currency_code,delta_minor,reason,
+            reference_type,reference_id,occurred_at) VALUES(?,?,?,?,?,'ruled-payment','ruled-payment',?,?)`,
+          ).run(commandId, campaignId, actorId, currencyCode, deltaMinor, commandId, now);
+        }
+        return { balanceMinor: walletRow(campaignId, actorId, currencyCode).balance_minor as number };
+      },
+    });
+  };
+  return { mutateEconomy, mutateEconomyForActor: mutateForActor, settleRuledPayment };
 }

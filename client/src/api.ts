@@ -30,6 +30,14 @@ import {
   type EncounterPlanResponse,
 } from "@velvet/contracts";
 import {
+  campaignAutonomySchema,
+  setCampaignAutonomyRequestSchema,
+  worldStateProjectionSchema,
+  type CampaignAutonomy,
+  type SetCampaignAutonomyRequest,
+  type WorldStateProjection,
+} from "@velvet/contracts";
+import {
   attunementCommandSchema,
   attunementResponseSchema,
   attunementSnapshotSchema,
@@ -88,6 +96,46 @@ export async function commandCampaignDmMode(campaignId: string, input: CampaignD
   if (value.campaignId !== campaignId || value.mode !== body.mode || value.revision !== body.expectedRevision + 1)
     throw new Error("DM mode response mismatch");
   return value;
+}
+/** Reads campaign autonomy; the server answers `assisted` with revision 0 when no row exists. */
+export async function getCampaignAutonomy(campaignId: string): Promise<CampaignAutonomy> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/autonomy`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "Autonomy status was not confirmed" },
+  );
+  const value = campaignAutonomySchema.parse(response.body);
+  if (value.campaignId !== campaignId) throw new Error("Autonomy response did not match this campaign");
+  return value;
+}
+/** Sets autonomy with optimistic concurrency; a stale `expectedRevision` is rejected by the server with 409. */
+export async function setCampaignAutonomy(
+  campaignId: string,
+  input: SetCampaignAutonomyRequest,
+): Promise<CampaignAutonomy> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const body = parseApiInput(() => setCampaignAutonomyRequestSchema.parse(input));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/autonomy`,
+    { method: "PUT", body: JSON.stringify(body), cache: "no-store" },
+    { status: 200, message: "Autonomy change was not confirmed" },
+  );
+  const value = campaignAutonomySchema.parse(response.body);
+  if (value.campaignId !== campaignId || value.level !== body.level || value.maxBeatsPerTurn !== body.maxBeatsPerTurn)
+    throw new Error("Autonomy response did not match the requested change");
+  return value;
+}
+/** Player-safe living world state (facts, statuses, clocks) for one room. */
+export async function getCampaignWorldState(campaignId: string, sessionId: string): Promise<WorldStateProjection> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const room = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(sessionId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/rooms/${room}/world-state`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "World state was not confirmed" },
+  );
+  return worldStateProjectionSchema.parse(response.body);
 }
 export async function planCampaignEncounter(
   campaignId: string,
@@ -304,6 +352,8 @@ import {
   campaignHistoryHttpEventsResponseSchema,
   campaignHistoryHttpForkRequestSchema,
   campaignHistoryHttpForkResponseSchema,
+  campaignHistoryHttpRestoreRequestSchema,
+  campaignHistoryHttpRestoreResponseSchema,
   campaignHistoryHttpRecapRequestSchema,
   campaignHistoryHttpRecapResponseSchema,
   campaignHistoryHttpRecapSchema,
@@ -1570,7 +1620,7 @@ export function createAdventureTurnSseParser(
         if (mechanicsSeen || narrationSeen) throw new Error("Adventure turn mechanics were emitted out of order");
         mechanicsSeen = true;
       }
-      if (event.type === "narration_delta") narrationSeen = true;
+      if (event.type === "narration_delta" || event.type === "narration_preview") narrationSeen = true;
       if (event.type === "terminal") {
         if (event.payload.receipts.length > 0 && !mechanicsSeen)
           throw new Error("Adventure turn narration omitted its mechanics event");
@@ -4537,6 +4587,49 @@ export async function forkCampaignTimeline(
     event.data.checkpointId !== body.checkpointId
   ) {
     throw new Error("Campaign timeline fork receipt did not match the request");
+  }
+  return response;
+}
+
+export type CampaignHistoryHttpRestoreRequest = z.infer<typeof campaignHistoryHttpRestoreRequestSchema>;
+export type CampaignHistoryHttpRestoreResponse = z.infer<typeof campaignHistoryHttpRestoreResponseSchema>;
+
+/**
+ * Rewinds the campaign to a checkpoint. The server forks a new timeline and sets the world back; the
+ * response is bound to the requested checkpoint, the forked timeline and the restore receipt.
+ */
+export async function restoreCampaignCheckpoint(
+  campaignId: string,
+  input: CampaignHistoryHttpRestoreRequest,
+  checkpoint: Pick<CampaignHistoryHttpCheckpoint, "id" | "timelineId" | "timelineRevision">,
+): Promise<CampaignHistoryHttpRestoreResponse> {
+  const id = parseApiInput(() => resourceIdSchema.parse(campaignId));
+  const body = parseApiInput(() => campaignHistoryHttpRestoreRequestSchema.parse(input));
+  if (checkpoint.id !== body.checkpointId) throw new ApiInputError("Restore checkpoint identity is invalid");
+  const success = await requestResponse<unknown>(`/rpg/v1/campaigns/${encodeURIComponent(id)}/checkpoint-restores`, {
+    method: "POST",
+    cache: "no-store",
+    body: JSON.stringify(body),
+  });
+  if (success.status !== 201) throw new Error("Campaign checkpoint restore response did not use the committed status");
+  const response = campaignHistoryHttpRestoreResponseSchema.parse(success.body);
+  const [event] = response.receipt.events;
+  if (
+    response.checkpointId !== body.checkpointId ||
+    !response.timeline.active ||
+    response.timeline.parentTimelineId !== checkpoint.timelineId ||
+    response.timeline.forkedFromRevision !== checkpoint.timelineRevision ||
+    response.timeline.revision !== checkpoint.timelineRevision ||
+    response.timeline.createdAt !== response.receipt.occurredAt ||
+    response.receipt.revisionBefore !== body.expectedRevision ||
+    response.receipt.type !== "timeline_forked" ||
+    event.type !== "timeline_forked" ||
+    event.occurredAt !== response.receipt.occurredAt ||
+    Object.keys(event.data).sort().join(",") !== "checkpointId,restore" ||
+    event.data.checkpointId !== body.checkpointId ||
+    event.data.restore !== true
+  ) {
+    throw new Error("Campaign checkpoint restore receipt did not match the request");
   }
   return response;
 }

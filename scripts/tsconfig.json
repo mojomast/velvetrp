@@ -28,6 +28,7 @@
     "compare-system-one-adventure-payloads.ts",
     "evaluate-system-one-production-path.ts",
     "hydrate-sintermark-campaign.ts",
+    "live-autonomy-playtest.ts",
     "test/**/*.ts"
   ]
 }
