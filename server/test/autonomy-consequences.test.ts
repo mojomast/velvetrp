@@ -4,7 +4,7 @@ import type { WorldEffect } from "@velvet/contracts";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { closeRepo } from "../src/repo/index.js";
 import { hamperedMode } from "../src/repo/worldState/actorCondition.js";
-import { narrationGateFailure } from "../src/routes/rpg/v1/adventureTurns.js";
+import { narrationGateFailure, withArrivalProse } from "../src/routes/rpg/v1/adventureTurns.js";
 import { LongrunGame, execute, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
 
@@ -276,5 +276,25 @@ describe("going somewhere", () => {
       narrationGateFailure("You walk out along the shore road.", [value] as never, "abandoned lighthouse");
     expect(gate(receipt(["party.travel"], ["Mira travels to abandoned lighthouse"]))).toBeNull();
     expect(gate(receipt([], []))).toBe("unsupported-travel");
+  });
+});
+
+describe("an arrival scene that never names the place", () => {
+  const values = [{ kind: "travel", destination: "Slake Market" }] as never;
+  // From a live game: the whole scene used to be thrown away for "You arrive at Slake Market."
+  const scene =
+    "The path gives up the empty ground for the market's noise. Glass chimes knock and shiver overhead; vinegar and " +
+    "frying oil cut through the warm updraft rising off the grates, and a griddle-woman lifts her chin as you pass.";
+  it("is kept and closed with the committed destination", () => {
+    const kept = withArrivalProse(scene, values);
+    expect(kept.startsWith(scene)).toBe(true);
+    expect(narrationGateFailure(scene, values, "Slake Market")).toBe("grounding-mismatch");
+    expect(narrationGateFailure(kept, values, "Slake Market")).toBeNull();
+  });
+  it("still refuses a wrong arrival, and leaves placeholders and named scenes alone", () => {
+    const wrong = withArrivalProse(`${scene} You arrive at the Sunken Chapel.`, values);
+    expect(narrationGateFailure(wrong, values, "Slake Market")).not.toBeNull();
+    expect(withArrivalProse("You walk on.", values)).toBe("You walk on.");
+    expect(withArrivalProse(`${scene} Slake Market hums.`, values)).toBe(`${scene} Slake Market hums.`);
   });
 });

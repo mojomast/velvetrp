@@ -161,6 +161,8 @@ describe("names taken from a declaration", () => {
     ["I ask the old fisherman where the wreck lies", "old fisherman"],
     ["I greet the guard captain", "guard captain"],
     ["I talk to the hooded woman by the fire", "hooded woman"],
+    ["I ask the nearest person about their week", "passer-by"],
+    ["I ask the nearest guard for directions", "guard"],
     ["I greet Emily", "Emily"],
     ["I speak with Sister Emily", "Sister Emily"],
   ])("%s introduces %s", (text, name) => {
