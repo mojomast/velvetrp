@@ -39,6 +39,7 @@ import { buildApp } from "../server/src/app.js";
 import type { AdventureAgentDependencies } from "../server/src/agent/adventureOrchestrator.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../server/src/defaults.js";
 import { closeRepo, createRepository } from "../server/src/repo/index.js";
+import { narrationDebugFor } from "../server/src/routes/rpg/v1/adventureTurns.js";
 import { getRepositoryDatabase } from "../server/src/repo/repoContext.js";
 import {
   completeWithProvider,
@@ -648,6 +649,16 @@ function committedLines(ids: { campaignId: string; sessionId: string; actorId: s
   return lines;
 }
 
+/** When the model's prose was replaced or repaired: which rule fired, and the drafts it fired on. */
+function narrationLines(turnId: string, drafts: string[]): string[] {
+  const debug = narrationDebugFor(turnId);
+  if (!debug || debug.narrationOutcome === "provider-accepted") return [];
+  return [
+    `Narration: ${debug.narrationOutcome}; rule ${debug.gateRule ?? "none"}`,
+    ...drafts.map((draft) => `Draft: ${draft.replace(/\s+/g, " ")}`),
+  ];
+}
+
 interface SseTerminal {
   outcome?: string;
   receipts?: unknown[];
@@ -719,6 +730,8 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         (usage.promptTokens * settings.pricing.promptPerMillion +
           usage.completionTokens * settings.pricing.completionPerMillion) /
         1_000_000;
+    for (const call of result.message.toolCalls ?? [])
+      if (call.name === "submit_adventure_narration") drafts.push(call.arguments);
     return result;
   };
 
@@ -734,6 +747,7 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
     },
   });
   const turns: TurnRecord[] = [];
+  const drafts: string[] = [];
   let capHit: string | null = null;
   try {
     process.env.VELVET_DATA_DIR = directory;
@@ -939,7 +953,7 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         calls: counters.calls - callsBefore,
         tokens: counters.tokens - tokensBefore,
         stateFingerprint: fingerprintOf(projection),
-        committed: committedLines(ids, turnId),
+        committed: [...committedLines(ids, turnId), ...narrationLines(turnId, drafts.splice(0))],
         violations,
       });
     }
