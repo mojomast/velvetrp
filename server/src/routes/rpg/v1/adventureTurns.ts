@@ -291,6 +291,9 @@ export type NarrationDebugFields = {
   repairAttempted: boolean;
 };
 const narrationDebugByTurn = new Map<string, NarrationDebugFields>();
+/** Why a turn's narration was kept or replaced; for diagnostics such as the live playtest report. */
+export const narrationDebugFor = (turnId: string): NarrationDebugFields | null =>
+  narrationDebugByTurn.get(turnId) ?? null;
 const MAX_NARRATION_DEBUG_ENTRIES = 2_000;
 function recordNarrationDebug(turnId: string, fields: NarrationDebugFields): NarrationDebugFields {
   if (!narrationDebugByTurn.has(turnId) && narrationDebugByTurn.size >= MAX_NARRATION_DEBUG_ENTRIES) {
@@ -1911,6 +1914,8 @@ function narrationTextFromResult(result: ProviderCompletionResult, allowDetails 
   )
     throw new Error("invalid narration response");
   const providerText = (parsed.narration as string)
+    // Some models escape their paragraph breaks twice, which would show the player a literal \\n.
+    .replace(/(?:\\r)?\\n/g, "\n")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .trim();
   if (!providerText || providerText.length > 8_000) throw new Error("invalid narration response");
