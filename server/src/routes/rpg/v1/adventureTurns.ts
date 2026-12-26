@@ -1170,6 +1170,19 @@ function receiptNarrationFacts(value: NarrationReceipt): { labels: string[]; num
     }
   }
 }
+/** Below this many words a draft is a placeholder, not a scene worth keeping. */
+const ARRIVAL_SCENE_MIN_WORDS = 25;
+/**
+ * A full arrival scene that merely never names the place is kept, and the server closes it with the
+ * committed destination. Everything else about the draft still has to pass the gate.
+ */
+export function withArrivalProse(text: string, values: readonly NarrationReceipt[]): string {
+  const travels = values.filter((value) => value.kind === "travel");
+  const [travel] = travels;
+  if (!travel || travels.length !== 1 || mentionsFact(text, travel.destination)) return text;
+  if (text.split(/\s+/).filter(Boolean).length < ARRIVAL_SCENE_MIN_WORDS) return text;
+  return `${text}\n\nYou have arrived at ${travel.destination}.`;
+}
 /**
  * The bounded grounding repair is only worth a provider call when the rejected draft already
  * references at least one committed fact — a receipt label/value or the current location — so it
@@ -2450,7 +2463,7 @@ async function performNarration(
             combatResults,
           ));
     let result = await completeNarrationDispatch(dispatch, completionInput, consumed);
-    let providerText = narrationTextFromResult(result, detailRequest !== null);
+    let providerText = withArrivalProse(narrationTextFromResult(result, detailRequest !== null), safeReceipts);
     // One bounded repair only. A syntactically valid narration that fails the local grounding gate
     // gets a second provider attempt carrying the exact committed facts and the exact failed rule;
     // transport, protocol, and malformed-argument failures never retry. The strict local gate still
@@ -2481,7 +2494,7 @@ async function performNarration(
       };
       promptTextEstimate = adventureProviderPromptEstimate(repairInput);
       result = await completeNarrationDispatch(dispatch, repairInput, consumed);
-      providerText = narrationTextFromResult(result, detailRequest !== null);
+      providerText = withArrivalProse(narrationTextFromResult(result, detailRequest !== null), safeReceipts);
       failedRule = gateAgainst(providerText) ? null : (gateRuleFor(providerText) ?? "grounding-mismatch");
       if (failedRule) {
         attemptedRule = failedRule;

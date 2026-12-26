@@ -481,12 +481,15 @@ export function parseFreeformNpcAddress(
     .replace(/\s+/g, " ")
     .trim();
   if (CLAUSE_PREFIX.test(cleaned) || NOT_A_PERSON.test(cleaned)) return { ok: false, reason: "no-npc-intent" };
-  const name = withoutTrailingAdverbs(
+  const phrase = withoutTrailingAdverbs(
     cleaned
       .replace(LEADING_ARTICLE, "")
       .replace(/[.,;:!?]+$/g, "")
       .trim(),
   );
+  // "The nearest person" says who to pick, not what they are called.
+  const picked = phrase.replace(/^(?:nearest|closest|next|first)\s+/i, "");
+  const name = /^(?:person|man or woman|passer-?by|bystander)$/i.test(picked) ? "passer-by" : picked;
   if (!name) return { ok: false, reason: "empty-name" };
   if (name.length > MAX_FREEFORM_NPC_NAME_LENGTH) return { ok: false, reason: "name-too-long" };
   return { ok: true, name, normalized: normalizeNpcName(name) };
