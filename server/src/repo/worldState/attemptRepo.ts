@@ -9,6 +9,7 @@ import {
 } from "./worldEffects.js";
 import { actorConditions } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
+import { companionsOf } from "./partyTravel.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 type Named = { id: string; name: string };
@@ -16,6 +17,8 @@ type Named = { id: string; name: string };
 export interface AttemptContext {
   currentLocation: Named | null;
   presentNpcs: Named[];
+  /** Other heroes standing with the acting character. */
+  companions: Named[];
   /** GM-only NPCs who are here: never part of anything a player may read. */
   hiddenPresentNpcs: Named[];
   reachableLocations: (Named & { routeId: string })[];
@@ -172,6 +175,7 @@ export function createAttemptRepository(
       return {
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
         presentNpcs: npcs(false),
+        companions: companionsOf(db, campaignId, sessionId, actorId),
         hiddenPresentNpcs: npcs(true),
         reachableLocations: routes.flatMap(({ id, routeId }) => {
           const place = publicNameOf(db, campaignId, "location", id);

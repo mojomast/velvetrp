@@ -6,6 +6,7 @@ import {
   DEFAULT_LIMITS,
   DEFAULT_TURNS,
   PERSONAS,
+  askedBack,
   checkTurnInvariants,
   classifyOutcome,
   declarationFor,
@@ -76,15 +77,23 @@ test("CLI requires exactly one explicit mode and bounds its caps", () => {
   assert.equal(parseCliArgs(["--live", "--max-calls=7", "--max-tokens=900", "--max-minutes=2.5"]).limits.maxCalls, 7);
 });
 
+test("a question is told apart from an answer that ends with one", () => {
+  const said = (narration: string, receipts: string[] = []) => askedBack({ narration, receipts } as never);
+  assert.equal(said("Whose pocket do you mean, and where is the frog?"), true);
+  assert.equal(said("Who is the quest giver you mean? Nobody is here."), true);
+  assert.equal(said('The vendor looks up. "What will it be?"'), false);
+  assert.equal(said("Which way now?", ["receipt"]), false);
+});
+
 test("declarations are deterministic and rotate through every persona", () => {
-  const first = Array.from({ length: 4 }, (_, index) => declarationFor(index).persona);
+  const first = Array.from({ length: PERSONAS.length }, (_, index) => declarationFor(index).persona);
   assert.deepEqual(
     first,
     PERSONAS.map((persona) => persona.id),
   );
   assert.equal(declarationFor(9).declaration, declarationFor(9).declaration);
   const thirty = Array.from({ length: 30 }, (_, index) => declarationFor(index).persona);
-  for (const persona of PERSONAS) assert.ok(thirty.filter((id) => id === persona.id).length >= 7);
+  for (const persona of PERSONAS) assert.ok(thirty.filter((id) => id === persona.id).length >= 5);
   assert.ok(PERSONAS.some((persona) => persona.id === "quest-giver-killer"));
   assert.ok(PERSONAS.some((persona) => persona.id === "plot-ignorer"));
   assert.ok(PERSONAS.some((persona) => persona.id === "talker"));
@@ -253,12 +262,17 @@ test("dry run plays turns on autopilot with no model and reports clean invariant
   const previousKey = process.env.PROXY_API_KEY;
   process.env.PROXY_API_KEY = "dry-run-must-not-read-this";
   try {
-    const report = await runAutonomyPlaytest({ mode: "dry-run", turns: 4, limits: DEFAULT_LIMITS, keepData: false });
+    const report = await runAutonomyPlaytest({
+      mode: "dry-run",
+      turns: PERSONAS.length,
+      limits: DEFAULT_LIMITS,
+      keepData: false,
+    });
     assert.equal(report.mode, "dry-run");
     assert.equal(report.model, "scripted-dry-run");
-    assert.equal(report.turnsPlayed, 4);
+    assert.equal(report.turnsPlayed, PERSONAS.length);
     assert.equal(report.capHit, null);
-    assert.equal(report.transcript.length, 4);
+    assert.equal(report.transcript.length, PERSONAS.length);
     assert.deepEqual(
       report.transcript.map((turn) => turn.persona),
       PERSONAS.map((persona) => persona.id),

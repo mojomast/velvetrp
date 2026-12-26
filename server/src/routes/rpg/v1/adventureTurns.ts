@@ -1336,13 +1336,14 @@ function withCheckReceiptProse(text: string, values: readonly NarrationReceipt[]
  * What a committed attempt licenses prose to claim. Only effects the server applied count: a
  * taken or gained item grounds inventory and coin wording, and a check grounds a stated DC.
  */
-function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean; dc: boolean } {
+function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean; dc: boolean; travel: boolean } {
   const attempts = values.filter((value) => value.kind === "attempt");
   return {
     items: attempts.some((value) =>
       value.effectKinds.some((kind) => ["item.take", "item.gain", "money.pay", "money.gain"].includes(kind)),
     ),
     dc: attempts.some((value) => value.check !== null),
+    travel: attempts.some((value) => value.effectKinds.includes("party.travel")),
   };
 }
 /** Wounds a committed ruling dealt or tended, read back from its server-written receipt lines. */
@@ -1429,6 +1430,7 @@ export function providerNarrationMatchesReceipts(
     return false;
   const licensed = attemptLicenses(values);
   const unsupportedTravel =
+    !licensed.travel &&
     !hasKind("travel", "journey") &&
     text.split(/[.!?;:\n]+/).some((clause) => travelClaimPattern.test(normalizedNarration(clause)));
   const unsupportedInventory =
@@ -1727,6 +1729,7 @@ export function narrationGateFailure(
   if (healingClaims.some((amount) => !allowedHealing.includes(amount))) return "unsupported-healing";
   const licensed = attemptLicenses(values);
   const unsupportedTravel =
+    !licensed.travel &&
     !hasKind("travel", "journey") &&
     text.split(/[.!?;:\n]+/).some((clause) => travelClaimPattern.test(normalizedNarration(clause)));
   const unsupportedInventory =

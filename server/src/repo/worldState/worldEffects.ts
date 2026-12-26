@@ -24,11 +24,20 @@ import { getM15ActorRevision } from "../actorResource/m15Protocol.js";
 import { createNpcPresenceRepository } from "../world/npcPresenceRepo.js";
 import { createWorldWriteRepository, type WorldDependencies } from "../world/worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } from "../world/worldErrors.js";
+import { executeActorTravelInTransaction } from "../world/actorTravelTransaction.js";
+import { knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
 import { publicNameOf } from "./worldStateNames.js";
 
-export type WorldStateDependencies = WorldDependencies & { rng?: RandomNumberGenerator };
+export type WorldStateDependencies = WorldDependencies & {
+  rng?: RandomNumberGenerator;
+  /** Creates a place next to the actor and takes the party there, with a way back. Null when it cannot. */
+  travelToNewPlace?: (
+    principalId: string,
+    input: { campaignId: string; sessionId: string; actorId: string; partyActorIds: string[]; destination: string },
+  ) => { name: string } | null;
+};
 export type WorldEffectOrigin = "player-attempt" | "director" | "combat" | "world-tick" | "reconcile" | "gm";
 
 export interface ApplyWorldEffectsInput {
@@ -205,6 +214,7 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "actor.heal",
   "money.pay",
   "money.gain",
+  "party.travel",
 ]);
 
 /** Share of maximum health, in percent, so a fall hurts a novice and a veteran alike. */
@@ -221,6 +231,8 @@ const TENDED = "last-tended-minute";
 const UNSTATED_PAYMENT_LIMIT = 10;
 
 interface Scope {
+  /** Set once this command has moved the party. */
+  travelled?: boolean;
   db: DatabaseDriver.Database;
   deps: WorldStateDependencies;
   campaignId: string;
@@ -621,6 +633,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       );
       return `${actor.name} is no longer ${ACTOR_CONDITIONS[effect.condition].label}`;
     }
+    case "party.travel":
+      return travel(scope, effect.destination);
     case "money.pay":
       return movePurse(scope, -effect.amount);
     case "money.gain":
@@ -760,6 +774,55 @@ function movePurse(scope: Scope, amount: number): string {
     },
   );
   return `${name} ${amount < 0 ? "pays" : "receives"} ${Math.abs(amount)} ${purse.currency} (${purse.balance + amount} left)`;
+}
+
+/** Takes the party to a place next door, or to one the server creates there. One journey per command. */
+function travel(scope: Scope, destination: string): string {
+  const { db, deps, campaignId, sessionId } = scope;
+  const actorId = requireActor(scope);
+  const { name } = named(scope, "actor", actorId);
+  if (scope.travelled) reject("only one journey fits in a turn");
+  if (actorHasActiveEncounter(db, campaignId, actorId))
+    reject("the fight is not over", `${name} cannot leave mid-fight`);
+  const from = locationOfActor(db, campaignId, sessionId, actorId);
+  if (!from) return reject("the character has no location");
+  const party = travellingParty(db, campaignId, sessionId, actorId);
+  const place = knownPlace(db, campaignId, from, destination);
+  const here = named(scope, "location", from).name;
+  const lost = `${name} finds no way there and is still at ${here}`;
+  let arrived: string;
+  if (place) {
+    if (place.id === from) return reject("the party is already there", `${name} is already at ${here}`);
+    if (place.hidden || !place.connectionId) return reject("no open route leads there", lost);
+    const revision = db
+      .prepare("SELECT revision FROM world_mutation_revisions_v28 WHERE campaign_id=? AND session_id=?")
+      .get(campaignId, sessionId) as { revision: number } | undefined;
+    try {
+      executeActorTravelInTransaction(db, deps, gmPrincipal(scope), sessionId, actorId, {
+        connectionId: place.connectionId,
+        partyActorIds: party,
+        expectedRevision: revision?.revision ?? 0,
+        idempotencyKey: `fx:${newId(deps)}`,
+      });
+    } catch (error) {
+      if (error instanceof WorldUnavailableError) reject("the route is not passable", lost);
+      throw error;
+    }
+    arrived = place.name;
+  } else {
+    const created = deps.travelToNewPlace?.(gmPrincipal(scope), {
+      campaignId,
+      sessionId,
+      actorId,
+      partyActorIds: party,
+      destination: destination.replace(/[.!?;:]+/g, " "),
+    });
+    if (!created) return reject("no such place can be reached from here", lost);
+    arrived = created.name;
+  }
+  scope.travelled = true;
+  const others = party.slice(1).map((id) => named(scope, "actor", id).name);
+  return `${[name, ...others].join(" and ")} ${others.length ? "travel" : "travels"} to ${arrived}`;
 }
 
 /** Errors that indicate a defect or storage failure must abort the whole command. */

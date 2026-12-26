@@ -147,6 +147,8 @@ const conditionClear = z
   .strict();
 /** Whole units of the campaign's main currency. */
 const moneyPay = z.object({ kind: z.literal("money.pay"), amount: z.number().int().min(1).max(100_000) }).strict();
+/** The acting character and their companions go somewhere else; the server resolves or creates the place. */
+const partyTravel = z.object({ kind: z.literal("party.travel"), destination: text(80) }).strict();
 const moneyGain = z.object({ kind: z.literal("money.gain"), amount: z.number().int().min(1).max(50) }).strict();
 
 const immediateEffects = [
@@ -168,6 +170,7 @@ const immediateEffects = [
   conditionClear,
   moneyPay,
   moneyGain,
+  partyTravel,
 ] as const;
 
 /** Effects a scheduled event may carry: everything except scheduling another event. */
