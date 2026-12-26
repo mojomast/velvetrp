@@ -1,7 +1,7 @@
 name: live playtest
 
 # Plays the autonomy script against a real model. Runs only on this branch, never on pull requests.
-# The key is a repository secret, given to the two steps that call the model and to nothing else.
+# The key is a repository secret, held by a loopback relay in the one step that calls the model.
 on:
   push:
     branches: ["playtest/live-autonomy"]
@@ -28,27 +28,21 @@ jobs:
       - run: npm run build --workspace @velvet/contracts
       - name: Dry run without a model
         run: npm run playtest:autonomy -- --dry-run --turns=3 --out="$RUNNER_TEMP/dry"
-      - name: Find the working endpoint
-        id: endpoint
-        env:
-          KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then echo "No OPENCODE_GO_API_KEY secret yet; skipping the live run."; exit 0; fi
-          for base in https://opencode.ai/zen/go/v1 https://opencode.ai/inference/go/openai/v1; do
-            code=$(printf 'header = "Authorization: Bearer %s"\n' "$KEY" | curl -sS -m 90 -K - -o "$RUNNER_TEMP/probe.json" \
-              -w '%{http_code}' -H 'content-type: application/json' "$base/chat/completions" \
-              -d "{\"model\":\"$PROXY_MODEL\",\"max_tokens\":200,\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" || true)
-            echo "$base answered $code"
-            if [ "$code" = 200 ]; then echo "base=$base" >> "$GITHUB_OUTPUT"; exit 0; fi
-            head -c 400 "$RUNNER_TEMP/probe.json"; echo
-          done
-          exit 1
       - name: Play 30 turns
-        if: ${{ steps.endpoint.outputs.base != '' }}
         env:
-          PROXY_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
-          PROXY_BASE_URL: ${{ steps.endpoint.outputs.base }}
-        run: npm run playtest:autonomy -- --live --turns=30 --max-calls=250 --max-tokens=2000000 --max-usd=1 --max-minutes=45 --out="$RUNNER_TEMP/live"
+          OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+        run: |
+          node scripts/opencode-go-relay.mjs > "$RUNNER_TEMP/relay.log" 2>&1 &
+          unset OPENCODE_GO_API_KEY
+          sleep 2
+          set -o pipefail
+          curl -sS -m 90 --fail-with-body http://127.0.0.1:8899/v1/chat/completions -H 'content-type: application/json' \
+            -d "{\"model\":\"$PROXY_MODEL\",\"max_tokens\":200,\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" | head -c 600
+          echo
+          PROXY_API_KEY=held-by-relay PROXY_BASE_URL=http://127.0.0.1:8899/v1 npm run playtest:autonomy -- --live \
+            --turns=30 --max-calls=250 --max-tokens=2000000 --max-usd=1 --max-minutes=45 --out="$RUNNER_TEMP/live"
       - name: Print the report
-        if: ${{ always() && steps.endpoint.outputs.base != '' }}
-        run: cat "$RUNNER_TEMP/live.md" || true
+        if: ${{ always() }}
+        run: |
+          sort "$RUNNER_TEMP/relay.log" | sed -E 's/ after [0-9]+ ms//' | uniq -c || true
+          cat "$RUNNER_TEMP/live.md" || true
