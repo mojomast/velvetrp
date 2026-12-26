@@ -9,6 +9,9 @@ const allowedHosts = (process.env.VELVET_ALLOWED_HOSTS ?? "")
 
 export default defineConfig({
   plugins: [react()],
+  // The map imports Pixi lazily. Unless it is named here, the dev server bundles it only when the first map opens, and
+  // then reloads the page under whoever opened it.
+  optimizeDeps: { include: ["pixi.js", "pixi.js/filters"] },
   server: {
     port: 5173,
     ...(allowedHosts.length ? { allowedHosts } : {}),

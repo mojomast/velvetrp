@@ -458,10 +458,16 @@ test("reviewed harbor AI controls accept at Quay and travel once", async ({ page
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
     advance();
     intent = "relight";
-    const relit = page.waitForResponse((response) => response.url().endsWith("/adventure-turns/stream"));
     await composer.fill("I relight the harbor beacon.");
     await page.getByRole("button", { name: "Send action", exact: true }).click();
-    await (await relit).finished();
+    // The page closes the stream itself, so wait for the completed exchange rather than for the response to end.
+    await expect(
+      page
+        .getByRole("log", { name: "Adventure history" })
+        .getByRole("article")
+        .filter({ hasText: "I relight the harbor beacon." })
+        .getByText("Dungeon Master", { exact: true }),
+    ).toBeVisible();
     await expect(composer).toBeEnabled();
     director = { action: "resolve-node", title: "Harbor Finale" };
     const finaleContinue = page.waitForRequest(
