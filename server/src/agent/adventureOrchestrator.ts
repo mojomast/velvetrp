@@ -1008,8 +1008,9 @@ function resolveUnknownPersonDeclaration(
       // A refused or unavailable materialization keeps the honest hold below; nothing is committed.
     }
   }
-  // An autonomous game master rules on the attempt instead of refusing to discuss the stranger.
-  if (!materializedName && autonomous) return null;
+  // An autonomous game master carries on: with the new person now in the scene, or ruling on the attempt without one.
+  // Holding here would swallow the very question that introduced them.
+  if (autonomous) return null;
   const message = materializedName
     ? `A new face appears: ${materializedName}. The declaration addresses someone the campaign had not defined, so the server introduced that person instead of rolling a check against a stranger.`
     : "The declaration addresses someone who is not part of the campaign yet and cannot be introduced from the current state. No check can be rolled against a person the campaign has not defined.";

@@ -6,17 +6,26 @@ import {
   utcIsoTimestampSchema,
   worldEffectSchema,
   MAX_WORLD_EFFECTS,
+  type ActorCondition,
+  type HarmSeverity,
   type ScheduledWorldEffect,
   type WorldEffect,
   type WorldVisibility,
 } from "@velvet/contracts";
 import { systemRuntime, type RandomNumberGenerator } from "../../runtime.js";
+import { createActorResourceReadRepository } from "../actorResource/actorResourceReadRepo.js";
+import { createActorResourceWriteRepository } from "../actorResource/actorResourceWriteRepo.js";
+import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
+import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
+import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
 import { createEncounterRepository } from "../encounterRepo.js";
 import { createInventoryRepository } from "../inventoryRepo.js";
 import { getM15ActorRevision } from "../actorResource/m15Protocol.js";
 import { createNpcPresenceRepository } from "../world/npcPresenceRepo.js";
 import { createWorldWriteRepository, type WorldDependencies } from "../world/worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } from "../world/worldErrors.js";
+import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
+import { actorHealth, actorPurse } from "./actorPurse.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export type WorldStateDependencies = WorldDependencies & { rng?: RandomNumberGenerator };
@@ -180,12 +189,36 @@ function isImportantItem(
   return amount / (perGold ?? 1) >= IMPORTANT_ITEM_GOLD;
 }
 
-/** At `full` the player has delegated item loss; below it a ruling may not spend what matters. */
-const mayTakeImportantItems = (db: DatabaseDriver.Database, campaignId: string): boolean =>
+/** At `full` the player has delegated losses; below it a ruling may not spend what matters. */
+const delegated = (db: DatabaseDriver.Database, campaignId: string): boolean =>
   (
     db.prepare("SELECT level FROM campaign_autonomy WHERE campaign_id=?").get(campaignId) as
       { level: string } | undefined
   )?.level === "full";
+
+/** Effects that only the acting character, here and now, can carry out. */
+const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
+  "item.take",
+  "item.gain",
+  "encounter.start",
+  "actor.harm",
+  "actor.heal",
+  "money.pay",
+  "money.gain",
+]);
+
+/** Share of maximum health, in percent, so a fall hurts a novice and a veteran alike. */
+const SEVERITY_PERCENT: Record<HarmSeverity, readonly [number, number]> = {
+  minor: [5, 15],
+  moderate: [15, 35],
+  serious: [35, 65],
+  deadly: [65, 120],
+};
+/** World minutes before a ruling can patch the same character up again. */
+const TENDING_MINUTES = 60;
+const TENDED = "last-tended-minute";
+/** Below `full`, the player has to name a larger payment themselves. */
+const UNSTATED_PAYMENT_LIMIT = 10;
 
 interface Scope {
   db: DatabaseDriver.Database;
@@ -456,7 +489,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (!entry) return reject("the character does not carry that item");
       if (effect.quantity > entry.quantity) reject("the character does not carry that many");
       const item = named(scope, "item", effect.itemId);
-      if (scope.origin === "player-attempt" && !mayTakeImportantItems(db, campaignId) && isImportantItem(db, entry))
+      if (scope.origin === "player-attempt" && !delegated(db, campaignId) && isImportantItem(db, entry))
         reject(
           "important items need an explicit drop or gift",
           `${named(scope, "actor", actorId).name} still has ${item.name}. To part with it, say that you drop it or give it to someone`,
@@ -514,7 +547,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     case "clock.advance":
       return advanceClock(scope, effect.clockId, effect.by).summary;
     case "event.schedule": {
-      if (effect.effects.some((nested) => ["item.take", "item.gain", "encounter.start"].includes(nested.kind)))
+      if (effect.effects.some((nested) => NEEDS_ACTING_CHARACTER.has(nested.kind)))
         reject("scheduled effects cannot require an acting character");
       db.prepare("INSERT INTO world_scheduled_events VALUES(?,?,?,?,?,?,?,'pending',?,NULL)").run(
         newId(scope.deps),
@@ -546,6 +579,52 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       scope.extra.push(...tick.applied);
       return `${effect.minutes} minutes pass`;
     }
+    case "actor.harm":
+      return changeHealth(scope, "harm", effect.severity);
+    case "actor.heal":
+      return changeHealth(scope, "heal", effect.amount);
+    case "condition.set": {
+      const actor = named(scope, "actor", effect.actorId);
+      if (actorConditions(db, campaignId, effect.actorId).includes(effect.condition))
+        reject("the character already has that condition");
+      const { label } = ACTOR_CONDITIONS[effect.condition];
+      writeFact(scope, {
+        subjectKind: "actor",
+        subjectId: effect.actorId,
+        predicate: conditionPredicate(effect.condition),
+        value: label,
+        visibility: "public",
+        significance: "major",
+      });
+      if (effect.minutes !== null)
+        db.prepare("INSERT INTO world_scheduled_events VALUES(?,?,?,?,?,?,?,'pending',?,NULL)").run(
+          newId(scope.deps),
+          campaignId,
+          scope.sessionId,
+          elapsedMinutes(db, campaignId, scope.sessionId) + effect.minutes,
+          `${actor.name} is no longer ${label}`,
+          "public",
+          conditionEnd(effect.actorId, effect.condition),
+          scope.commandId,
+        );
+      return `${actor.name} is ${label}`;
+    }
+    case "condition.clear": {
+      const actor = named(scope, "actor", effect.actorId);
+      const held = activeFact(scope, "actor", effect.actorId, conditionPredicate(effect.condition));
+      if (!held) return reject("the character does not have that condition");
+      supersede(scope, held.factId);
+      // Cured early: the timer must neither announce it again nor end a later bout.
+      db.prepare("DELETE FROM world_scheduled_events WHERE campaign_id=? AND status='pending' AND effects_json=?").run(
+        campaignId,
+        conditionEnd(effect.actorId, effect.condition),
+      );
+      return `${actor.name} is no longer ${ACTOR_CONDITIONS[effect.condition].label}`;
+    }
+    case "money.pay":
+      return movePurse(scope, -effect.amount);
+    case "money.gain":
+      return movePurse(scope, effect.amount);
     case "encounter.start": {
       const actorId = requireActor(scope);
       const npc = named(scope, "npc", effect.npcId);
@@ -586,6 +665,101 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return `The fight ends (${effect.reason})`;
     }
   }
+}
+
+/** The stored effect that ends a timed condition; its exact text is how an early cure finds the timer. */
+const conditionEnd = (actorId: string, condition: ActorCondition): string =>
+  canonical([{ kind: "condition.clear", actorId, condition }]);
+
+/** Rolls the change on the server. A ruling can leave a character on their last legs, but never kill them. */
+function changeHealth(scope: Scope, direction: "harm" | "heal", severity: HarmSeverity): string {
+  const { db, campaignId } = scope;
+  const actorId = requireActor(scope);
+  const { name } = named(scope, "actor", actorId);
+  if (actorHasActiveEncounter(db, campaignId, actorId)) reject("the fight decides wounds while it lasts");
+  const health = actorHealth(db, campaignId, actorId);
+  if (!health) return reject("the character has no health to change");
+  if (health.current <= 0) reject("the character is already down");
+  const now = elapsedMinutes(db, campaignId, scope.sessionId);
+  if (direction === "heal") {
+    if (health.current >= health.max) reject("the character is unhurt");
+    const tended = activeFact(scope, "actor", actorId, TENDED);
+    if (tended && now - Number(tended.value) < TENDING_MINUTES)
+      reject(
+        "the wounds were tended too recently",
+        `${name}'s wounds have already been tended; they need time or rest`,
+      );
+  }
+  const [low, high] = SEVERITY_PERCENT[severity];
+  const percent = (scope.deps.rng ?? systemRuntime.rng).integer(low, high + 1);
+  const rolled = Math.max(1, Math.round((health.max * percent) / 100));
+  const amount = Math.min(rolled, direction === "harm" ? health.current - 1 : health.max - health.current);
+  if (amount === 0) reject("the character is at their last hit point", `${name} is barely standing`);
+  const change = direction === "harm" ? -amount : amount;
+  createActorResourceWriteRepository(
+    db,
+    scope.deps,
+    () => {},
+    createActorResourceReadRepository(db),
+  ).changeActorResourceForActor(gmPrincipal(scope), campaignId, actorId, {
+    kind: "change",
+    resourceName: "health",
+    amount: change,
+    expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+    idempotencyKey: `fx:${newId(scope.deps)}`,
+  });
+  if (direction === "heal")
+    writeFact(scope, {
+      subjectKind: "actor",
+      subjectId: actorId,
+      predicate: TENDED,
+      value: String(now),
+      visibility: "gm",
+      significance: "minor",
+    });
+  return `${name} ${direction === "harm" ? "loses" : "recovers"} ${amount} hit points (${health.current + change} of ${health.max} left)`;
+}
+
+/** A sum the player did not name, for a player attempt below `full`. */
+function unstatedPrice(scope: Scope, price: number): boolean {
+  if (scope.origin !== "player-attempt" || price <= UNSTATED_PAYMENT_LIMIT || delegated(scope.db, scope.campaignId))
+    return false;
+  const row = scope.db.prepare("SELECT declaration FROM adventure_turns WHERE id=?").get(scope.sourceId) as
+    { declaration: string } | undefined;
+  const stated: string[] = (row?.declaration ?? "").replace(/(\d),(?=\d{3})/g, "$1").match(/\d+/g) ?? [];
+  return !stated.includes(String(price));
+}
+
+/** Moves whole coins in or out of the acting character's main wallet; it never goes below zero. */
+function movePurse(scope: Scope, amount: number): string {
+  const { db, campaignId } = scope;
+  const actorId = requireActor(scope);
+  const { name } = named(scope, "actor", actorId);
+  const purse = actorPurse(db, campaignId, actorId);
+  if (!purse) return reject("the campaign has no currency");
+  const price = -amount;
+  if (price > purse.balance)
+    reject(
+      "the character cannot afford it",
+      `${name} cannot pay ${price} ${purse.currency}; they have ${purse.balance} ${purse.currency}`,
+    );
+  if (unstatedPrice(scope, price))
+    reject(
+      "a large payment must be named by the player",
+      `Nothing was paid. It would cost ${price} ${purse.currency}; say that you pay ${price} to go ahead`,
+    );
+  createEconomyWriteRepository(db, scope.deps, () => {}, createEconomyReadRepository(db)).settleRuledPayment(
+    gmPrincipal(scope),
+    {
+      campaignId,
+      actorId,
+      currencyCode: purse.currencyCode,
+      deltaMinor: amount * purse.minorPerMajor,
+      expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+      idempotencyKey: `fx:${newId(scope.deps)}`,
+    },
+  );
+  return `${name} ${amount < 0 ? "pays" : "receives"} ${Math.abs(amount)} ${purse.currency} (${purse.balance + amount} left)`;
 }
 
 /** Errors that indicate a defect or storage failure must abort the whole command. */
@@ -697,7 +871,12 @@ export function applyWorldEffectsInTransaction(
     };
     const applied: AppliedWorldEffect[] = [];
     const rejected: RejectedWorldEffect[] = [];
-    applyEach(scope, input.effects, applied, rejected);
+    // What was bought happens only if it was paid for, so the price is settled first and as one sum.
+    const price = input.effects.reduce((sum, effect) => sum + (effect.kind === "money.pay" ? effect.amount : 0), 0);
+    if (price > 0) applyEach(scope, [{ kind: "money.pay", amount: price }], applied, rejected);
+    const rest = input.effects.filter((effect) => effect.kind !== "money.pay");
+    if (rejected.length) rejected.push(...rest.map((effect) => ({ effect, reason: "the payment was not made" })));
+    else applyEach(scope, rest, applied, rejected);
     insertCommand(scope, origin, input.idempotencyKey, request, { applied, rejected });
     return { commandId: scope.commandId, applied, rejected, replayed: false };
   })();

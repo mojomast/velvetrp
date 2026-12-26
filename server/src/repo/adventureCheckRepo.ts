@@ -16,6 +16,7 @@ import {
 } from "./observations/agentObservationPropagation.js";
 import { DND_5E_RULESET_DESCRIPTOR, resolveCampaignRuleset } from "../rulesets/index.js";
 import { exactPairParameters, stripCandidateLabels } from "../agent/providerCandidateProjection.js";
+import { actorConditions, hamperedMode } from "./worldState/actorCondition.js";
 
 const ABILITIES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
 const ABILITY_NAMES: Record<(typeof ABILITIES)[number], string> = {
@@ -545,7 +546,10 @@ export function createAdventureCheckRepository(
       const ability = skill ? skill[2] : check.ability;
       const binding = resolveCampaignRuleset(db, snapshot.campaignId);
       const resolved = binding.module.resolveCheck({
-        d20: rollDice(deps, check.mode).keptValue,
+        d20: rollDice(
+          deps,
+          hamperedMode(actorConditions(db, snapshot.campaignId, snapshot.actorId), ability, check.mode),
+        ).keptValue,
         abilityScore: snapshot.scores[ability],
         proficiencyBonus:
           skill && skillProficient(snapshot, skill[0]) ? binding.module.proficiencyBonus(snapshot.level) : 0,

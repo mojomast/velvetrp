@@ -119,6 +119,36 @@ const encounterEnd = z
   .object({ kind: z.literal("encounter.end"), reason: z.enum(["surrender", "parley", "flee"]) })
   .strict();
 
+/** How badly something hurts. The server turns the word into rolled damage. */
+export const harmSeveritySchema = z.enum(["minor", "moderate", "serious", "deadly"]);
+export type HarmSeverity = z.infer<typeof harmSeveritySchema>;
+/** Lasting trouble that makes some checks harder until it is cured or wears off. */
+export const actorConditionSchema = z.enum([
+  "poisoned",
+  "exhausted",
+  "frightened",
+  "blinded",
+  "injured-arm",
+  "injured-leg",
+]);
+export type ActorCondition = z.infer<typeof actorConditionSchema>;
+const actorHarm = z.object({ kind: z.literal("actor.harm"), severity: harmSeveritySchema }).strict();
+const actorHeal = z.object({ kind: z.literal("actor.heal"), amount: z.enum(["minor", "moderate"]) }).strict();
+const conditionSet = z
+  .object({
+    kind: z.literal("condition.set"),
+    actorId: resourceIdSchema,
+    condition: actorConditionSchema,
+    minutes: z.number().int().min(1).max(43200).nullable(),
+  })
+  .strict();
+const conditionClear = z
+  .object({ kind: z.literal("condition.clear"), actorId: resourceIdSchema, condition: actorConditionSchema })
+  .strict();
+/** Whole units of the campaign's main currency. */
+const moneyPay = z.object({ kind: z.literal("money.pay"), amount: z.number().int().min(1).max(100_000) }).strict();
+const moneyGain = z.object({ kind: z.literal("money.gain"), amount: z.number().int().min(1).max(50) }).strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -132,6 +162,12 @@ const immediateEffects = [
   timeAdvance,
   encounterStart,
   encounterEnd,
+  actorHarm,
+  actorHeal,
+  conditionSet,
+  conditionClear,
+  moneyPay,
+  moneyGain,
 ] as const;
 
 /** Effects a scheduled event may carry: everything except scheduling another event. */

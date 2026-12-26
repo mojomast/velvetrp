@@ -502,6 +502,34 @@ describe("an NPC's fate needs a successful check", () => {
   });
 });
 
+describe("a condition hampers the next check", () => {
+  it("rolls two dice for a poisoned character and keeps the worse one", async () => {
+    const f = await fixture();
+    try {
+      const rolls: number[] = [];
+      const check = { kind: "check", check: sleight };
+      const roll = async () => {
+        rolls.length = 0;
+        f.options.rng.integer = () => {
+          rolls.push(rolls.length ? 1 : 20);
+          return rolls.at(-1)!;
+        };
+        const { created } = await resolveWith(f, check);
+        return receiptOf(f, created.turnId).check!.outcome;
+      };
+      expect(await roll()).toBe("success");
+      expect(rolls).toEqual([20]);
+      await resolveWith(f, {
+        effectsOnSuccess: [{ kind: "condition.set", actorId: f.actorId, condition: "poisoned", minutes: null }],
+      });
+      expect(await roll()).toBe("failure");
+      expect(rolls).toEqual([20, 1]);
+    } finally {
+      f.repo.close();
+    }
+  });
+});
+
 describe("important items are not taken by a ruling", () => {
   const carried = (f: Fixture, definition: string) =>
     query<{ id: string }>(

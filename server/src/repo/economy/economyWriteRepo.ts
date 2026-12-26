@@ -70,6 +70,18 @@ export interface EconomyWriteRepository {
     actorId: string,
     input: ActorScopedEconomyCommand,
   ): M15Result<{ quote?: object; purchase?: object; sale?: object; trade?: object }>;
+  /** Moves money to or from someone outside the ledger, as an adjudicated story outcome. Never below zero. */
+  settleRuledPayment(
+    principal: string,
+    input: {
+      campaignId: string;
+      actorId: string;
+      currencyCode: string;
+      deltaMinor: number;
+      expectedRevision: number;
+      idempotencyKey: string;
+    },
+  ): M15Result<{ balanceMinor: number }>;
 }
 
 const MAX_MINOR = Number.MAX_SAFE_INTEGER;
@@ -604,5 +616,39 @@ export function createEconomyWriteRepository(
                   };
     return mutateEconomy(principal, command);
   };
-  return { mutateEconomy, mutateEconomyForActor: mutateForActor };
+  const settleRuledPayment: EconomyWriteRepository["settleRuledPayment"] = (principal, input) => {
+    if (!Number.isSafeInteger(input.deltaMinor) || input.deltaMinor === 0)
+      throw new EconomyConflictError("a payment must move a whole amount");
+    return runM15Mutation(db, deps, assertMutation, {
+      principal,
+      campaignId: input.campaignId,
+      actorId: input.actorId,
+      family: "economy",
+      type: "ruled_payment",
+      expectedRevision: input.expectedRevision,
+      idempotencyKey: input.idempotencyKey,
+      request: input,
+      changedKeys: [`economy:${input.actorId}`],
+      apply: (_after, now, commandId) => {
+        const { campaignId, actorId, currencyCode, deltaMinor } = input;
+        if (!ref(campaignId, currencyCode)) throw new EconomyConflictError("currency has no pinned reference");
+        if (deltaMinor < 0) debit(campaignId, actorId, currencyCode, -deltaMinor, now, commandId, "ruled-payment");
+        else {
+          if ((walletRow(campaignId, actorId, currencyCode)?.balance_minor ?? 0) > MAX_MINOR - deltaMinor)
+            throw new EconomyConflictError("wallet credit exceeds supported range");
+          db.prepare(
+            `INSERT INTO rpg_wallets_v25(campaign_id,actor_id,currency_code,balance_minor,updated_at) VALUES(?,?,?,?,?)
+            ON CONFLICT(campaign_id,actor_id,currency_code) DO UPDATE SET
+            balance_minor=balance_minor+excluded.balance_minor,updated_at=excluded.updated_at`,
+          ).run(campaignId, actorId, currencyCode, deltaMinor, now);
+          db.prepare(
+            `INSERT INTO rpg_currency_ledger_v25(entry_id,campaign_id,actor_id,currency_code,delta_minor,reason,
+            reference_type,reference_id,occurred_at) VALUES(?,?,?,?,?,'ruled-payment','ruled-payment',?,?)`,
+          ).run(commandId, campaignId, actorId, currencyCode, deltaMinor, commandId, now);
+        }
+        return { balanceMinor: walletRow(campaignId, actorId, currencyCode).balance_minor as number };
+      },
+    });
+  };
+  return { mutateEconomy, mutateEconomyForActor: mutateForActor, settleRuledPayment };
 }

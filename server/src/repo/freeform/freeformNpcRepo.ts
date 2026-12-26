@@ -81,7 +81,20 @@ const LEADING_ARTICLE = /^(?:the|a|an|my|our|your)\s+/i;
 /** Clause openers that mean the declaration has no person object ("I ask about the road"). */
 const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|where)\b/i;
 /** Everything from a clause connective on is a request, not part of the person phrase. */
-const CLAUSE_SPLIT = /\s+(?:about|regarding|concerning|for|that|whether|if|on|to)\b/i;
+const CLAUSE_SPLIT =
+  /\s+(?:about|regarding|concerning|for|that|whether|if|on|to|who|whom|whose|what|which|where|when|why|how|his|her|their|its|and|but|or|so|then|because|while|before|after|again|please|at|in|by|near|beside|behind|from|over|as)\b/i;
+/** Pronouns and crowds are not one new person. */
+const NOT_A_PERSON =
+  /^(?:him|her|he|she|them|they|it|me|us|you|this|myself|himself|herself|themselves|someone|somebody|anyone|anybody|everyone|everybody|nobody|people|others?|(?:the\s+)?crowd)$/i;
+/** Lower-case words in -ly that are people, not manners of speaking. */
+const PEOPLE_IN_LY = new Set(["ally", "bully", "family"]);
+
+/** "innkeeper warmly" names an innkeeper; a capitalised "Emily" is a name and stays. */
+function withoutTrailingAdverbs(phrase: string): string {
+  const words = phrase.split(" ");
+  while (words.length > 1 && /^[a-z]+ly$/.test(words.at(-1)!) && !PEOPLE_IN_LY.has(words.at(-1)!)) words.pop();
+  return words.join(" ");
+}
 
 /**
  * The closed, server-authored archetype set. Each template is a fixed persona
@@ -467,11 +480,13 @@ export function parseFreeformNpcAddress(
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (CLAUSE_PREFIX.test(cleaned)) return { ok: false, reason: "no-npc-intent" };
-  const name = cleaned
-    .replace(LEADING_ARTICLE, "")
-    .replace(/[.,;:!?]+$/g, "")
-    .trim();
+  if (CLAUSE_PREFIX.test(cleaned) || NOT_A_PERSON.test(cleaned)) return { ok: false, reason: "no-npc-intent" };
+  const name = withoutTrailingAdverbs(
+    cleaned
+      .replace(LEADING_ARTICLE, "")
+      .replace(/[.,;:!?]+$/g, "")
+      .trim(),
+  );
   if (!name) return { ok: false, reason: "empty-name" };
   if (name.length > MAX_FREEFORM_NPC_NAME_LENGTH) return { ok: false, reason: "name-too-long" };
   return { ok: true, name, normalized: normalizeNpcName(name) };

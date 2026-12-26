@@ -1339,9 +1339,30 @@ function withCheckReceiptProse(text: string, values: readonly NarrationReceipt[]
 function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean; dc: boolean } {
   const attempts = values.filter((value) => value.kind === "attempt");
   return {
-    items: attempts.some((value) => value.effectKinds.some((kind) => kind === "item.take" || kind === "item.gain")),
+    items: attempts.some((value) =>
+      value.effectKinds.some((kind) => ["item.take", "item.gain", "money.pay", "money.gain"].includes(kind)),
+    ),
     dc: attempts.some((value) => value.check !== null),
   };
+}
+/** Wounds a committed ruling dealt or tended, read back from its server-written receipt lines. */
+const attemptWounds = (values: readonly NarrationReceipt[], verb: "loses" | "recovers") =>
+  values.flatMap((value) =>
+    value.kind === "attempt"
+      ? value.effects.flatMap((line) => {
+          const match = new RegExp(`\\b${verb} (\\d+) hit points \\((\\d+) of (\\d+) left\\)$`).exec(line);
+          return match ? [{ amount: Number(match[1]), left: Number(match[2]), max: Number(match[3]) }] : [];
+        })
+      : [],
+  );
+/** Every number beside a health word must be one the ruling's receipt states. */
+function attemptVitalsGrounded(normalized: string, values: readonly NarrationReceipt[]): boolean {
+  const wounds = [...attemptWounds(values, "loses"), ...attemptWounds(values, "recovers")];
+  if (wounds.length === 0) return false;
+  const allowed = new Set(wounds.flatMap((wound) => [wound.amount, wound.left, wound.max]));
+  return [...normalized.matchAll(new RegExp(vitalNumberPattern, "g"))].every((match) =>
+    [...match[0].matchAll(/\d+/g)].every((digits) => allowed.has(Number(digits[0]))),
+  );
 }
 const claimsJourneyEnd = (normalized: string): boolean =>
   /\b(?:journey|travel|trip|road)\b[^.!?]{0,40}\b(?:complete|completed|finishes|finished|ends|ended|done)\b|\b(?:complete|completed|finishes|finished|done)\b[^.!?]{0,40}\b(?:journey|travel|trip)\b/.test(
@@ -1388,15 +1409,18 @@ export function providerNarrationMatchesReceipts(
           ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
           : [],
     )
+    .concat(attemptWounds(values, "loses").map((wound) => wound.amount))
     .concat(
       combatResults.flatMap((line) => [...line.matchAll(/\bfor (\d+) damage\b/g)].map((match) => Number(match[1]))),
     );
   const allowedHealing = values.flatMap((value) =>
-    value.kind === "combat-consumable" || value.kind === "combat-power"
-      ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
-      : value.kind === "inventory" && value.healing
-        ? [value.healing.applied]
-        : [],
+    value.kind === "attempt"
+      ? attemptWounds([value], "recovers").map((wound) => wound.amount)
+      : value.kind === "combat-consumable" || value.kind === "combat-power"
+        ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
+        : value.kind === "inventory" && value.healing
+          ? [value.healing.applied]
+          : [],
   );
   if (
     damageClaims.some((amount) => !allowedDamage.includes(amount)) ||
@@ -1437,6 +1461,7 @@ export function providerNarrationMatchesReceipts(
     !hasKind("rest", "combat", "combat-consumable", "combat-power", "power", "mechanic") &&
     !honestVitals &&
     !healingGrounded &&
+    !attemptVitalsGrounded(normalized, values) &&
     vitalNumberPattern.test(normalized);
   const unsupportedCurrencyNumbers =
     !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
@@ -1685,15 +1710,18 @@ export function narrationGateFailure(
           ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
           : [],
     )
+    .concat(attemptWounds(values, "loses").map((wound) => wound.amount))
     .concat(
       combatResults.flatMap((line) => [...line.matchAll(/\bfor (\d+) damage\b/g)].map((match) => Number(match[1]))),
     );
   const allowedHealing = values.flatMap((value) =>
-    value.kind === "combat-consumable" || value.kind === "combat-power"
-      ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
-      : value.kind === "inventory" && value.healing
-        ? [value.healing.applied]
-        : [],
+    value.kind === "attempt"
+      ? attemptWounds([value], "recovers").map((wound) => wound.amount)
+      : value.kind === "combat-consumable" || value.kind === "combat-power"
+        ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
+        : value.kind === "inventory" && value.healing
+          ? [value.healing.applied]
+          : [],
   );
   if (damageClaims.some((amount) => !allowedDamage.includes(amount))) return "unsupported-damage";
   if (healingClaims.some((amount) => !allowedHealing.includes(amount))) return "unsupported-healing";
@@ -1730,6 +1758,7 @@ export function narrationGateFailure(
   const unsupportedVitals =
     !hasKind("rest", "combat", "combat-consumable", "combat-power", "power", "mechanic") &&
     !healingGrounded &&
+    !attemptVitalsGrounded(normalized, values) &&
     vitalNumberPattern.test(normalized);
   const unsupportedCurrencyNumbers =
     !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);

@@ -1,5 +1,5 @@
 import type DatabaseDriver from "better-sqlite3";
-import type { WorldEffect, WorldStateProjection, WorldSubjectKind } from "@velvet/contracts";
+import type { ActorCondition, WorldEffect, WorldStateProjection, WorldSubjectKind } from "@velvet/contracts";
 import { WorldAuthorizationError } from "../world/worldErrors.js";
 import {
   applyWorldEffectsInTransaction,
@@ -7,6 +7,8 @@ import {
   type ApplyWorldEffectsResult,
   type WorldStateDependencies,
 } from "./worldEffects.js";
+import { actorConditions } from "./actorCondition.js";
+import { actorHealth, actorPurse } from "./actorPurse.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 type Named = { id: string; name: string };
@@ -17,7 +19,14 @@ export interface AttemptContext {
   /** GM-only NPCs who are here: never part of anything a player may read. */
   hiddenPresentNpcs: Named[];
   reachableLocations: (Named & { routeId: string })[];
-  actor: { id: string; name: string; items: (Named & { quantity: number })[] };
+  actor: {
+    id: string;
+    name: string;
+    items: (Named & { quantity: number })[];
+    health: { current: number; max: number } | null;
+    money: { amount: number; currency: string } | null;
+    conditions: ActorCondition[];
+  };
   activeClocks: (Named & { filled: number; segments: number; visibility: string })[];
 }
 export interface AttemptNarrationReceipt {
@@ -156,6 +165,7 @@ export function createAttemptRepository(
           ORDER BY entry_id LIMIT 60`,
         )
         .all(campaignId, actorId) as { id: string; quantity: number }[];
+      const purse = actorPurse(db, campaignId, actorId);
       const here = present.map(({ id }) => ({ id, ...publicNameOf(db, campaignId, "npc", id)! }));
       const npcs = (hidden: boolean) =>
         here.filter((npc) => npc.hidden === hidden).map((npc) => ({ id: npc.id, name: npc.name }));
@@ -171,6 +181,9 @@ export function createAttemptRepository(
           id: actorId,
           name: name(campaignId, "actor", actorId),
           items: items.map(({ id, quantity }) => ({ id, quantity, name: name(campaignId, "item", id) })),
+          health: actorHealth(db, campaignId, actorId),
+          money: purse ? { amount: purse.balance, currency: purse.currency } : null,
+          conditions: actorConditions(db, campaignId, actorId),
         },
         activeClocks: db
           .prepare(
