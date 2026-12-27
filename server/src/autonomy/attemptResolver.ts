@@ -451,6 +451,37 @@ function sceneEffects(
   });
 }
 
+const RECRUITING =
+  /\b(?:come|travel|walk|go|ride|journey)\s+(?:along\b|(?:away\s+)?with\s+(?:me|us)\b)|\bjoin\s+(?:me|us|(?:my|our|the)\s+(?:party|group|company|crew))\b|\baccompany\s+(?:me|us)\b/i;
+
+/** Whether the player asks somebody to come along with the party. */
+export const asksForCompany = (declaration: string): boolean => RECRUITING.test(declaration);
+
+/**
+ * A won plea to come along makes that person join, even when the ruling forgot to say so: otherwise the story
+ * promises company that never sets off. The person is the one the declaration addresses, and only if here.
+ */
+function withRecruit(
+  repository: Repository,
+  turn: PrivateAdventureTurn,
+  effects: readonly WorldEffect[],
+  here: readonly { id: string; name: string }[],
+): WorldEffect[] {
+  if (effects.some((effect) => effect.kind === "npc.join") || !asksForCompany(turn.declaration)) return [...effects];
+  const addressed = repository.classifyFreeformNpcIntent(
+    OWNER,
+    turn.campaignId,
+    turn.sessionId,
+    turn.actorId,
+    turn.declaration,
+  );
+  const said = folded(turn.declaration);
+  const found = here.filter(
+    (npc) => npc.name === ("npcName" in addressed ? addressed.npcName : null) || said.includes(folded(npc.name)),
+  );
+  return found.length === 1 ? [{ kind: "npc.join", npcId: found[0]!.id }, ...effects] : [...effects];
+}
+
 /**
  * Continues a turn from its durable ruling without any provider call: rolls and commits a `ruled`
  * automatic or check ruling exactly once, and replays everything else. Null when there is no
@@ -478,7 +509,11 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         if (ruling.check && !check) throw new Error("attempt check is not supported by the sheet");
         const chosen = check?.outcome === "failure" ? ruling.effectsOnFailure : ruling.effectsOnSuccess;
         const succeeded = ruling.kind === "check" && check?.outcome === "success";
-        const scoped = fateEffects(sceneEffects(chosen, turn.actorId, present), succeeded);
+        const inScene = sceneEffects(chosen, turn.actorId, present);
+        const scoped = fateEffects(
+          succeeded ? withRecruit(repository, turn, inScene, context.presentNpcs) : inScene,
+          succeeded,
+        );
         return {
           result: { summary: ruling.summary, ruling: ruling.kind, check },
           effects: fightEffects(

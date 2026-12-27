@@ -342,6 +342,40 @@ describe("a stranger the hero recruits", () => {
   }, 90_000);
 });
 
+describe("a won plea to come along", () => {
+  it("is kept even when the ruling forgets to say so, and never after a lost roll", async () => {
+    const { game } = await start();
+    const joined = () => query("SELECT 1 FROM world_facts WHERE predicate='travels-with' AND superseded_at IS NULL");
+    const ask = (difficulty: "very-easy" | "nearly-impossible") =>
+      game.play("I ask the friendliest person here to come along and travel with us", {
+        tag: "x",
+        ruling: {
+          kind: "check",
+          summary: "You ask.",
+          check: { ability: "charisma", skill: null, difficulty, mode: "normal" },
+          onSuccess: () => [],
+          onFailure: () => [],
+        } as RulingSpec,
+      });
+    const outcome = () =>
+      (
+        JSON.parse(
+          query<{ json: string }>(
+            "SELECT result_json json FROM turn_attempt_executions ORDER BY rowid DESC LIMIT 1",
+          )[0]!.json,
+        ) as { result: { check: { outcome: string } } }
+      ).result.check.outcome;
+    await ask("nearly-impossible");
+    expect(joined()).toHaveLength(outcome() === "success" ? 1 : 0);
+    for (let tries = 0; tries < 6 && !joined().length; tries += 1) {
+      await ask("very-easy");
+      expect(joined()).toHaveLength(outcome() === "success" ? 1 : 0);
+    }
+    expect(joined()).toHaveLength(1);
+    await game.app.close();
+  }, 90_000);
+});
+
 describe("a trip to somewhere nobody prepared", () => {
   it("is never swapped for the road next door, and can be found again from two places away", async () => {
     expect(travelRowMatters("I walk to the abandoned lighthouse", "Slake-Head")).toBe(false);

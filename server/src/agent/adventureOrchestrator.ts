@@ -104,6 +104,7 @@ import { detectAttackTarget } from "./attackIntent.js";
 import { CombatInitiationError, type CombatInitiationFailureCode } from "../repo/encounter/initiateCombat.js";
 import {
   ATTEMPT_RULING_TOOL,
+  asksForCompany,
   attemptRulingRequest,
   declarationAsksToRoll,
   recordAttemptRuling,
@@ -2787,7 +2788,8 @@ export async function orchestrateAdventureTurn(
     snapshot.audience.actorId === turn.actorId &&
     snapshot.authority.control !== "none" &&
     !snapshot.encounter &&
-    isPurePersonContactDeclaration(turn.declaration)
+    // "Come and travel with us" is a request to a person, not a trip.
+    (isPurePersonContactDeclaration(turn.declaration) || (autonomous && asksForCompany(turn.declaration)))
   ) {
     const unknownPerson = resolveUnknownPersonDeclaration(repository, turn, autonomous);
     if (unknownPerson) return unknownPerson;
