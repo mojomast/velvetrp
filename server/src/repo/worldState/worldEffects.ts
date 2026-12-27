@@ -224,6 +224,8 @@ const SEVERITY_PERCENT: Record<HarmSeverity, readonly [number, number]> = {
   serious: [35, 65],
   deadly: [65, 120],
 };
+/** The longest a ruling may let time pass while the character is in a fight. */
+const FIGHT_MINUTES = 5;
 /** World minutes before a ruling can patch the same character up again. */
 const TENDING_MINUTES = 60;
 const TENDED = "last-tended-minute";
@@ -574,6 +576,12 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return effect.visibility === "gm" ? null : effect.summary;
     }
     case "time.advance": {
+      if (
+        effect.minutes > FIGHT_MINUTES &&
+        scope.actorId !== null &&
+        actorHasActiveEncounter(db, campaignId, scope.actorId)
+      )
+        reject("a fight leaves no time to spare", "There is no time for that while the fight lasts");
       const before = elapsedMinutes(db, campaignId, scope.sessionId);
       const after = before + effect.minutes;
       if (after > 1_000_000_000) reject("world time exceeds its bound");
@@ -731,7 +739,7 @@ function changeHealth(scope: Scope, direction: "harm" | "heal", severity: HarmSe
       visibility: "gm",
       significance: "minor",
     });
-  return `${name} ${direction === "harm" ? "loses" : "recovers"} ${amount} hit points (${health.current + change} of ${health.max} left)`;
+  return `${name} ${direction === "harm" ? "loses" : "recovers"} ${amount} hit ${amount === 1 ? "point" : "points"} (${health.current + change} of ${health.max} left)`;
 }
 
 /** A sum the player did not name, for a player attempt below `full`. */

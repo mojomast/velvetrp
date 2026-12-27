@@ -298,3 +298,29 @@ describe("an arrival scene that never names the place", () => {
     expect(withArrivalProse(`${scene} Slake Market hums.`, values)).toBe(`${scene} Slake Market hums.`);
   });
 });
+
+describe("the narration gate on real model prose", () => {
+  const travel = [{ kind: "travel", destination: "Slake Market" }] as never;
+  const attempt = [
+    { kind: "attempt", summary: "x", ruling: "automatic", check: null, effects: [], effectKinds: ["fact.set"] },
+  ] as never;
+  it.each([
+    [
+      "The innkeeper turns to lift a kettle from the stove, and in that half-breath your fingers find the strings.",
+      attempt,
+    ],
+    ["Slake Market opens up. The smell arrives first — frying oil, and the hot mineral breath of the dish.", travel],
+    ["Slake Market is loud. \"I don't take a body's last coin for a mouthful,\" she says.", travel],
+  ])("keeps: %s", (text, values) => {
+    expect(narrationGateFailure(text, values, "Slake Market")).toBeNull();
+  });
+  it.each([
+    ["You go off the edge. Your Acrobatics check comes to 19, and the landing holds.", "check-outcome"],
+    ["You rolled a 17 and the lock gives.", "check-outcome"],
+    ["You lift the brass lamp-trimmer off it.", "unsupported-transaction"],
+    ["You take the guard's coins.", "unsupported-transaction"],
+  ])("refuses: %s", (text, rule) => {
+    expect(narrationGateFailure(text, [], null)).toBe(rule);
+    expect(narrationGateFailure(text, attempt, "Slake Market")).toBe(rule);
+  });
+});
