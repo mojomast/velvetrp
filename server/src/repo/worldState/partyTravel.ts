@@ -50,6 +50,18 @@ export const travellingParty = (
     .filter((id) => isPlayableAlly(db, campaignId, sessionId, id, actorId)),
 ];
 
+/** The party for a trip the server resolves itself; an assisted campaign still moves one hero at a time. */
+export function autonomousParty(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  actorId: string,
+): string[] {
+  const autonomy = db.prepare("SELECT level FROM campaign_autonomy WHERE campaign_id=?").get(campaignId) as
+    { level: string } | undefined;
+  return !autonomy || autonomy.level === "assisted" ? [actorId] : travellingParty(db, campaignId, sessionId, actorId);
+}
+
 const words = (name: string): string[] =>
   name
     .toLowerCase()

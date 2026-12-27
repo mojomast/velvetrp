@@ -1,6 +1,7 @@
 /** What a declaration costs: strangers who answer, wounds, lasting conditions and money. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorldEffect } from "@velvet/contracts";
+import { itemRowMatters, questRowMatters } from "../src/agent/relevantRows.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { closeRepo } from "../src/repo/index.js";
 import { skillNamed } from "../src/repo/adventureCheckRepo.js";
@@ -199,6 +200,69 @@ describe("a check the model labels loosely", () => {
     }
     await game.app.close();
   }, 90_000);
+});
+
+describe("an ordinary trip with a companion", () => {
+  const trip = async (declaration: string) => {
+    const { game } = await start();
+    const where = () =>
+      query<{ id: string }>(
+        "SELECT location_id id FROM campaign_actor_locations_v28 WHERE campaign_id=? ORDER BY actor_id",
+        game.campaignId,
+      ).map((row) => row.id);
+    const minutes = () => query<{ n: number }>("SELECT elapsed_minutes n FROM world_expeditions_v60")[0]?.n ?? 0;
+    const [home, clock] = [where(), minutes()];
+    expect(new Set(home).size).toBe(1);
+    const turn = await game.play(declaration, {
+      tag: "travel",
+      candidate: { toolName: "exact_actor_travel.select", keyword: "slake market" },
+    });
+    const planned = game.lastPrompt("adventure-planning-v1") !== undefined;
+    await game.app.close();
+    return { home, after: where(), minutes: minutes() - clock, planned, turn };
+  };
+
+  // The server resolves the first by itself; the model picks the trip for the second.
+  it.each([
+    ["I go to Slake Market", false],
+    ["I go shopping for a snack at the slake market", true],
+  ])(
+    "%s takes both heroes, in one journey that costs one hour",
+    async (declaration, planned) => {
+      const result = await trip(declaration);
+      expect(result.planned).toBe(planned);
+      expect(result.turn.outcome).toBe("done");
+      expect(new Set(result.after).size).toBe(1);
+      expect(result.after[0]).not.toBe(result.home[0]);
+      expect(result.minutes).toBe(60);
+    },
+    60_000,
+  );
+});
+
+describe("prompt economy", () => {
+  it("offers item, quest and attribute rows only when the declaration needs them", async () => {
+    const { game, automatic } = await start();
+    const planner = () => game.lastPrompt("adventure-planning-v1")!;
+    await automatic("I whistle a tune");
+    const idle = planner();
+    expect(idle.tools).not.toContain("exact_inventory_action.select");
+    expect(idle.tools).not.toContain("actor_attribute.set");
+    expect(idle.tools).toContain("exact_actor_travel.select");
+    await automatic("I drop my dagger");
+    expect(planner().tools).toContain("exact_inventory_action.select");
+    expect(idle.text.length).toBeLessThan(planner().text.length - 8_000);
+    await game.app.close();
+  }, 60_000);
+
+  it.each([
+    [itemRowMatters("I put on the helmet", "Rope"), true],
+    [itemRowMatters("I polish the dagger", "Dagger"), true],
+    [itemRowMatters("I whistle a tune", "Dagger"), false],
+    [questRowMatters("I'll do it, count me in", "Cold Glass"), true],
+    [questRowMatters("Tell me about the deep bore", "The Deep Bore"), true],
+    [questRowMatters("I climb the roof", "The Deep Bore"), false],
+  ])("row relevance %#", (actual, expected) => expect(actual).toBe(expected));
 });
 
 describe("money", () => {

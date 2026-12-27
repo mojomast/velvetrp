@@ -23,6 +23,7 @@ import {
   type AdventureProgressionCandidate,
   type AdventureProgressionRead,
   type AgentJsonObject,
+  type AttemptRuling,
   type PrivateAdventureTurn,
   type ProviderCandidateLabel,
   type ProviderSafeExactCandidate,
@@ -89,6 +90,8 @@ import {
   isRoutineObservationDeclaration,
   statesConcreteAction,
 } from "./declarationAttempt.js";
+import { travellingParty } from "../repo/worldState/partyTravel.js";
+import { attributeRowsMatter, itemRowMatters, questRowMatters } from "./relevantRows.js";
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 import { detectAttackTarget } from "./attackIntent.js";
@@ -126,6 +129,8 @@ export interface SystemOneRerankDependency {
 }
 
 export interface AdventureAgentDependencies {
+  /** Autopilot: hand the Director its read-only grounding at once, so one call decides the beat. */
+  directorGroundingUpFront?: boolean;
   complete(input: ProviderCompletionInput): Promise<ProviderCompletionResult>;
   getProvider(): Promise<ProviderSettings>;
   getHarness(): Promise<HarnessSettings>;
@@ -1032,6 +1037,31 @@ function isAutonomousCampaign(repository: Repository, campaignId: string): boole
 }
 
 /** Maps a ruled attempt onto the turn result; a conversation ruling carries no hold. */
+/** The ruling that takes everyone along on an advertised trip; null when the hero travels alone. */
+function partyTripRuling(
+  turn: PrivateAdventureTurn,
+  rawArguments: string,
+  candidates: readonly ProviderSafeExactCandidate[],
+): AttemptRuling | null {
+  try {
+    const db = getRepositoryDatabase();
+    if (travellingParty(db, turn.campaignId, turn.sessionId, turn.actorId).length < 2) return null;
+    const { candidateId } = JSON.parse(rawArguments) as { candidateId?: unknown };
+    const destination = candidates.find((candidate) => candidate.candidateId === candidateId)?.semanticLabel?.target;
+    if (!destination || destination.length > 80) return null;
+    return {
+      kind: "automatic",
+      summary: `You set out together for ${destination}.`,
+      reason: "",
+      check: null,
+      effectsOnSuccess: [{ kind: "party.travel", destination }],
+      effectsOnFailure: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 function attemptResult(repository: Repository, turnId: string, outcome: AttemptOutcome): AdventureAgentResult {
   return {
     turn: privateTurn(repository, turnId),
@@ -2939,13 +2969,19 @@ export async function orchestrateAdventureTurn(
   );
   const providerQuest = labeled(questCandidates, candidateLabels.questObjective),
     providerChecks = labeled(rawChecksAllowed ? checkCandidates : [], candidateLabels.check),
-    providerInventory = labeled(inventoryCandidates, candidateLabels.inventory),
+    allInventory = labeled(inventoryCandidates, candidateLabels.inventory),
+    providerInventory = autonomous
+      ? allInventory.filter(({ semanticLabel }) => itemRowMatters(turn.declaration, semanticLabel.source ?? ""))
+      : allInventory,
     providerCommerce = labeled(commerceCandidates, candidateLabels.commerce),
     providerPowers = labeled(powerCandidates, candidateLabels.power),
     providerRests = labeled(restCandidates, candidateLabels.rest),
     providerConsumables = labeled(combatConsumables, candidateLabels.combatConsumable),
     providerCombatPowers = labeled(combatPowers, candidateLabels.combatPower),
-    providerQuestLifecycle = labeled(questLifecycle, candidateLabels.questLifecycle),
+    allQuestLifecycle = labeled(questLifecycle, candidateLabels.questLifecycle),
+    providerQuestLifecycle = autonomous
+      ? allQuestLifecycle.filter(({ semanticLabel }) => questRowMatters(turn.declaration, semanticLabel.source ?? ""))
+      : allQuestLifecycle,
     providerProgression = labeled(progression, candidateLabels.progression);
   const modelQuest = relevantQuestCandidates(providerQuest, turn.declaration);
   const currentTools = selectAdventureTools(
@@ -2968,7 +3004,11 @@ export async function orchestrateAdventureTurn(
   // the persisted tool set untouched so an in-flight settlement never changes shape.
   // Routine observation must not acquire a fabricated check through the raw-roll shortcut either.
   const allowDice = rawChecksAllowed && locationAllowed && !isRoutineObservationDeclaration(turn.declaration);
-  const gatedTools = allowDice ? currentTools : currentTools.filter((tool) => tool.name !== "actor_dice.roll");
+  const offerAttributes = !autonomous || attributeRowsMatter(turn.declaration);
+  const gatedTools = currentTools.filter(
+    (tool) =>
+      (allowDice || tool.name !== "actor_dice.roll") && (offerAttributes || tool.name !== "actor_attribute.set"),
+  );
   const persistedToolNames =
     earlyRecovery?.response?.status === "succeeded" && Array.isArray((earlyRecovery.request as any)?.advertisedTools)
       ? new Set((earlyRecovery.request as any).advertisedTools as string[])
@@ -2985,23 +3025,27 @@ export async function orchestrateAdventureTurn(
       arguments: { candidateId: candidate.candidateId, digest: candidate.digest },
       label: candidate.semanticLabel,
     }));
-  const candidateOptions: AdventureCandidateContextOption[] = [
+  const optionsFor = (
+    questRows: typeof providerQuestLifecycle,
+    itemRows: typeof providerInventory,
+    attributeRows: typeof snapshot.attributeCandidates,
+  ): AdventureCandidateContextOption[] => [
     ...providerTravel.map((candidate) => ({
       toolName: "exact_actor_travel.select",
       arguments: { candidateId: candidate.candidateId, kind: "actor.travel", version: "v1", choices: [] },
       label: candidate.semanticLabel,
     })),
     ...pairOptions("exact_quest_objective.select", modelQuest),
-    ...pairOptions("exact_quest_lifecycle.select", providerQuestLifecycle),
+    ...pairOptions("exact_quest_lifecycle.select", questRows),
     ...pairOptions("exact_progression_apply.select", providerProgression),
     ...pairOptions("exact_srd_check.select", providerChecks),
-    ...pairOptions("exact_inventory_action.select", providerInventory),
+    ...pairOptions("exact_inventory_action.select", itemRows),
     ...pairOptions("exact_vendor_commerce.select", providerCommerce),
     ...pairOptions("exact_power_use.select", providerPowers),
     ...pairOptions("exact_rest.select", providerRests),
     ...pairOptions("exact_combat_consumable.select", providerConsumables),
     ...pairOptions("exact_combat_power.select", providerCombatPowers),
-    ...snapshot.attributeCandidates.map((candidate) => ({
+    ...attributeRows.map((candidate) => ({
       toolName: "actor_attribute.set",
       arguments: { attributeCandidateId: candidate.candidateId, attributeCandidateDigest: candidate.digest },
       label: {
@@ -3027,7 +3071,12 @@ export async function orchestrateAdventureTurn(
   // Advertise the bounded, role-safe exact-candidate affordances for this turn. This is a read-only
   // projection of the same server-issued rows the provider sees; it never selects, commits, or
   // changes mechanics, and a turn with no advertised candidates reports an empty list.
-  onAdvertisedAffordances?.(advertisedAffordances(candidateOptions));
+  onAdvertisedAffordances?.(advertisedAffordances(optionsFor(allQuestLifecycle, allInventory, [])));
+  const candidateOptions = optionsFor(
+    providerQuestLifecycle,
+    providerInventory,
+    offerAttributes ? snapshot.attributeCandidates : [],
+  );
   // The L2 shadow lane reasons over the exact same advertised rows the provider sees, minus the
   // non-candidate attribute/combat-action families, capped and bound to advertised tools only.
   const advertisedToolNames = new Set<string>(selected.map((tool) => tool.name));
@@ -3732,6 +3781,16 @@ export async function orchestrateAdventureTurn(
         // Calling a deed "conversation" would let the narrator invent how it went, dice and all.
         if (plannerRuling?.kind === "conversation" && statesConcreteAction(turn.declaration)) plannerRuling = null;
         result = { ...result, message: { ...result.message, content: null, toolCalls: exact } };
+      }
+      // An exact trip moves one hero. With companions beside them it becomes one journey for the party.
+      const trip = result.message.toolCalls?.length === 1 ? result.message.toolCalls[0]! : null;
+      const party =
+        autonomous && rulingRequest && trip?.name === "exact_actor_travel.select"
+          ? partyTripRuling(turn, trip.arguments, exactTravel.candidates)
+          : null;
+      if (party) {
+        plannerRuling = party;
+        result = { ...result, message: { ...result.message, content: null, toolCalls: [] } };
       }
       // A response whose only calls target tools this round did not advertise cannot be executed.
       // Treat it exactly like a deliberate no-tool-call hold (single round, no mutation, no budget
