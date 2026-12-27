@@ -79,7 +79,7 @@ function partyDefeated(combatants: readonly read.AutopilotCombatant[]): boolean 
   );
 }
 
-/** Attacks the weakest living enemy in reach, otherwise passes. */
+/** Attacks the weakest living enemy it can get to, otherwise runs toward the nearest, otherwise passes. */
 function playAlly(
   repository: Repository,
   gm: string,
@@ -111,7 +111,12 @@ function playAlly(
       // A refused attack (range, cover) leaves the revision unchanged; try the next foe or pass.
     }
   }
-  repository.resolveCombatAction(gm, encounterId, { ...command, legalActionId: "end-turn", targetIds: [] as string[] });
+  const charge = state?.legalActions.find((action) => action.legalActionId.startsWith("dash:"));
+  repository.resolveCombatAction(gm, encounterId, {
+    ...command,
+    legalActionId: charge?.legalActionId ?? "end-turn",
+    targetIds: [] as string[],
+  });
 }
 
 /**
@@ -219,7 +224,8 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
   const defeat = partyDefeated(combatants);
   if (!defeat) claimRewards(repository, campaignId, encounterId, gm);
   for (const enemy of combatants) {
-    if (enemy.kind !== "enemy" || !["defeated", "dead"].includes(enemy.status)) continue;
+    // Someone who fell fighting for the party is tended to, like any of its heroes.
+    if (enemy.kind !== "enemy" || enemy.team !== "enemies" || !["defeated", "dead"].includes(enemy.status)) continue;
     const npcId = read.npcBehindCombatant(db, campaignId, enemy.combatantId);
     if (npcId && repository.isNpcAvailable(campaignId, npcId))
       effects.push({ kind: "entity.status", entityKind: "npc", entityId: npcId, status: "dead" });
@@ -227,7 +233,8 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
   // Someone the party fought and spared does not walk on with them as if nothing had happened.
   const followers = new Set(followersOf(db, campaignId).map((follower) => follower.id));
   for (const enemy of followers.size ? combatants : []) {
-    const npcId = enemy.kind === "enemy" ? read.npcBehindCombatant(db, campaignId, enemy.combatantId) : null;
+    const opposed = enemy.kind === "enemy" && enemy.team === "enemies";
+    const npcId = opposed ? read.npcBehindCombatant(db, campaignId, enemy.combatantId) : null;
     if (npcId && followers.has(npcId) && !["defeated", "dead"].includes(enemy.status))
       effects.push({ kind: "npc.leave", npcId });
   }
@@ -316,9 +323,17 @@ export function afterCombatCommand(
   }
 }
 
+interface MovementResult {
+  combatantId: string;
+  feet: number;
+  fell: boolean;
+  reactions: Array<{ reactorCombatantId: string; outcome: { hit: boolean; damage: number } }>;
+}
+
 interface EnemyResolution {
   actingCombatantId: string;
   kind: string;
+  targetIds: string[];
   outcomes: Array<{
     kind: string;
     targetId: string;
@@ -362,9 +377,36 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
           );
         continue;
       }
-      const resolution = (receipt.result as { resolution?: EnemyResolution }).resolution;
-      if (!resolution || receipt.key.startsWith("autopilot-end:")) continue;
-      const actor = nameOf(resolution.actingCombatantId);
+      const { resolution, movement } = receipt.result as { resolution?: EnemyResolution; movement?: MovementResult };
+      const actingId = resolution?.actingCombatantId ?? movement?.combatantId;
+      if (!actingId || receipt.key.startsWith("autopilot-end:")) continue;
+      const actor = nameOf(actingId);
+      if (movement) {
+        const target = resolution?.targetIds[0] ? nameOf(resolution.targetIds[0]) : null;
+        add(
+          movement.fell
+            ? `${actor} breaks away at a run.`
+            : target
+              ? `${actor} closes in on ${target}.`
+              : resolution
+                ? `${actor} runs closer to the fight.`
+                : `${actor} steps away.`,
+        );
+        movement.reactions.forEach((reaction, index) => {
+          const reactor = nameOf(reaction.reactorCombatantId);
+          const fell = movement.fell && index === movement.reactions.length - 1;
+          if (reaction.outcome.hit)
+            add(
+              `${reactor} strikes ${actor} as they turn away, for ${reaction.outcome.damage} damage.${fell ? ` ${actor} falls.` : ""}`,
+              [actor],
+              fell ? [actor] : [],
+            );
+          else add(`${reactor} swings at ${actor} as they turn away, and misses.`);
+        });
+        if (movement.fell) continue;
+      }
+      // The hero's own blow is told from its receipt.
+      if (!resolution || !receipt.key.startsWith("autopilot-")) continue;
       if (resolution.kind === "flee") add(`${actor} flees the fight.`);
       else if (read.surrenderedAt(db, campaignId, resolution.actingCombatantId, receipt))
         add(`${actor} surrenders, and the fight is over.`);

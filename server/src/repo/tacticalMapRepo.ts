@@ -265,7 +265,8 @@ export function createTacticalMapRepository(
             economy.round !== encounter.round_number ||
             !db
               .prepare(
-                "SELECT 1 FROM combatant WHERE campaign_id=? AND encounter_id=? AND combatant_id=? AND status='active'",
+                // A mover struck down on the way still holds the turn until the fight moves on.
+                "SELECT 1 FROM combatant WHERE campaign_id=? AND encounter_id=? AND combatant_id=? AND status IN ('active','unconscious')",
               )
               .get(row.campaign_id, row.encounter_id, economy.combatantId)
           : economy !== null

@@ -484,6 +484,8 @@ export function createEncounterReadRepository(
       if (plan.kind === "grapple") return [{ kind: "grapple", targetCombatantIds: plan.targetIds }];
       if (plan.kind === "escape-grapple") return [{ kind: "escape-grapple" }];
       if (plan.kind === "help") return [{ kind: "help", targetCombatantIds: plan.targetIds }];
+      // A run toward one foe is the ordinary dash with its destination already chosen.
+      if (plan.kind === "dash" && plan.moves) return [];
       if (
         plan.kind === "dash" ||
         plan.kind === "disengage" ||

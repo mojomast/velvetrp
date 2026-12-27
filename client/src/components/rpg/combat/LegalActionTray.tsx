@@ -1,5 +1,6 @@
 import type { CombatLegalAction, DirectCombatPowerCandidate, UseConsumableLegalAction } from "@velvet/contracts";
 import { useEffect, useMemo, useState } from "react";
+import { chaseLabel, isThrownAttack } from "./combatActionLabels";
 
 export interface LegalActionTrayProps {
   legalActions: readonly CombatLegalAction[];
@@ -84,6 +85,12 @@ export function LegalActionTray({
   onUsePower,
 }: LegalActionTrayProps) {
   const actions = useMemo(() => legalActions.filter(supported), [legalActions]);
+  const labelOf = (action: CombatLegalAction & { kind: SupportedKind }) =>
+    chaseLabel(action, combatantLabels) ?? (isThrownAttack(action) ? "Throw weapon" : actionLabel(action.kind));
+  const explain = (action: CombatLegalAction & { kind: SupportedKind }) =>
+    chaseLabel(action, combatantLabels)
+      ? "Too far away to strike this turn. Uses your action to run as close as you can get."
+      : actionExplanation(action.kind);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [targetId, setTargetId] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -143,7 +150,7 @@ export function LegalActionTray({
                 disabled={disabled || busy}
                 onClick={() => choose(action)}
               >
-                {actionLabel(action.kind)}
+                {labelOf(action)}
               </button>
             ))}
           </div>
@@ -262,7 +269,7 @@ export function LegalActionTray({
               )}
             </fieldset>
           )}
-          {selected && <p className="combat-restriction">{actionExplanation(selected.kind)}</p>}
+          {selected && <p className="combat-restriction">{explain(selected)}</p>}
           {selected && !requiresTarget && selected.targetIds.length > 0 && (
             <p className="combat-restriction" role="alert">
               This server action has an unsupported target shape and cannot be submitted.
@@ -286,7 +293,7 @@ export function LegalActionTray({
               <dl>
                 <div>
                   <dt>Action kind</dt>
-                  <dd>{actionLabel(selected.kind)}</dd>
+                  <dd>{labelOf(selected)}</dd>
                 </div>
                 <div>
                   <dt>Target</dt>
@@ -304,7 +311,7 @@ export function LegalActionTray({
                 </div>
                 <div>
                   <dt>Consequences</dt>
-                  <dd>{actionExplanation(selected.kind)}</dd>
+                  <dd>{explain(selected)}</dd>
                 </div>
               </dl>
               <div className="button-row">

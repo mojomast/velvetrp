@@ -52,6 +52,12 @@ import {
   hasCombatMarker,
   opposingPassivePerception,
 } from "../combatMarkerRuntime.js";
+import {
+  extendMovementByDash,
+  moveCombatantInTransaction,
+  readBattlefield,
+  type MovementEvidence,
+} from "../combatReach.js";
 import { combatantTerrains, underwaterTerrain, underwaterDamageAdjustment } from "../combatEnvironment.js";
 import {
   applyAttackRiderConditions,
@@ -125,7 +131,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           throw new EncounterStaleError("combat revision is stale");
         if (encounter.status !== "active" || encounter.current_turn_combatant_id === null)
           throw new EncounterTurnError("combat has no current turn");
-        const current = db
+        let current = db
           .prepare(
             "SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=? AND status IN ('active','unconscious')",
           )
@@ -143,7 +149,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             (legacyRequest !== undefined &&
               dnd &&
               command.legalActionId === "attack:basic" &&
-              candidate.kind === "attack"),
+              candidate.kind === "attack" &&
+              (candidate.moves === undefined || candidate.targetIds.includes(command.targetIds[0]!))),
         );
         if (!plan) throw new EncounterConflictError("combat action is not legal");
         if (
@@ -172,7 +179,44 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           hideSucceeded = false,
           riderResolutions: readonly AttackRiderResolution[] = Object.freeze([]);
         let readyToDeclare = false;
-        if (plan.kind === "attack") {
+        // Closing in is part of the strike: the hero moves first, and whoever they turned from may answer.
+        let movement: MovementEvidence | null = null,
+          movementCommandId: string | null = null;
+        const move = plan.kind === "dash" ? plan.moves?.values().next().value : plan.moves?.get(command.targetIds[0]!);
+        if (plan.kind === "dash") extendMovementByDash(db, combatId, current.combatant_id);
+        if (move?.feet) {
+          movementCommandId = id(deps);
+          movement = moveCombatantInTransaction(db, deps, readBattlefield(db, encounter.campaign_id, combatId)!, {
+            campaignId: encounter.campaign_id,
+            round: encounter.round_number,
+            combatantId: current.combatant_id,
+            actorId: current.actor_id,
+            move,
+            at,
+            command: { commandId: movementCommandId, revision: root.revision + 1 },
+          });
+          current = db
+            .prepare("SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=?")
+            .get(combatId, current.combatant_id) as any;
+        }
+        if (movement?.fell && plan.kind === "attack") {
+          const target = db
+            .prepare("SELECT hit_points,status FROM combatant WHERE encounter_id=? AND combatant_id=?")
+            .get(combatId, command.targetIds[0]!) as { hit_points: number; status: string };
+          // The blow never lands: the hero went down on the way.
+          outcome = {
+            kind: "damage",
+            targetId: command.targetIds[0]!,
+            damageType: "physical",
+            requested: 0,
+            applied: 0,
+            hit: false,
+            hitPointsBefore: target.hit_points,
+            hitPointsAfter: target.hit_points,
+            statusBefore: target.status,
+            statusAfter: target.status,
+          };
+        } else if (plan.kind === "attack") {
           const target = db
             .prepare(
               `SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=? AND status ${dnd ? "IN ('active','unconscious','stable')" : "='active'"}`,
@@ -202,11 +246,16 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             } catch {
               throw new EncounterConflictError("SRD equipment is unavailable");
             }
-            const weapon = equipment.weapon;
+            // A melee plan with a bow in hand means the quiver is empty and the fists do the work.
+            const weapon =
+              plan.attackType === "melee" &&
+              equipment.weapon?.properties.some((value) => value.property === "ammunition")
+                ? null
+                : equipment.weapon;
             // SRD 5.1: every creature is proficient with unarmed strikes and always has one.
             const unarmed = weapon === null;
-            const thrown = !unarmed && weapon.properties.some((value) => value.property === "thrown");
-            const ranged = !unarmed && !thrown && weapon.properties.some((value) => value.property === "ammunition");
+            const thrown = !unarmed && plan.attackType === "thrown";
+            const ranged = !unarmed && plan.attackType === "ranged";
             const thrownCandidate = thrown
               ? buildThrownCombatCandidate(db, encounter.campaign_id, combatId, current.actor_id, [target.combatant_id])
               : null;
@@ -635,18 +684,6 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           if (spent.changes !== 1) throw new EncounterConflictError("stand up movement changed before commit");
           removeCombatCondition(db, combatId, current.combatant_id, "prone");
           outcome = { kind: "stand-up", targetId: current.combatant_id, movementCostFeet: cost };
-        } else if (plan.kind === "dash") {
-          const economy = readCombatTurnEconomy(db, combatId);
-          if (!economy || economy.combatantId !== current.combatant_id)
-            throw new EncounterConflictError("dash requires the current turn economy");
-          const bonus = economy.movement.allowanceFeet;
-          const extended = db
-            .prepare(
-              `UPDATE combat_turn_economy_v60 SET movement_allowance_feet=movement_allowance_feet+?
-           WHERE encounter_id=? AND combatant_id=? AND ended_at IS NULL AND movement_allowance_feet=?`,
-            )
-            .run(bonus, combatId, current.combatant_id, economy.movement.allowanceFeet);
-          if (extended.changes !== 1) throw new EncounterConflictError("dash allowance changed before commit");
         } else if (plan.kind === "ready") {
           // The Ready action spends the action and holds a bounded response
           // against the closed trigger vocabulary. It expires at the start of
@@ -715,7 +752,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             "shove",
             "stand-up",
           ].includes(plan.kind) && dnd;
-        const advancesTurn = !keepsTurn || plannedAdvance.nextId === null;
+        const advancesTurn = !keepsTurn || plannedAdvance.nextId === null || movement?.fell === true;
         const turnPlan = advancesTurn
           ? plannedAdvance
           : { event: null, nextId: current.combatant_id, round: encounter.round_number };
@@ -747,7 +784,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
                   },
                 ]
               : [];
-        const commandId = id(deps),
+        const commandId = movementCommandId ?? id(deps),
           actionId = id(deps);
         if (readyToDeclare) {
           const readyPlan = planDnd5eReadyAction({
@@ -935,6 +972,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           combat,
           receipt,
           ...(riderResolutions.length ? { riders: riderResolutions } : {}),
+          ...(movement ? { movement } : {}),
         };
         if (canonical(result).length > 32_768)
           throw new EncounterConflictError("combat action result exceeds receipt bounds");

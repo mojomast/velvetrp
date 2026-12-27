@@ -415,6 +415,13 @@ export function createCampaignAgentContextReadRepository(
                                     : kind === "flee"
                                       ? "Flee encounter"
                                       : "End turn";
+          const nameOf = (id: string) => combatantLabels.get(id) ?? "the enemy";
+          const planLabel = (plan: (typeof plans)[number], targetId: string | null, targetLabel: string | null) => {
+            const [chasing] = plan.kind === "dash" && plan.moves ? [...plan.moves.keys()] : [];
+            if (chasing) return `Run toward ${nameOf(chasing)}, who is too far away to strike this turn`;
+            const label = actionLabel(plan.kind, targetLabel);
+            return targetId && plan.moves?.get(targetId)?.feet ? `${label}, closing the distance first` : label;
+          };
           const actionConsequence = (kind: (typeof plans)[number]["kind"]): string =>
             kind === "attack"
               ? "resolve one basic attack and advance the turn"
@@ -459,7 +466,7 @@ export function createCampaignAgentContextReadRepository(
                   commandLegalActionId: plan.legalActionId,
                   kind: plan.kind,
                   targetId,
-                  label: actionLabel(plan.kind, targetLabel),
+                  label: planLabel(plan, targetId, targetLabel),
                   targetLabel,
                   digest: createHash("sha256")
                     .update(

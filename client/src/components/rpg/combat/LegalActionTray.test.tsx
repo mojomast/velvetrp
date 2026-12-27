@@ -44,6 +44,26 @@ describe("LegalActionTray utility actions", () => {
     }
   });
 
+  it("names the foe a run is aimed at and tells a throw from a strike", () => {
+    const onSubmit = vi.fn();
+    render(
+      <LegalActionTray
+        legalActions={[
+          { ...action("dash"), legalActionId: "dash:enemy" },
+          { ...action("attack", ["enemy"]), legalActionId: "attack:thrown:1" },
+        ]}
+        combatantLabels={new Map([["enemy", "Goblin"]])}
+        onSubmit={onSubmit}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Throw weapon" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run toward Goblin" }));
+    expect(screen.getByText(/Too far away to strike this turn/u)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Review action" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ legalActionId: "dash:enemy" }), []);
+  });
+
   it("submits stand up against the acting combatant", () => {
     const onSubmit = vi.fn();
     render(
