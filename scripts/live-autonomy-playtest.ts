@@ -727,6 +727,7 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         break;
       } catch (error) {
         counters.calls += 1;
+        trace.push(`${input.promptVersion ?? "unversioned"} -> ${(error as Error).name}`);
         const message = redact((error as Error).message, secret).slice(0, 200);
         // A busy service is not the game's fault: wait for a slot, then stop rather than play blank turns.
         if (!live || (error as { status?: number }).status !== 429) throw new Error(message);
@@ -746,6 +747,11 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         (usage.promptTokens * settings.pricing.promptPerMillion +
           usage.completionTokens * settings.pricing.completionPerMillion) /
         1_000_000;
+    const called = (result.message.toolCalls ?? []).map((call) => {
+      const kind = /"kind"\s*:\s*"(\w+)"/.exec(call.name === "submit_attempt_ruling" ? call.arguments : "")?.[1];
+      return kind ? `${call.name}(${kind})` : call.name;
+    });
+    trace.push(`${input.promptVersion ?? "unversioned"} -> ${called.join(", ") || "prose"}`);
     for (const call of result.message.toolCalls ?? [])
       if (call.name === "submit_adventure_narration") drafts.push(call.arguments);
     return result;
@@ -764,6 +770,8 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
   });
   const turns: TurnRecord[] = [];
   const drafts: string[] = [];
+  /** Every model call of the current turn: its purpose and what came back. */
+  const trace: string[] = [];
   let capHit: string | null = null;
   try {
     process.env.VELVET_DATA_DIR = directory;
@@ -969,7 +977,11 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         calls: counters.calls - callsBefore,
         tokens: counters.tokens - tokensBefore,
         stateFingerprint: fingerprintOf(projection),
-        committed: [...committedLines(ids, turnId), ...narrationLines(turnId, drafts.splice(0))],
+        committed: [
+          ...committedLines(ids, turnId),
+          ...narrationLines(turnId, drafts.splice(0)),
+          `Calls: ${trace.splice(0).join("; ")}`,
+        ],
         violations,
       });
     }
