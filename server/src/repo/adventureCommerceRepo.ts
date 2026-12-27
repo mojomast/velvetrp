@@ -138,7 +138,7 @@ function visibleVendors(db: DatabaseDriver.Database, s: Scope): any[] {
   ORDER BY npc.public_name,shop.name,binding.npc_id`,
     )
     .all(s.sessionId, s.actorId, s.sessionId, s.campaignId, s.actorId)
-    .filter((vendor: any) => shopClosedReason(db, s.campaignId, vendor.shop_id) === null) as any[];
+    .filter((vendor: any) => shopClosedReason(db, s.campaignId, vendor.shop_id, s.actorId) === null) as any[];
 }
 function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{ public: Public; plan: Plan }> {
   const output: Array<{ public: Public; plan: Plan }> = [],
@@ -596,7 +596,7 @@ export function createAdventureCommerceRepository(
             plan = JSON.parse(bound.private_json) as Plan;
           if (s.revision !== plan.sourceRevision || plan.expiresAt <= deps.clock.now().toISOString())
             throw new Error("commerce quote is stale");
-          const closed = shopClosedReason(db, s.campaignId, plan.shopId);
+          const closed = shopClosedReason(db, s.campaignId, plan.shopId, s.actorId);
           if (closed) throw new EconomyConflictError(closed);
           if (!visibleVendors(db, s).some((value) => value.shop_id === plan.shopId))
             throw new Error("vendor is no longer visible");

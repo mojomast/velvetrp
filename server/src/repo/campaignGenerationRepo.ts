@@ -1460,6 +1460,12 @@ export function createCampaignGenerationRepository(
               db.prepare(
                 "INSERT INTO campaign_npc_baseline_stats_v41 VALUES(?,?,10,10,10,'generated-deterministic-baseline')",
               ).run(before.campaignId, serverId);
+              // A faction the reviewer left out was never created, so nobody can belong to it.
+              for (const factionId of new Set<string>(value.factionKeys.flatMap((key: string) => ids.get(key) ?? [])))
+                db.prepare(
+                  `INSERT INTO campaign_npc_faction_memberships_v28(campaign_id,faction_id,npc_id,membership_role,joined_at)
+                  VALUES(?,?,?,'member',?)`,
+                ).run(before.campaignId, factionId, serverId, at);
             }
             if (kind === "connection") {
               serverId = ids.get(value.key)!;

@@ -60,7 +60,7 @@ The guardrails are these:
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
 - `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey, it takes an hour, and nobody can leave during a fight. A name that matches a hidden place is refused without saying so.
-- An NPC who has joined comes along on every trip, in the same commit as the journey. They refuse to join, or leave, once their trust in the hero is -20 or lower, and they leave if they die, are captured, flee or fight the party. A party holds at most six. If the player asks someone who is there to come along and the roll succeeds, the server records it even when the ruling leaves it out. Followers standing with the party fight beside it (see below).
+- An NPC who has joined comes along on every trip, in the same commit as the journey. They refuse to join once their view of the hero is -20 or lower (see Witnesses and reputation), they leave once their own trust is that low, and they leave if they die, are captured, flee or fight the party. A party holds at most six. If the player asks someone who is there to come along and the roll succeeds, the server records it even when the ruling leaves it out. Followers standing with the party fight beside it (see below).
 - Companions come along on ordinary trips too. "I go to the market", which the server resolves without planning, and a route the model picks both move the whole party in one journey. On a direct trip the hero goes alone if a companion may not take that road.
 - During a fight a ruling can pass at most 5 minutes. Longer rests, meals and waits are refused with a reason.
 - A declaration that states a deed is always ruled on. If the model calls it conversation, it is asked once more without that option, so a repeated stunt is rolled again.
@@ -87,6 +87,21 @@ The guardrails are these:
 Travel, rests, Director beats and `time.advance` all move world time. The server ticks clocks and events once for each stretch of elapsed time.
 
 The player-facing projection holds at most 40 facts, 20 statuses, 8 clocks and 3 recent summaries, within 6,000 bytes. The player view never includes GM rows. Facts about the current location, the acting character and the NPCs present are ranked first.
+
+## Witnesses and reputation
+
+In an autonomous campaign, what a hero does in front of people changes how they are treated.
+
+- **What counts.** A ruling may name one deed: theft, destruction, violence, threat or kindness, and the person it was done to. The model only names it. A killing is never named; it follows from someone dying. Damaging or destroying a place counts as destruction even when the ruling does not say so.
+- **Who saw it.** The server takes everyone standing with the hero before the act happens. A successful Stealth or Sleight of Hand check goes unseen. With nobody there, nothing is recorded.
+- **What they think.** Each witness loses trust: 6 for a threat, 8 for theft or violence, 10 for destruction, 12 for a killing. A victim feels it twice as hard, up to 20. Kindness earns 4, until a person's trust reaches 30. A person whose attitude the same ruling already set is left alone.
+- **Factions.** The victim's faction and those of the witnesses record the same change as reputation. Members of a faction at war with the victim's do not hold an attack or a killing against the hero. A faction's opinion moves each member's view of the hero by at most 20.
+- **News.** When world time passes, people in the hero's current place may have heard of recent deeds. About half of them do, and they take it half as hard. A person reacts to each deed once.
+- **Attacks and deaths.** Starting a fight with an NPC counts as violence. If that NPC dies in it, the death is held against the hero who struck first. An NPC killed in a fight somebody else started is not.
+- **Effects.** At a combined view of -20 or lower a person will not join the party, and a shopkeeper will not trade. The ruling and the narrator see each present person's attitude and up to two of the deeds they remember, and are told to act on them.
+- **Ruined places.** When a place is destroyed, everyone leaves for a neighbouring open place, or leaves the scene if there is none, and the shops they keep close. Followers stay with the party.
+
+Any other act that needed a roll is remembered by whoever saw it, without judgement. An NPC's allegiance comes from the generated world when it is saved. Campaigns created before this was added have no memberships recorded, so only personal trust applies until the GM adds them.
 
 ## Party defeat
 
@@ -131,7 +146,6 @@ The full contract is in the [API reference](api.md).
 - When a fight ends, rewards are claimed once and a defeated enemy NPC is marked dead.
 - Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.
 - A thinking enemy at a quarter of its hit points or less, whose side is outnumbered or has lost its leader, makes one server-rolled morale check (d20, 10 or more holds). On a failure it flees, or surrenders if it is the last one standing. A surrender ends the fight with the enemy alive; only defeated enemies pay rewards. Mindless creatures never break, and beasts only flee, and only with a way out.
-- Enemies do not move on the tactical map: the engine has no movement command for them.
 - Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check, and a ruling can never kill an opponent outright.
 
 ## Known limits

@@ -17,6 +17,7 @@ import {
 } from "../world/worldErrors.js";
 import { timelineLineage, visibleSummarySql, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.js";
+import type { DeedInput } from "./deeds.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
   activeTimelineId,
@@ -113,7 +114,12 @@ export interface WorldStateRepository extends AttemptRepository {
   commitTurnAttempt(
     principalId: string,
     turnId: string,
-    resolve: (attempt: TurnAttempt) => { result: object; effects: readonly WorldEffect[] },
+    resolve: (attempt: TurnAttempt) => {
+      result: object;
+      effects: readonly WorldEffect[];
+      /** What the act was in the eyes of whoever is there; null when nobody could notice it. */
+      deed?: DeedInput | null;
+    },
     /** Runs inside the first commit's transaction, after the effects; throwing rolls everything back. */
     afterEffects?: (effects: CommitTurnAttemptResult["effects"]) => void,
   ): CommitTurnAttemptResult;
@@ -418,6 +424,7 @@ export function createWorldStateRepository(
             sourceId: turnId,
             idempotencyKey: `attempt:${turnId}`,
             effects: outcome.effects,
+            deed: outcome.deed ?? null,
           });
           const stored = canonical({
             result: outcome.result,

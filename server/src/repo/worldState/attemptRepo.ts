@@ -1,5 +1,6 @@
 import type DatabaseDriver from "better-sqlite3";
 import type { ActorCondition, WorldEffect, WorldStateProjection, WorldSubjectKind } from "@velvet/contracts";
+import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { WorldAuthorizationError } from "../world/worldErrors.js";
 import {
   applyWorldEffectsInTransaction,
@@ -11,13 +12,14 @@ import { actorConditions } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
 import { companionsOf } from "./partyTravel.js";
 import { followersOf } from "./partyFollowers.js";
+import { opinionOf, type NpcOpinion } from "./deeds.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 type Named = { id: string; name: string };
 /** Identified entities the resolver may name in effects. Server-side only; never a player projection. */
 export interface AttemptContext {
   currentLocation: Named | null;
-  presentNpcs: Named[];
+  presentNpcs: (Named & { towardCharacter?: NpcOpinion })[];
   /** Other heroes standing with the acting character. */
   companions: Named[];
   /** NPCs here who joined the party and travel along; also listed as present. */
@@ -74,6 +76,13 @@ export interface AttemptRepository {
     principalId: string,
     input: { campaignId: string; sessionId: string; turnId: string; effects: readonly WorldEffect[] },
   ): ApplyWorldEffectsResult | null;
+  /** What these people think of a hero, for whoever voices them; empty in an assisted campaign. */
+  getNpcOpinions(
+    principalId: string,
+    campaignId: string,
+    actorId: string,
+    npcs: readonly { npcId: string; name: string }[],
+  ): ({ name: string } & NpcOpinion)[];
   getAttemptNarrationReceipt(
     principalId: string,
     campaignId: string,
@@ -178,7 +187,10 @@ export function createAttemptRepository(
         here.filter((npc) => npc.hidden === hidden).map((npc) => ({ id: npc.id, name: npc.name }));
       return {
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
-        presentNpcs: npcs(false),
+        presentNpcs: npcs(false).map((npc) => {
+          const opinion = opinionOf(db, campaignId, npc.id, actorId);
+          return opinion ? { ...npc, towardCharacter: opinion } : npc;
+        }),
         companions: companionsOf(db, campaignId, sessionId, actorId),
         followers: npcs(false).filter((npc) => following.has(npc.id)),
         hiddenPresentNpcs: npcs(true),
@@ -201,6 +213,14 @@ export function createAttemptRepository(
           )
           .all(campaignId) as AttemptContext["activeClocks"],
       };
+    },
+    getNpcOpinions(principalId, campaignId, actorId, npcs) {
+      guard();
+      if (!isMember(db, principalId, campaignId) || !isAutonomousCampaign(db, campaignId)) return [];
+      return npcs.flatMap(({ npcId, name }) => {
+        const opinion = opinionOf(db, campaignId, npcId, actorId);
+        return opinion ? [{ name, ...opinion }] : [];
+      });
     },
     getAttemptSecrets(principalId, turnId) {
       guard();

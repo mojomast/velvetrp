@@ -61,6 +61,17 @@ export const attemptCheckRequestSchema = z
   .strict();
 export type AttemptCheckRequest = z.infer<typeof attemptCheckRequestSchema>;
 
+/** What onlookers would call the act. Who saw it and what follows is the server's to work out. */
+export const deedKindSchema = z.enum(["theft", "destruction", "violence", "threat", "kindness"]);
+export type DeedKind = z.infer<typeof deedKindSchema>;
+export const attemptDeedSchema = z
+  .object({
+    kind: deedKindSchema,
+    /** The person it is done to, when they are a known NPC. */
+    npcId: resourceIdSchema.nullable(),
+  })
+  .strict();
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -70,6 +81,7 @@ export const attemptRulingSchema = z
     check: attemptCheckRequestSchema.nullable(),
     effectsOnSuccess: worldEffectListSchema,
     effectsOnFailure: worldEffectListSchema,
+    deed: attemptDeedSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

@@ -179,7 +179,7 @@ export function createEconomyWriteRepository(
       additionalActorIds: counterpart ? [counterpart] : [],
       apply: (_after, now, commandId) => {
         if (command.type === "request_purchase_quote") {
-          const closed = shopClosedReason(db, command.campaignId, command.shopId);
+          const closed = shopClosedReason(db, command.campaignId, command.shopId, actor);
           if (closed) throw new EconomyConflictError(closed);
           const stock = db
             .prepare(
@@ -230,7 +230,7 @@ export function createEconomyWriteRepository(
             )
             .get(command.quoteId, command.campaignId, actor) as any;
           if (!quote) throw new EconomyConflictError("quote unavailable");
-          const closed = shopClosedReason(db, command.campaignId, quote.shop_id);
+          const closed = shopClosedReason(db, command.campaignId, quote.shop_id, actor);
           if (closed) throw new EconomyConflictError(closed);
           if (quote.expires_at <= now) throw new QuoteExpiredError("quote expired");
           if (quote.available_quantity < quote.quantity) throw new ShopStockExhaustedError("shop stock exhausted");
@@ -324,7 +324,7 @@ export function createEconomyWriteRepository(
             )
             .get(command.quoteId, command.campaignId, actor) as any;
           if (!quote) throw new EconomyConflictError("vendor quote unavailable");
-          const closed = shopClosedReason(db, command.campaignId, quote.shop_id);
+          const closed = shopClosedReason(db, command.campaignId, quote.shop_id, actor);
           if (closed) throw new EconomyConflictError(closed);
           if (quote.expires_at <= now) throw new QuoteExpiredError("quote expired");
           if (quote.inventory_revision !== command.expectedRevision)
