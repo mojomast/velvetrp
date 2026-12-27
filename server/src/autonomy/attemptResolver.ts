@@ -171,7 +171,7 @@ const RULING_RULES = [
     '{"kind":"entity.status","entityKind":"npc|location|route|shop","entityId","status"} npc: alive,dead,captured,fled; location: intact,damaged,destroyed,closed; route: open,blocked,destroyed; shop: open,closed',
     '{"kind":"npc.attitude","npcId","actorId","affinity","trust","fear"} each a change from -20 to 20',
     '{"kind":"npc.move","npcId","locationId"} locationId null means they leave',
-    '{"kind":"npc.join","npcId"} a present NPC agrees to come along and travels with the party from now on. Talking someone into it is a check with npc.join in effectsOnSuccess; it is automatic only when they already want to. A promise to come along is not real without it',
+    '{"kind":"npc.join","npcId"} a present NPC agrees to come along and travels with the party from now on. Talking someone into it is a check with npc.join in effectsOnSuccess; it is automatic only when they already want to. Asking somebody to come or travel with the party is this, not party.travel: nobody goes anywhere yet. A promise to come along is not real without it',
     '{"kind":"npc.leave","npcId"} a follower stops travelling with the party, by choice or because they are sent away',
     '{"kind":"item.take","itemId","quantity"} removes a carried item from the acting character',
     '{"kind":"item.gain","label","quantity"} a mundane item the character now carries, quantity 1-5',

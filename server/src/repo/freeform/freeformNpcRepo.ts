@@ -84,6 +84,7 @@ const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|whe
 /** Everything from a clause connective on is a request, not part of the person phrase. */
 const CLAUSE_SPLIT =
   /\s+(?:about|regarding|concerning|for|that|whether|if|on|to|who|whom|whose|what|which|where|when|why|how|his|her|their|its|and|but|or|so|then|because|while|before|after|again|please|at|in|by|near|beside|behind|from|over|as)\b/i;
+const STRANGER = "passer-by";
 /** Pronouns and crowds are not one new person. */
 const NOT_A_PERSON =
   /^(?:him|her|he|she|them|they|it|me|us|you|this|myself|himself|herself|themselves|someone|somebody|anyone|anybody|everyone|everybody|nobody|people|others?|(?:the\s+)?crowd)$/i;
@@ -488,9 +489,11 @@ export function parseFreeformNpcAddress(
       .replace(/[.,;:!?]+$/g, "")
       .trim(),
   );
-  // "The nearest person" says who to pick, not what they are called.
-  const picked = phrase.replace(/^(?:nearest|closest|next|first)\s+/i, "");
-  const name = /^(?:person|man or woman|passer-?by|bystander)$/i.test(picked) ? "passer-by" : picked;
+  // "The nearest person" and "the friendliest guard here" say who to pick, not what they are called.
+  const picked = phrase
+    .replace(/\s+(?:here|there|nearby|around|present)$/i, "")
+    .replace(/^(?:(?:next|first|last|only|(?:most|least)\s+[a-z]+)|(?!(?:priest|guest)\b)[a-z]+est)\s+(?=\S)/, "");
+  const name = /^(?:person|man or woman|passer-?by|bystander)$/i.test(picked) ? STRANGER : picked;
   if (!name) return { ok: false, reason: "empty-name" };
   if (name.length > MAX_FREEFORM_NPC_NAME_LENGTH) return { ok: false, reason: "name-too-long" };
   return { ok: true, name, normalized: normalizeNpcName(name) };
@@ -526,10 +529,12 @@ export function selectFreeformNpcArchetype(name: string): FreeformNpcArchetypeTe
 export function classifyFreeformNpc(input: {
   identity: string;
   text: string;
+  /** The name already settled for this place; read from the text when absent. */
+  parsed?: ReturnType<typeof parseFreeformNpcAddress>;
   currentLocation: FreeformNpcLocationContext | null;
   knownNpcs: ReadonlyArray<string>;
 }): FreeformNpcClassification {
-  const parsed = parseFreeformNpcAddress(input.text);
+  const parsed = input.parsed ?? parseFreeformNpcAddress(input.text);
   if (!parsed.ok) return { intent: "none", reason: parsed.reason };
   const { name, normalized } = parsed;
 
@@ -702,6 +707,26 @@ export function createFreeformNpcRepository(
     ).map((row) => row.public_name);
   }
 
+  /**
+   * A stranger nobody named is "passer-by". There is one in every place: once somebody elsewhere has that
+   * name, the next takes the name of the place, instead of being mistaken for the first.
+   */
+  function parseHere(campaignId: string, sessionId: string, actorId: string, text: string) {
+    const parsed = parseFreeformNpcAddress(text);
+    if (!parsed.ok || parsed.name !== STRANGER) return parsed;
+    const place = readCurrentLocation(campaignId, sessionId, actorId);
+    const elsewhere = db
+      .prepare(
+        `SELECT 1 FROM campaign_npcs_v28 npc WHERE npc.campaign_id=? AND npc.public_name=? AND NOT EXISTS(
+          SELECT 1 FROM campaign_npc_presence_v43 presence WHERE presence.campaign_id=npc.campaign_id
+            AND presence.session_id=? AND presence.npc_id=npc.npc_id AND presence.state='present' AND presence.location_id=?)`,
+      )
+      .get(campaignId, STRANGER, sessionId, place?.locationId ?? "");
+    if (!place || !elsewhere) return parsed;
+    const name = `${STRANGER} from ${place.name}`.slice(0, MAX_FREEFORM_NPC_NAME_LENGTH);
+    return { ok: true as const, name, normalized: normalizeNpcName(name) };
+  }
+
   function classifyWithContext(
     identity: string,
     campaignId: string,
@@ -712,6 +737,7 @@ export function createFreeformNpcRepository(
     return classifyFreeformNpc({
       identity,
       text,
+      parsed: parseHere(campaignId, sessionId, actorId, text),
       currentLocation: readCurrentLocation(campaignId, sessionId, actorId),
       knownNpcs: readKnownNpcNames(campaignId),
     });
@@ -786,7 +812,7 @@ export function createFreeformNpcRepository(
       resourceIdSchema.parse(actorId);
       authorize(principalId, campaignId, actorId);
 
-      const parsed = parseFreeformNpcAddress(text);
+      const parsed = parseHere(campaignId, sessionId, actorId, text);
       if (!parsed.ok) return { status: "declined" as const, reason: parsed.reason };
       const identity = `${campaignId}:${sessionId}:${actorId}`;
       const digest = sha256(`${identity}:${parsed.normalized}`);

@@ -1004,7 +1004,11 @@ export function applyWorldEffectsInTransaction(
     // What was bought happens only if it was paid for, so the price is settled first and as one sum.
     const price = input.effects.reduce((sum, effect) => sum + (effect.kind === "money.pay" ? effect.amount : 0), 0);
     if (price > 0) applyEach(scope, [{ kind: "money.pay", amount: price }], applied, rejected);
-    const rest = input.effects.filter((effect) => effect.kind !== "money.pay");
+    // Whoever joins does so before the party sets off, or they would be left behind.
+    const rest = [
+      ...input.effects.filter((effect) => effect.kind === "npc.join"),
+      ...input.effects.filter((effect) => effect.kind !== "money.pay" && effect.kind !== "npc.join"),
+    ];
     if (rejected.length) rejected.push(...rest.map((effect) => ({ effect, reason: "the payment was not made" })));
     else applyEach(scope, rest, applied, rejected);
     insertCommand(scope, origin, input.idempotencyKey, request, { applied, rejected });
