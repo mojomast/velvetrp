@@ -77,6 +77,7 @@ const nameKey = (text: string) =>
     .normalize("NFKD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
+    .replace(/^\s*(?:the|an?)\s+/, "")
     .replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Deliberately narrow: dialogue, negations, questions and compound actions remain in planning. */

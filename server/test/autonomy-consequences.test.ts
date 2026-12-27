@@ -244,7 +244,7 @@ describe("an ordinary trip with a companion", () => {
 });
 
 describe("a trip to somewhere nobody prepared", () => {
-  it("is never swapped for the road next door", async () => {
+  it("is never swapped for the road next door, and can be found again from two places away", async () => {
     expect(travelRowMatters("I walk to the abandoned lighthouse", "Slake-Head")).toBe(false);
     expect(travelRowMatters("I head to the market", "Slake Market")).toBe(true);
     expect(travelRowMatters("I go back the way I came", "Slake-Head")).toBe(true);
@@ -265,6 +265,12 @@ describe("a trip to somewhere nobody prepared", () => {
     ).map((row) => row.name.toLowerCase());
     expect(places.length).toBeGreaterThan(1);
     expect(new Set(places)).toEqual(new Set(["abandoned lighthouse"]));
+    // Away over two roads, then back by name: the server resolves both without asking the model.
+    await game.play("I go to Slake Market", { tag: "travel" });
+    const hours = query<{ n: number }>("SELECT elapsed_minutes n FROM world_expeditions_v60")[0]!.n;
+    const back = await game.play("I walk to the abandoned lighthouse", { tag: "travel" });
+    expect(back.receipts).toHaveLength(1);
+    expect(query<{ n: number }>("SELECT elapsed_minutes n FROM world_expeditions_v60")[0]!.n - hours).toBe(120);
     await game.app.close();
   }, 60_000);
 });
