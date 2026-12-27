@@ -122,6 +122,15 @@ const COMBAT_AUTHORITY = [
   'To stop the fight use {"kind":"encounter.end","reason":"surrender|parley|flee"}. It is honoured only in effectsOnSuccess of a check.',
 ].join("\n\n");
 
+/** The second, forced request is only made for a deed, so it cannot be waved off as conversation. */
+const DEED_TOOL_PARAMETERS = {
+  ...TOOL_PARAMETERS,
+  properties: {
+    ...TOOL_PARAMETERS.properties,
+    kind: { type: "string", enum: ["automatic", "check", "impossible", "clarify"] },
+  },
+} satisfies typeof TOOL_PARAMETERS;
+
 const RULING_RULES = [
   "kind: conversation = only talk, a question or routine observation that changes nothing. automatic = it simply works, no roll. check = success is uncertain and matters. impossible = it cannot happen in this world (say why in reason). clarify = two readings are equally likely and a wrong guess would cost the player something they cannot get back (reason is the question to ask).",
   "Act instead of asking. Take the most likely reading and rule on it. For someone, anyone or the nearest person, choose a fitting person or companion who is here, or an unnamed passer-by. Ordinary props are at hand unless the scene says otherwise. Never ask where something is, whose it is or how it is done: decide.",
@@ -163,6 +172,7 @@ const RULING_RULES = [
 const AUTHORITY = [
   "IMMUTABLE ATTEMPT RULING AUTHORITY",
   "You are the game master adjudicating one player declaration. The player may try anything. Call submit_attempt_ruling exactly once.",
+  "This declaration is a deed, not talk, so conversation is not available. Earlier turns are history: an act tried again is a new attempt, ruled and rolled afresh, and its outcome may differ.",
   ...RULING_RULES,
 ].join("\n\n");
 
@@ -492,7 +502,11 @@ export function attemptRulingRequest(
     const combat = combatSituation(turn);
     const authority = lane === "planner" ? PLANNER_AUTHORITY : AUTHORITY;
     return {
-      tool: { name: TOOL, description: "Submit the ruling for this attempt.", parameters: TOOL_PARAMETERS },
+      tool: {
+        name: TOOL,
+        description: "Submit the ruling for this attempt.",
+        parameters: lane === "planner" ? TOOL_PARAMETERS : DEED_TOOL_PARAMETERS,
+      },
       authority: combat ? `${authority}\n\n${COMBAT_AUTHORITY}` : authority,
       messages: sceneMessages({
         context,
