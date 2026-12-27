@@ -131,7 +131,7 @@ async function playForward(game: LongrunGame) {
   const repository = createRepository();
   // Spend money first: after what follows, a shopkeeper may refuse to deal with the hero.
   const stock = query<any>(
-    "SELECT * FROM rpg_shop_stock_v25 WHERE campaign_id=? AND available_quantity>0 AND unit_price_minor>0 ORDER BY unit_price_minor",
+    "SELECT * FROM rpg_shop_stock_v25 WHERE campaign_id=? AND available_quantity>1 AND unit_price_minor>0 ORDER BY unit_price_minor",
     campaignId,
   )[0]!;
   const quote = repository.mutateEconomyForActor(OWNER, campaignId, actorId, {
@@ -143,7 +143,8 @@ async function playForward(game: LongrunGame) {
       packVersion: stock.item_pack_version,
       definitionId: stock.item_definition_id,
     },
-    quantity: 1,
+    // One may be dropped again below, and the pack still has to end up different.
+    quantity: 2,
     expectedRevision: revisionOf("rpg_m15_mutation_revisions_v25", campaignId, actorId),
     idempotencyKey: `quote-${randomUUID()}`,
   });
