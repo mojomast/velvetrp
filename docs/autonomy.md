@@ -59,6 +59,7 @@ The guardrails are these:
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
 - `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey, it takes an hour, and nobody can leave during a fight. A name that matches a hidden place is refused without saying so.
+- Companions come along on ordinary trips too. "I go to the market", which the server resolves without planning, and a route the model picks both move the whole party in one journey. On a direct trip the hero goes alone if a companion may not take that road.
 - During a fight a ruling can pass at most 5 minutes. Longer rests, meals and waits are refused with a reason.
 - A declaration that states a deed is always ruled on. If the model calls it conversation, it is asked once more without that option, so a repeated stunt is rolled again.
 - The narrator may not state a dice total unless the server rolled one. An arrival scene that never names the place is kept, and the server adds the name.
@@ -102,7 +103,7 @@ After a completed original turn in an autonomous campaign, with the Director in 
 - a fight finished and its outcome was recorded
 - a lull: two consecutive turns with no committed change since the last beat
 
-Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. A lull beat is skipped for a turn after two ambient-only beats in a row.
+Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. A beat normally costs one model call: the server reads the grounding first and sends it with the choice, with the unchanging story at the front so a provider can reuse its cache. If that would not fit, the Director reads for itself in up to two extra rounds, as it does in an assisted campaign. A lull beat is skipped for a turn after two ambient-only beats in a row.
 
 Every 12 completed turns the server writes a scene summary, and every eight scene summaries it writes an arc summary. Both have a plain deterministic fallback. The newest summaries appear in later prompts.
 
@@ -132,7 +133,7 @@ The full contract is in the [API reference](api.md).
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
 - `VELVET_FALLBACK_MODEL` applies only to a Director beat started by autopilot whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
-- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost.
+- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest and attribute choices are listed only when the declaration touches them. If a needed one is left out, the declaration is ruled on instead.
 - A journey that stops at a hazard waits for the player to continue it.
 
 ## Running the autonomy playtest

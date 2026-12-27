@@ -1,3 +1,4 @@
+import { autonomousParty } from "../worldState/partyTravel.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import { resourceIdSchema } from "@velvet/contracts";
@@ -157,7 +158,7 @@ export function createActorJourneyRepository(
         step.fromLocationId !== at ||
         leg.connection_id !== step.connectionId ||
         leg.destination_location_id !== step.toLocationId ||
-        intent.selectedPartyActorIds.length !== 1 ||
+        // The declaring hero leads; companions may walk with them.
         intent.selectedPartyActorIds[0] !== row.actor_id ||
         intent.expectedRevision !== result.revisionBefore + index ||
         settled.locations[0]?.locationId !== step.toLocationId ||
@@ -260,15 +261,23 @@ export function createActorJourneyRepository(
             if (matches.length !== 1) return null;
             destinationLocationId = matches[0]!.location_id;
           }
-          const path = resolveActorJourneyPath(db, {
-            campaignId: turn.campaign_id,
-            sessionId: turn.session_id,
-            actorId: turn.actor_id,
-            principalId,
-            partyActorIds: [turn.actor_id],
-            targetLocationId: destinationLocationId,
-            audienceMode: "player",
-          });
+          const pathFor = (partyActorIds: string[]) =>
+            resolveActorJourneyPath(db, {
+              campaignId: turn.campaign_id,
+              sessionId: turn.session_id,
+              actorId: turn.actor_id,
+              principalId,
+              partyActorIds,
+              targetLocationId: destinationLocationId,
+              audienceMode: "player",
+            });
+          // Companions come along when every one of them may take the road; otherwise the hero goes alone.
+          let party = autonomousParty(db, turn.campaign_id, turn.session_id, turn.actor_id);
+          let path = pathFor(party);
+          if (!path && party.length > 1) {
+            party = [turn.actor_id];
+            path = pathFor(party);
+          }
           if (!path) return null;
           // Repeating the destination is also a continuation; changing destination starts a new journey.
           const continuing =
@@ -365,7 +374,7 @@ export function createActorJourneyRepository(
             }
             const leg = executeActorTravelInTransaction(db, deps, principalId, turn.session_id, turn.actor_id, {
               connectionId: step.connectionId,
-              partyActorIds: [turn.actor_id],
+              partyActorIds: party,
               expectedRevision: revisionBefore + legs.length,
               idempotencyKey: `journey-leg:${sha(`${turn.id}:${legs.length}`).slice(0, 40)}`,
             });

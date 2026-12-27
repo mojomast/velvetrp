@@ -165,7 +165,9 @@ export function dmCompletion(
       usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
       model: { requestedModel: "fake-dm", responseModel: "fake-dm" },
     };
-  const data = JSON.parse(input.messages[1]!.content as string) as { candidates: CampaignDmCandidate[] };
+  // An autopilot request carries its candidates on the first line of the last message.
+  const holder = input.messages.find((message) => String(message.content).includes('"candidates":'))!;
+  const data = JSON.parse(String(holder.content).split("\n")[0]!) as { candidates: CampaignDmCandidate[] };
   const selected = action ? data.candidates.find((candidate) => candidate.action === action) : data.candidates[0];
   return {
     message: {

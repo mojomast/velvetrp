@@ -70,7 +70,7 @@ async function runBeat(
 ) {
   const { campaignId, sessionId } = turn;
   const fallback = fallbackModelOf(dependencies);
-  const base = dependencies ?? campaignDmDependencies;
+  const base = { ...(dependencies ?? campaignDmDependencies), directorGroundingUpFront: true };
   let unprocessed = false;
   let ambiguous = false;
   await orchestrateCampaignDmBeat(repository, gm, runId, {
