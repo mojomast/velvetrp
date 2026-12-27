@@ -3,9 +3,8 @@
  * the pinned enemy template; no caller or model value participates.
  */
 import type DatabaseDriver from "better-sqlite3";
-import { resolveSrdEquipment } from "../srdEquipmentRuntime.js";
 import type { MonsterAttackStep } from "../../rulesets/dnd5e/monsters.js";
-import { resolveCombatArmorClassBonus } from "./combatConditionRuntime.js";
+import { combatantArmorClass } from "./combatantArmorClass.js";
 
 export type EnemyTemperament = "beast" | "mindless" | "undead" | "cunning" | "leader" | "brute";
 
@@ -112,12 +111,9 @@ export function fallChance(sequence: readonly MonsterAttackStep[], armorClass: n
   return totals.get(hitPoints) ?? 0;
 }
 
-function armorClassOf(db: DatabaseDriver.Database, campaignId: string, actorId: string, at: string): number {
+function armorClassOf(db: DatabaseDriver.Database, encounterId: string, target: any, at: string): number {
   try {
-    return (
-      resolveSrdEquipment(db, campaignId, actorId).armorClass +
-      resolveCombatArmorClassBonus(db, campaignId, actorId, at)
-    );
+    return combatantArmorClass(db, encounterId, target.campaign_id, target, at);
   } catch {
     return Number.MAX_SAFE_INTEGER;
   }
@@ -138,7 +134,7 @@ export function rankTargets(
   if (temperament === "cunning") {
     const at = new Date().toISOString();
     for (const target of targets) {
-      const armorClass = armorClassOf(db, current.campaign_id, target.actor_id, at);
+      const armorClass = armorClassOf(db, encounterId, target, at);
       score.set(target.combatant_id, [-fallChance(sequence, armorClass, target.hit_points), armorClass]);
     }
   } else if (temperament === "leader" || temperament === "brute") {

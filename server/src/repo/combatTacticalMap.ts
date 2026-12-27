@@ -5,6 +5,8 @@ import { generateTacticalMap, type MapGeneratorKind } from "../map/generation.js
 import { footprintCells, hasLineOfSight } from "../map/geometry.js";
 import { pointKey, tileIndex, type MapPoint } from "../map/types.js";
 import type { Clock } from "../runtime.js";
+import { isDndCombat } from "./encounter/actionPlanners/turnEconomy.js";
+import { isAutonomousCampaign } from "./encounter/enemyTactics.js";
 
 /**
  * Repo-level helper that guarantees one active combat tactical map for an
@@ -89,17 +91,48 @@ type CombatantRow = { combatant_id: string; actor_id: string | null; team: strin
 type MapIdRow = { map_id: string; seed: string; algorithm: string };
 type PriorRow = { map_id: string; map_revision: number };
 
-function combatantOrder(width: number, height: number, team: string): MapPoint[] {
+/** Where both sides stand when distance is enforced: 25 feet apart, so the first round can connect. */
+const CLOSE_COLUMN = 5;
+
+function combatantOrder(width: number, height: number, team: string, close: boolean): MapPoint[] {
   const centerY = (height - 1) / 2;
   const columns: number[] = [];
   for (let x = 1; x < width - 1; x += 1) columns.push(x);
-  if (team === "enemies") columns.reverse();
+  // Front ranks first, falling back toward one's own edge, and only then onto the other side's ground.
+  if (close)
+    columns.sort(
+      (a, b) =>
+        Number(a > CLOSE_COLUMN) - Number(b > CLOSE_COLUMN) || Math.abs(a - CLOSE_COLUMN) - Math.abs(b - CLOSE_COLUMN),
+    );
+  if (team === "enemies") columns.splice(0, columns.length, ...columns.map((x) => width - 1 - x));
   const rows = Array.from({ length: height - 2 }, (_, index) => index + 1).sort(
     (a, b) => Math.abs(a - centerY) - Math.abs(b - centerY) || a - b,
   );
   const result: MapPoint[] = [];
   for (const x of columns) for (const y of rows) result.push({ x, y });
   return result;
+}
+
+/** The largest stretch of floor that can be walked end to end, so nobody starts walled off from the fight. */
+function largestOpenGround(index: ReturnType<typeof tileIndex>): Set<string> {
+  const unseen = new Set([...index].flatMap(([key, tile]) => (tile.blocksMovement ? [] : [key])));
+  let largest = new Set<string>();
+  for (const start of unseen) {
+    const region = new Set([start]);
+    for (const key of region) {
+      unseen.delete(key);
+      const { x, y } = index.get(key)!.position;
+      for (const next of [
+        { x: x - 1, y },
+        { x: x + 1, y },
+        { x, y: y - 1 },
+        { x, y: y + 1 },
+      ].map(pointKey))
+        if (unseen.has(next)) region.add(next);
+    }
+    if (region.size > largest.size) largest = region;
+  }
+  return largest;
 }
 
 /**
@@ -111,17 +144,20 @@ function placeCombatants(
   width: number,
   height: number,
   combatants: readonly CombatantRow[],
+  close: boolean,
 ): Array<{ combatant: CombatantRow; position: MapPoint }> {
   const index = tileIndex({ tiles });
+  const ground = close ? largestOpenGround(index) : null;
   const open = (position: MapPoint) =>
+    (ground === null || ground.has(pointKey(position))) &&
     footprintCells(position, { width: 1, height: 1 }).every(
       (cell) => index.get(pointKey(cell))?.blocksMovement === false,
     );
   const occupied = new Set<string>();
   const placed: Array<{ combatant: CombatantRow; position: MapPoint }> = [];
   for (const combatant of combatants) {
-    const primary = combatantOrder(width, height, combatant.team);
-    const fallback = combatantOrder(width, height, combatant.team === "enemies" ? "allies" : "enemies");
+    const primary = combatantOrder(width, height, combatant.team, close);
+    const fallback = combatantOrder(width, height, combatant.team === "enemies" ? "allies" : "enemies", close);
     const position = [...primary, ...fallback].find(
       (candidate) => !occupied.has(pointKey(candidate)) && open(candidate),
     );
@@ -223,7 +259,13 @@ export function ensureCombatTacticalMap(
     const width = DEFAULT_WIDTH;
     const height = Math.min(40, Math.max(DEFAULT_HEIGHT, 8 + combatants.length));
     const generated = generateTacticalMap({ kind, algorithm: `${kind}-v1`, seed, width, height });
-    const placed = placeCombatants(generated.tiles, width, height, combatants);
+    const placed = placeCombatants(
+      generated.tiles,
+      width,
+      height,
+      combatants,
+      isAutonomousCampaign(db, campaignId) && isDndCombat(db, campaignId),
+    );
 
     const prior = db
       .prepare(

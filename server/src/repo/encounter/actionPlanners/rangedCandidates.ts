@@ -56,22 +56,20 @@ export function buildRangedCombatCandidate(
   }
   const tokens = db
     .prepare(
-      "SELECT combatant_id,x,y,width,height FROM tactical_map_tokens_v58 WHERE map_id=(SELECT map_id FROM tactical_maps_v58 WHERE campaign_id=? AND encounter_id=? AND mode='combat' AND active=1) AND combatant_id IN (" +
-        targetIds
-          .map(() => "?")
-          .concat("?")
-          .join(",") +
-        ")",
+      "SELECT combatant_id,actor_id,x,y,width,height FROM tactical_map_tokens_v58 WHERE map_id=(SELECT map_id FROM tactical_maps_v58 WHERE campaign_id=? AND encounter_id=? AND mode='combat' AND active=1) AND (actor_id=? OR combatant_id IN (" +
+        targetIds.map(() => "?").join(",") +
+        "))",
     )
-    .all(campaignId, encounterId, ...targetIds, attackerId) as Array<{
+    .all(campaignId, encounterId, attackerId, ...targetIds) as Array<{
     combatant_id: string;
+    actor_id: string | null;
     x: number;
     y: number;
     width: number;
     height: number;
   }>;
   const byId = new Map(tokens.map((token) => [token.combatant_id, token]));
-  const source = byId.get(attackerId);
+  const source = tokens.find((token) => token.actor_id === attackerId);
   if (!source || targetIds.some((id) => !byId.has(id))) return null;
   if ([source, ...targetIds.map((id) => byId.get(id)!)].some((token) => token.width !== 1 || token.height !== 1))
     return null;

@@ -216,7 +216,7 @@ export interface AutopilotCombatReceipt {
   encounterId: string;
   result: unknown;
 }
-/** Receipts of the commands the driver itself issued in this room since a moment. */
+/** Receipts of the driver's own commands in this room since a moment, and of heroes' commands that moved them. */
 export function driverCombatReceiptsSince(
   db: DatabaseDriver.Database,
   campaignId: string,
@@ -231,7 +231,7 @@ export function driverCombatReceiptsSince(
         JOIN combat_receipts_v27 receipt ON receipt.encounter_id=command.encounter_id AND receipt.command_id=command.command_id
         JOIN encounter ON encounter.encounter_id=command.encounter_id
         WHERE encounter.campaign_id=? AND encounter.session_id=? AND receipt.occurred_at>=?
-          AND command.idempotency_key LIKE 'autopilot-%'
+          AND (command.idempotency_key LIKE 'autopilot-%' OR json_type(receipt.canonical_result_json,'$.movement')='object')
         ORDER BY receipt.occurred_at,command.rowid LIMIT 48`,
       )
       .all(campaignId, sessionId, since) as { key: string; encounterId: string; json: string }[]

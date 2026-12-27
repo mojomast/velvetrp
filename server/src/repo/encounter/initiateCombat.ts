@@ -41,6 +41,7 @@ import {
   EncounterUnavailableError,
 } from "./encounterErrors.js";
 import type { EncounterCombatSnapshot } from "./encounterReadRepo.js";
+import { linkNpcCombatant } from "./followersInFight.js";
 import {
   NpcCombatProfileError,
   resolveNpcCombatProfile,
@@ -414,7 +415,8 @@ export function initiateCombatFromTarget(
           JOIN combatant participant ON participant.encounter_id=provenance.encounter_id
             AND participant.combatant_id=provenance.combatant_id
           WHERE provenance.encounter_id=? AND provenance.campaign_id=? AND provenance.pack_id=?
-            AND provenance.pack_version=? AND provenance.definition_id=? AND participant.combatant_kind='enemy'`,
+            AND provenance.pack_version=? AND provenance.definition_id=? AND participant.combatant_kind='enemy'
+            AND participant.team='enemies'`,
             )
             .get(
               encounterId,
@@ -424,32 +426,16 @@ export function initiateCombatFromTarget(
               profile.template.definitionId,
             ) as { combatant_id: string } | undefined;
           if (enemy) {
-            db.prepare(
-              `INSERT OR IGNORE INTO encounter_combatant_label_v67
-            (combatant_id,encounter_id,campaign_id,label,created_at) VALUES(?,?,?,?,?)`,
-            ).run(
-              enemy.combatant_id,
-              encounterId,
+            linkNpcCombatant(db, {
               campaignId,
-              profile.name,
-              utcIsoTimestampSchema.parse(deps.clock.now().toISOString()),
-            );
-            // The durable NPC link: labels can collide, and settlement must mark the right NPC dead.
-            const link = { kind: "npc-combatant", npcId: (target as { npcId: string }).npcId };
-            db.prepare(
-              `INSERT OR IGNORE INTO world_effect_commands
-            SELECT ?,id,?,active_timeline_id,?,'combat',?,?,?,?,'{}',? FROM campaigns WHERE id=?`,
-            ).run(
-              `npc-link:${digest(enemy.combatant_id).slice(0, 40)}`,
               sessionId,
+              encounterId,
               actorId,
-              enemy.combatant_id,
-              `npc-combatant:${enemy.combatant_id}`,
-              canonical(link),
-              digest(link),
-              utcIsoTimestampSchema.parse(deps.clock.now().toISOString()),
-              campaignId,
-            );
+              combatantId: enemy.combatant_id,
+              npcId: (target as { npcId: string }).npcId,
+              name: profile.name,
+              at: utcIsoTimestampSchema.parse(deps.clock.now().toISOString()),
+            });
           }
         }
         const priorStart = db

@@ -19,13 +19,22 @@ import { buildCombatCompositionPlan, type CombatantStateChange } from "../combat
 import { executeCombatCompositionPlan } from "../combatCompositionExecutor.js";
 import { resolveCampaignRuleset } from "../../../rulesets/campaignBinding.js";
 import { planDnd5eAttackConditions, planDnd5eUnderwaterAttack, type ConditionId } from "../../../rulesets/index.js";
-import { resolveSrdEquipment } from "../../srdEquipmentRuntime.js";
+import { combatantArmorClass } from "../combatantArmorClass.js";
+import {
+  extendMovementByDash,
+  MELEE_REACH_FEET,
+  moveCombatantInTransaction,
+  movementLeft,
+  planMovement,
+  readBattlefield,
+  standUpInTransaction,
+  type MovementEvidence,
+} from "../combatReach.js";
 import {
   absorbDamage,
   applyCombatCondition,
   conditionsFor,
   interruptConcentrationAfterDamage,
-  resolveCombatArmorClassBonus,
 } from "../combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "../damageAdjustment.js";
 import { consumeCombatMarker, hasCombatMarker } from "../combatMarkerRuntime.js";
@@ -144,7 +153,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           throw new EncounterTurnError("combat has no current turn");
         if (!isDndCombat(db, encounter.campaign_id))
           throw new EncounterConflictError("enemy turn is only available for D&D combat");
-        const current = db
+        let current = db
           .prepare("SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=? AND status='active'")
           .get(combatId, encounter.current_turn_combatant_id) as any;
         if (!current || current.combatant_kind !== "enemy")
@@ -157,11 +166,59 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           const roll = deps.rng.integer(1, 21);
           if (!Number.isInteger(roll) || roll < 1 || roll > 20)
             throw new Error("combat RNG returned an out-of-range d20");
-          morale = roll >= MORALE_DC ? "held" : due;
+          // Someone fighting for the party can lose heart, but gives up nobody's cause but their own.
+          morale = roll >= MORALE_DC ? "held" : current.team === "allies" ? "flee" : due;
         }
         const fleeing = morale === "flee";
-        const target = fleeing || morale === "surrender" ? null : plan.target;
+        let target = fleeing || morale === "surrender" ? null : plan.target;
         const at = now(deps);
+        // Where the ground is known, an attacker closes in first: on the preferred target within reach
+        // this turn, otherwise at a run toward the one it wants most.
+        let movement: MovementEvidence | null = null,
+          movementCommandId: string | null = null,
+          dashed = false;
+        const field = target && plan.sequence.length > 0 ? readBattlefield(db, encounter.campaign_id, combatId) : null;
+        if (field) {
+          standUpInTransaction(db, combatId, current.combatant_id);
+          const ground = planMovement(field, current.combatant_id);
+          const budget = movementLeft(db, combatId, current.combatant_id);
+          const wanted = target;
+          let move = null;
+          target = null;
+          for (const candidate of plan.ranked) {
+            move = ground.strike(candidate.combatant_id, MELEE_REACH_FEET, budget);
+            if (!move) continue;
+            target = candidate;
+            break;
+          }
+          if (!target) {
+            move = ground.approach(
+              wanted.combatant_id,
+              MELEE_REACH_FEET,
+              movementLeft(db, combatId, current.combatant_id, true),
+            );
+            if (move) {
+              extendMovementByDash(db, combatId, current.combatant_id);
+              dashed = true;
+            }
+          }
+          if (move?.feet) {
+            movementCommandId = id(deps);
+            movement = moveCombatantInTransaction(db, deps, field, {
+              campaignId: encounter.campaign_id,
+              round: encounter.round_number,
+              combatantId: current.combatant_id,
+              actorId: null,
+              move,
+              at,
+              command: { commandId: movementCommandId, revision: root.revision + 1 },
+            });
+          }
+          if (movement?.fell) target = null;
+          current = db
+            .prepare("SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=?")
+            .get(combatId, current.combatant_id) as any;
+        }
         let outcome: any = null,
           legalActionId = "end-turn",
           targetIds: string[] = [];
@@ -175,9 +232,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
         if (target && plan.sequence.length > 0) {
           let armorClass: number;
           try {
-            armorClass =
-              resolveSrdEquipment(db, encounter.campaign_id, target.actor_id).armorClass +
-              resolveCombatArmorClassBonus(db, encounter.campaign_id, target.actor_id, at);
+            armorClass = combatantArmorClass(db, combatId, encounter.campaign_id, target, at);
           } catch {
             armorClass = NaN;
           }
@@ -321,6 +376,8 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           legalActionId = "flee";
           overrides.set(current.combatant_id, "fled");
         }
+        if (dashed && !movement?.fell) legalActionId = "dash";
+        const kind = outcome ? "attack" : fleeing ? "flee" : legalActionId === "dash" ? "dash" : "end-turn";
         const turnPlan = planTurnAdvance(db, combatId, encounter, current.combatant_id, overrides),
           changes: CombatantStateChange[] = outcome
             ? [
@@ -353,7 +410,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           occurredAt: at,
           combatantChanges: changes,
         });
-        const commandId = id(deps),
+        const commandId = movementCommandId ?? id(deps),
           actionId = id(deps),
           internal = { type: "enemy_turn", encounterId: combatId, idempotencyKey: command.idempotencyKey };
         beginProtocol(
@@ -367,7 +424,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
           after,
           at,
           "combat_action_resolved",
-          { kind: "action_resolved", actionId, action: outcome ? "attack" : fleeing ? "flee" : "end-turn" },
+          { kind: "action_resolved", actionId, action: kind },
           "action",
           0,
         );
@@ -387,7 +444,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
         if (fleeing)
           recordStateEvent(db, deps, combatId, current.combatant_id, current.hit_points, "fled", at, commandId, after);
         executeCombatCompositionPlan(db, compositionPlan);
-        if (outcome) consumeDndTurnCost(db, combatId, current.combatant_id, "action");
+        if (outcome || kind === "dash") consumeDndTurnCost(db, combatId, current.combatant_id, "action");
         persistTurnAdvance(db, deps, combatId, turnPlan, at, commandId, after);
         advanceRevision(db, combatId, after, at);
         const combat = deps.reads.getCombatState(p, combatId);
@@ -395,7 +452,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
         const resolution = combatActionResolutionSchema.parse({
           actionId,
           legalActionId,
-          kind: outcome ? "attack" : fleeing ? "flee" : "end-turn",
+          kind,
           actingCombatantId: current.combatant_id,
           targetIds,
           outcomes: outcome
@@ -415,7 +472,14 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
             revisionAfter: after,
             occurredAt: at,
           },
-          result = { campaignId: encounter.campaign_id, encounterId: combatId, resolution, combat, receipt };
+          result = {
+            campaignId: encounter.campaign_id,
+            encounterId: combatId,
+            resolution,
+            combat,
+            receipt,
+            ...(movement ? { movement } : {}),
+          };
         sealReceipt(db, combatId, commandId, after, at, result);
         if (morale) recordMorale(db, deps, p, encounter, current.combatant_id, morale, after);
         return result;

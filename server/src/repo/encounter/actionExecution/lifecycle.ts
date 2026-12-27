@@ -17,6 +17,7 @@ import {
 } from "../encounterErrors.js";
 import type { EncounterCombatSnapshot, EncounterLifecycleSnapshot } from "../encounterReadRepo.js";
 import { beginDndCombatTurn } from "../combatActionPlan.js";
+import { joinFollowersInTransaction } from "../followersInFight.js";
 import {
   advanceRevision,
   beginProtocol,
@@ -399,6 +400,8 @@ export function createStartLifecycleEncounter(db: DatabaseDriver.Database, deps:
             .get(encounter.session_id, encounterId)
         )
           throw new EncounterConflictError("session already has an active encounter");
+        const at = now(deps);
+        joinFollowersInTransaction(db, deps, p, encounter, at);
         const first = db
           .prepare(
             `SELECT combatant_id FROM combatant WHERE encounter_id=? AND status='active'
@@ -408,7 +411,6 @@ export function createStartLifecycleEncounter(db: DatabaseDriver.Database, deps:
         if (!first) throw new EncounterConflictError("encounter has no active combatants");
         const before = root.revision,
           after = before + 1,
-          at = now(deps),
           commandId = id(deps);
         const internal = { type: "start_encounter", encounterId, idempotencyKey: command.idempotencyKey };
         beginProtocol(

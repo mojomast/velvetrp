@@ -39,7 +39,7 @@ export const canonical = (v: unknown) =>
       : x,
   );
 export const digest = (v: unknown) => createHash("sha256").update(canonical(v)).digest("hex");
-export const id = (d: EncounterDependencies) => resourceIdSchema.parse(d.ids.nextId());
+export const id = (d: Pick<EncounterDependencies, "ids">) => resourceIdSchema.parse(d.ids.nextId());
 export const now = (d: EncounterDependencies) => utcIsoTimestampSchema.parse(d.clock.now().toISOString());
 export const member = (db: DatabaseDriver.Database, p: string, c: string) =>
   Boolean(db.prepare("SELECT 1 FROM campaign_memberships WHERE campaign_id=? AND principal_id=?").get(c, p));
@@ -211,7 +211,7 @@ export function currentCombatant(db: DatabaseDriver.Database, e: any) {
 }
 export function recordStateEvent(
   db: DatabaseDriver.Database,
-  d: EncounterDependencies,
+  d: Pick<EncounterDependencies, "ids">,
   e: string,
   c: string,
   hp: number,
@@ -220,23 +220,34 @@ export function recordStateEvent(
   commandId: string,
   revision: number,
 ) {
-  const eventId = id(d),
-    event = { kind: "combatant_state_changed", combatantId: c, hitPoints: hp, status };
-  db.prepare("INSERT INTO combat_events_v27 VALUES(?,?,?,?,?,?,?)").run(
-    eventId,
-    e,
-    commandId,
-    revision,
-    "combatant_state_changed",
-    canonical(event),
-    at,
-  );
+  const event = { kind: "combatant_state_changed", combatantId: c, hitPoints: hp, status };
+  // One command has one state event. When it changes two combatants (a charge that drew a blow and then
+  // landed its own), each gets its own log entry under that event.
+  const shared = db
+    .prepare(
+      `SELECT event.event_id id,MAX(log.log_ordinal) ordinal FROM combat_events_v27 event
+      JOIN combat_log log ON log.encounter_id=event.encounter_id AND log.event_id=event.event_id
+      WHERE event.encounter_id=? AND event.command_id=? AND event.event_type='combatant_state_changed'
+      GROUP BY event.event_id`,
+    )
+    .get(e, commandId) as { id: string; ordinal: number } | undefined;
+  const eventId = shared?.id ?? id(d);
+  if (!shared)
+    db.prepare("INSERT INTO combat_events_v27 VALUES(?,?,?,?,?,?,?)").run(
+      eventId,
+      e,
+      commandId,
+      revision,
+      "combatant_state_changed",
+      canonical(event),
+      at,
+    );
   db.prepare("INSERT INTO combat_log VALUES(?,?,?,?,?,?,?,?)").run(
     id(d),
     e,
     c,
     eventId,
-    1,
+    shared ? shared.ordinal + 1 : 1,
     status === "fled" ? "flee" : status === "defeated" ? "defeat" : "damage",
     canonical(event),
     at,

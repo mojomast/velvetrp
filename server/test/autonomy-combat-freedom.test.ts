@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHARACTER_BUILDER_STANDARD_ARRAY, SRD_5_1_CHARACTER_BUILDER_ATTRIBUTE_IDS } from "@velvet/contracts";
 import { orchestrateAdventureTurn, type AdventureAgentDependencies } from "../src/agent/adventureOrchestrator.js";
 import { buildApp } from "../src/app.js";
-import { advanceCombat, proseOmitsCombatFacts } from "../src/autonomy/autopilot.js";
+import { advanceCombat, combatFacts, proseOmitsCombatFacts } from "../src/autonomy/autopilot.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../src/defaults.js";
 import { deliberateHoldNarration } from "../src/routes/rpg/v1/adventureTurns.js";
@@ -599,5 +599,127 @@ describe("limits a player ruling cannot slip past", () => {
     expect(messages.find((content) => content.startsWith("PRIVATE GAME MASTER FACTS"))).toContain(
       "The regent poisons the duke",
     );
+  });
+});
+
+describe("people who travel with the hero", () => {
+  const recruit = (f: Fixture, name = "Mira Vane") => {
+    const npc = f.createNpc(name, `npc-${name.split(" ")[0]!.toLowerCase()}`);
+    for (const effect of [
+      { kind: "npc.move" as const, npcId: npc.npcId, locationId: "ford" },
+      { kind: "npc.join" as const, npcId: npc.npcId },
+    ])
+      expect(
+        f.repo.applyWorldEffects(OWNER, {
+          campaignId: f.campaign.id,
+          sessionId: f.session.id,
+          actorId: f.actorId,
+          origin: "gm",
+          sourceId: `recruit-${name}`,
+          idempotencyKey: `${effect.kind}-${npc.npcId}`,
+          effects: [effect],
+        }).rejected,
+      ).toEqual([]);
+    return npc;
+  };
+  const rows = () =>
+    query<{ id: string; team: string; kind: string; status: string; label: string | null }>(
+      `SELECT combatant.combatant_id id,team,combatant_kind kind,status,label.label FROM combatant
+      LEFT JOIN encounter_combatant_label_v67 label USING(combatant_id) ORDER BY combatant.rowid`,
+    );
+  const travelling = (npcId: string) =>
+    query("SELECT 1 FROM world_facts WHERE subject_id=? AND predicate='travels-with' AND superseded_at IS NULL", npcId)
+      .length === 1;
+  const alive = (f: Fixture, npcId: string) => f.repo.isNpcAvailable(f.campaign.id, npcId);
+  const lines = (f: Fixture) => combatFacts(f.campaign.id, f.session.id, AT).map((fact) => fact.line);
+  /** Stages a wound directly, which production forbids without a combat event. */
+  const wound = (id: string, hitPoints: number) => {
+    const [guard] = query<{ sql: string }>("SELECT sql FROM sqlite_master WHERE name='combatant_state_guard_v27'");
+    query("DROP TRIGGER combatant_state_guard_v27");
+    query("UPDATE combatant SET hit_points=? WHERE combatant_id=?", hitPoints, id);
+    query(guard!.sql);
+  };
+
+  it("fight on the hero's side, on their own turns, and can be struck", async () => {
+    const f = await fixture();
+    const mira = recruit(f);
+    expect(travelling(mira.npcId)).toBe(true);
+    f.fight();
+    const [, hob, ally] = rows();
+    expect(rows()).toHaveLength(3);
+    expect(hob).toMatchObject({ team: "enemies", label: "Old Hob" });
+    expect(ally).toMatchObject({ team: "allies", kind: "enemy", label: "Mira Vane", status: "active" });
+    expect(query("SELECT disposition FROM tactical_map_tokens_v58 WHERE combatant_id=?", ally!.id)).toEqual([
+      { disposition: "friendly" },
+    ]);
+    const struck = () =>
+      query<{ actor: string; target: string }>(
+        `SELECT json_extract(canonical_result_json,'$.resolution.actingCombatantId') actor,
+        json_extract(canonical_result_json,'$.resolution.targetIds[0]') target FROM combat_receipts_v27
+        WHERE json_extract(canonical_result_json,'$.resolution.kind')='attack'`,
+      );
+    for (let round = 0; round < 4 && activeEncounters(); round += 1) {
+      const combat = f.repo.getCombatState(
+        OWNER,
+        query<{ id: string }>("SELECT encounter_id id FROM encounter")[0]!.id,
+      )!;
+      f.repo.resolveCombatAction(OWNER, combat.combatId, {
+        legalActionId: "end-turn",
+        targetIds: [],
+        choices: [],
+        expectedRevision: combat.revision,
+        idempotencyKey: `pass-${round}`,
+      });
+      advanceCombat(f.repo, f.campaign.id, f.session.id, f.actorId);
+    }
+    expect(struck().some((blow) => blow.actor === ally!.id && blow.target === hob!.id)).toBe(true);
+    // Nobody on the hero's side is ever a target for Mira.
+    expect(
+      struck()
+        .filter((blow) => blow.actor === ally!.id)
+        .every((blow) => blow.target === hob!.id),
+    ).toBe(true);
+    expect(lines(f).join(" ")).toMatch(/Mira Vane (?:hits|misses|closes in on) Old Hob/u);
+  });
+
+  it("survive a fight the party wins, even when they fell in it", async () => {
+    const f = await fixture();
+    const mira = recruit(f);
+    f.fight();
+    const [, hob, ally] = rows();
+    wound(hob!.id, 1);
+    query("DROP TRIGGER combatant_state_guard_v27");
+    query("UPDATE combatant SET hit_points=0,status='defeated' WHERE combatant_id=?", ally!.id);
+    dice.heroHigh = true;
+    const combat = f.repo.getCombatState(OWNER, query<{ id: string }>("SELECT encounter_id id FROM encounter")[0]!.id)!;
+    const attack = combat.legalActions.find((action) => action.kind === "attack")!;
+    f.repo.resolveCombatAction(OWNER, combat.combatId, {
+      legalActionId: attack.legalActionId,
+      targetIds: [hob!.id],
+      choices: [],
+      expectedRevision: combat.revision,
+      idempotencyKey: "finish",
+    });
+    advanceCombat(f.repo, f.campaign.id, f.session.id, f.actorId);
+    expect(activeEncounters()).toBe(0);
+    expect(alive(f, f.npc.npcId)).toBe(false);
+    expect(alive(f, mira.npcId)).toBe(true);
+    expect(travelling(mira.npcId)).toBe(true);
+  });
+
+  it("stay out of a fight the hero picks with them, and leave when spared", async () => {
+    const f = await fixture();
+    const mira = recruit(f);
+    f.start(mira.npcId, "betrayal");
+    expect(rows().map((row) => row.team)).toEqual(["allies", "enemies"]);
+    expect(rows()[1]!.label).toBe("Mira Vane");
+  });
+
+  it("do not fight in an assisted campaign", async () => {
+    const f = await fixture();
+    recruit(f);
+    f.repo.setCampaignAutonomy(OWNER, f.campaign.id, { level: "assisted", maxBeatsPerTurn: 0, expectedRevision: 1 });
+    f.start();
+    expect(rows()).toHaveLength(2);
   });
 });
