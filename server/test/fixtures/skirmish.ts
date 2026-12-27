@@ -1,9 +1,12 @@
-import DatabaseDriver from "better-sqlite3";
+import DatabaseDriver, { type Database } from "better-sqlite3";
 import path from "node:path";
 import { afterEach, expect } from "vitest";
 import { CHARACTER_BUILDER_STANDARD_ARRAY, SRD_5_1_CHARACTER_BUILDER_ATTRIBUTE_IDS } from "@velvet/contracts";
 import { closeRepo, createRepository, SRD_5_1_STARTER_CATALOG } from "../../src/repo/index.js";
 import { planMonsterTurn } from "../../src/repo/encounter/monsterTurnPlanner.js";
+
+/** Named here so the fixture's return type can be written down in a declaration file. */
+export interface SkirmishDatabase extends Database {}
 
 export const OWNER = "local-owner";
 export const AT = "2038-06-01T00:00:00.000Z";
@@ -69,7 +72,7 @@ export function skirmish(
     }).receipt.actorId;
   });
   const room = `room-${++sequence}`;
-  const db = new DatabaseDriver(path.join(process.env.VELVET_DATA_DIR!, "velvet.sqlite"));
+  const db: SkirmishDatabase = new DatabaseDriver(path.join(process.env.VELVET_DATA_DIR!, "velvet.sqlite"));
   open.push(db);
   db.prepare(
     "INSERT INTO sessions(id,character_id,title,state,preset_id,created_at) VALUES(?,?,'Room','active','default',?)",
