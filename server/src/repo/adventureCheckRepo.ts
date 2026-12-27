@@ -519,6 +519,17 @@ function commitCheckExecution(
   return { commandId, receipt };
 }
 
+const skillLetters = (name: string): string => name.toLowerCase().replace(/[^a-z]/g, "");
+/**
+ * The skill a model meant by "Persuasion", "sleight-of-hand" or "Dexterity (Stealth)". A name that is no
+ * skill gives null, and the check is rolled on its plain ability: a label must never cost the player a roll.
+ */
+export function skillNamed(name: string): (typeof SKILLS)[number] | null {
+  const inner = /\(([^)]+)\)/.exec(name)?.[1];
+  const wanted = [name, ...(inner ? [inner] : [])].map(skillLetters);
+  return SKILLS.find(([id]) => wanted.includes(skillLetters(id))) ?? null;
+}
+
 export function createAdventureCheckRepository(
   db: DatabaseDriver.Database,
   deps: M16Dependencies,
@@ -540,8 +551,8 @@ export function createAdventureCheckRepository(
       guard();
       const snapshot = sheetSnapshot(db, principalId, turnId);
       const difficulty = DIFFICULTIES.find(({ id }) => id === check.difficulty);
-      const skill = check.skill === null ? null : SKILLS.find(([id]) => id === check.skill);
-      if (!snapshot || !difficulty || skill === undefined) return null;
+      const skill = check.skill === null ? null : skillNamed(check.skill);
+      if (!snapshot || !difficulty) return null;
       // A named skill fixes its ability; the model cannot pair it with a better score.
       const ability = skill ? skill[2] : check.ability;
       const binding = resolveCampaignRuleset(db, snapshot.campaignId);

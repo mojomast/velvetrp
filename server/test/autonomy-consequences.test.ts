@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorldEffect } from "@velvet/contracts";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { closeRepo } from "../src/repo/index.js";
+import { skillNamed } from "../src/repo/adventureCheckRepo.js";
 import { hamperedMode } from "../src/repo/worldState/actorCondition.js";
 import { narrationGateFailure, withArrivalProse } from "../src/routes/rpg/v1/adventureTurns.js";
 import { LongrunGame, execute, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
@@ -170,6 +171,34 @@ describe("a deed the model calls conversation", () => {
     expect(health().current).toBeLessThan(health().max);
     await game.app.close();
   }, 60_000);
+});
+
+describe("a check the model labels loosely", () => {
+  it.each([
+    ["Persuasion", "persuasion"],
+    ["sleight-of-hand", "sleight of hand"],
+    ["Dexterity (Stealth)", "stealth"],
+  ])("%s is a skill", (said, meant) => {
+    expect(skillNamed(said)![1].toLowerCase()).toBe(meant);
+  });
+
+  it("is always rolled: the action is never lost to a label", async () => {
+    const { game } = await start();
+    const checks = [
+      { ability: "charisma", skill: "Persuasion", difficulty: "Medium", mode: "Normal" },
+      { ability: "Dexterity", skill: "Dexterity (Acrobatics)", difficulty: "very easy", mode: "normal" },
+      { ability: "strength", skill: "Barrel Lifting", difficulty: "hard", mode: "normal" },
+      { ability: "wisdom", skill: "", difficulty: "easy", mode: "normal" },
+    ];
+    for (const [index, check] of checks.entries()) {
+      await game.play("I hide the sword in a barrel", {
+        tag: "x",
+        ruling: { kind: "check", summary: "You try it. ".repeat(30), check } as unknown as RulingSpec,
+      });
+      expect(query("SELECT 1 FROM turn_attempt_executions")).toHaveLength(index + 1);
+    }
+    await game.app.close();
+  }, 90_000);
 });
 
 describe("money", () => {
