@@ -1269,11 +1269,11 @@ const hyphenatedItemPattern =
 // to a space in normalizedNarration, so a directive such as "what it asks of you: walk the hill
 // track" would otherwise read as "you walk" and reject grounded narration.
 const travelClaimPattern =
-  /\b(?:you|the party|the group)\s+(?:arrive|arrives|arrived|reach|reaches|reached|enter|enters|entered|travel|travels|traveled|journey|journeys|journeyed|leave|leaves|left|walk|walks|walked|head|heads|headed|ride|rides|rode|march|marches|marched|set out|sets out|set off|sets off|make for|makes for|made for)\b/;
+  /\b(?:you|the party|the group)\s+(?:arrive|arrives|arrived|(?:reach|reaches|reached)(?!\s+(?:for|out|into|toward|towards|down|up|across|over|under|behind|past|inside|back)\b)|enter|enters|entered|travel|travels|traveled|journey|journeys|journeyed|leave|leaves|left|walk|walks|walked|head|heads|headed|ride|rides|rode|march|marches|marched|set out|sets out|set off|sets off|make for|makes for|made for)\b/;
 // Any explicit arrival target in provider prose must still be the committed destination. Broadened
 // to include idiomatic arrival framings while keeping the destination as the captured tail.
 const ARRIVAL_TARGET_PATTERN =
-  /\b(?:arriv(?:e|es|ed|ing|al)(?:\s+(?:back|[a-z]+ly))?(?=\s+(?:at|in|into|on|to)\b)|reach(?:es|ed)?|enter(?:s|ed)?|step(?:s|ped)?\s+(?:onto|into|through|inside)|come(?:s)?\s+(?:to|into)|came\s+(?:to|into)|return(?:s|ed)?\s+to|back\s+(?:at|in)|lead(?:s)?\s+(?:you|the party)\s+(?:to|into)|bring(?:s)?\s+(?:you|the party)\s+(?:to|into))\s+(?:the\s+|a\s+|an\s+)?([^.!?;\n]{1,200})/gi;
+  /\b(?:arriv(?:e|es|ed|ing|al)(?:\s+(?:back|[a-z]+ly))?(?=\s+(?:at|in|into|on|to)\b)|reach(?:es|ed)?|enter(?:s|ed)?|step(?:s|ped)?\s+(?:onto|into|through|inside)|come(?:s)?\s+(?:to|into)|came\s+(?:to|into)|return(?:s|ed)?\s+to|(?<!\b(?:look|looks|looking|glance|glances|glancing|stare|stares|staring|gaze|gazes)\s)back\s+(?:at|in)|lead(?:s)?\s+(?:you|the party)\s+(?:to|into)|bring(?:s)?\s+(?:you|the party)\s+(?:to|into))\s+(?:the\s+|a\s+|an\s+)?([^.!?;\n]{1,200})/gi;
 /** What the narrator asserts, without what somebody says: "I don't take your last coin" sells nothing. */
 const withoutSpeech = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, " ");
 /** Lower-cased words, keeping hyphens, which the acquisition check reads as item names. */
@@ -1326,7 +1326,7 @@ function acknowledgesCurrentLocation(text: string, currentLocation: string | nul
   // different place as the actor's present scene contradicts committed state.
   const presencePatterns = [
     /\b(?:you are|you stand|you remain)\s+(?:at|in|inside|within)\s+(.+)$/,
-    /\b(?:you arrive|you reach|you enter)\s+(?:at|in|inside|within)?\s*(.+)$/,
+    /\b(?:you arrive|you reach(?!\s+(?:for|out|into|toward|towards|down|up|across|over|under|behind|past|inside|back)\b)|you enter)\s+(?:at|in|inside|within)?\s*(.+)$/,
   ];
   for (const rawClause of text.split(/[.!?;:\n]+/)) {
     const named = namedPlacePrefix(rawClause);

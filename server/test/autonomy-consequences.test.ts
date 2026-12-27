@@ -311,6 +311,8 @@ describe("the narration gate on real model prose", () => {
     ],
     ["Slake Market opens up. The smell arrives first — frying oil, and the hot mineral breath of the dish.", travel],
     ["Slake Market is loud. \"I don't take a body's last coin for a mouthful,\" she says.", travel],
+    ["You reach for the blade — but there is no one here to take it from.", attempt],
+    ['Slake Market is quiet. "Mind the stair," they say, then look back at you, waiting.', travel],
   ])("keeps: %s", (text, values) => {
     expect(narrationGateFailure(text, values, "Slake Market")).toBeNull();
   });
@@ -322,5 +324,8 @@ describe("the narration gate on real model prose", () => {
   ])("refuses: %s", (text, rule) => {
     expect(narrationGateFailure(text, [], null)).toBe(rule);
     expect(narrationGateFailure(text, attempt, "Slake Market")).toBe(rule);
+  });
+  it("still refuses reaching a place nobody travelled to", () => {
+    expect(narrationGateFailure("You reach the Sunken Chapel before dusk.", attempt, "Slake Market")).not.toBeNull();
   });
 });
