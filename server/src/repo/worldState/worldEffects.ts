@@ -29,6 +29,7 @@ import { knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
 import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
+import { regardFor, spreadNewsInTransaction, witnessDeedInTransaction, witnessesOf, type DeedInput } from "./deeds.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export type WorldStateDependencies = WorldDependencies & {
@@ -50,6 +51,8 @@ export interface ApplyWorldEffectsInput {
   idempotencyKey: string;
   /** Each entry is validated individually; invalid entries are rejected, not fatal. */
   effects: readonly WorldEffect[];
+  /** What a hero did in plain sight. People who are there judge it once the effects are in. */
+  deed?: DeedInput | null;
 }
 export interface AppliedWorldEffect {
   effect: WorldEffect;
@@ -385,6 +388,118 @@ const trustIn = (scope: Scope, npcId: string, actorId: string): number =>
       .get(scope.campaignId, npcId, actorId) as { trust: number } | undefined
   )?.trust ?? 0;
 
+const narrativeRevision = (scope: Scope): number =>
+  (
+    scope.db.prepare("SELECT revision FROM world_narrative_revisions_v32 WHERE campaign_id=?").get(scope.campaignId) as
+      { revision: number } | undefined
+  )?.revision ?? 0;
+
+/** Changes how an NPC feels about a hero. One who followed that hero and has had enough walks away. */
+function shiftAttitude(
+  scope: Scope,
+  effect: Omit<Extract<WorldEffect, { kind: "npc.attitude" }>, "kind">,
+  key = `fx:${newId(scope.deps)}`,
+): void {
+  createWorldWriteRepository(scope.db, { ...scope.deps, guard: () => {} }).changeNpcRelationship(
+    gmPrincipal(scope),
+    effect.npcId,
+    {
+      subjectActorId: effect.actorId,
+      affinityDelta: effect.affinity,
+      trustDelta: effect.trust,
+      fearDelta: effect.fear,
+      reason: "world effect",
+      expectedRevision: narrativeRevision(scope),
+      idempotencyKey: key,
+    },
+  );
+  const npc = named(scope, "npc", effect.npcId);
+  const actor = named(scope, "actor", effect.actorId);
+  if (
+    activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name &&
+    trustIn(scope, effect.npcId, effect.actorId) <= TRUST_TO_LEAVE
+  ) {
+    partWays(scope, effect.npcId);
+    if (!npc.hidden)
+      scope.extra.push({
+        effect: { kind: "npc.attitude", ...effect },
+        summary: `${npc.name} no longer travels with ${actor.name}`,
+      });
+  }
+}
+
+/** The ways people's opinions of a hero change, handed to the module that decides when they do. */
+const deedScope = (scope: Scope): Parameters<typeof witnessDeedInTransaction>[0] => ({
+  ...scope,
+  shiftAttitude: (npcId, actorId, shift, key) => shiftAttitude(scope, { npcId, actorId, ...shift }, key),
+  shiftReputation: (factionId, actorId, delta, reason, key) => {
+    createWorldWriteRepository(scope.db, { ...scope.deps, guard: () => {} }).changeFactionReputation(
+      gmPrincipal(scope),
+      factionId,
+      {
+        subjectActorId: actorId,
+        delta,
+        reason,
+        expectedRevision: narrativeRevision(scope),
+        idempotencyKey: key,
+      },
+    );
+  },
+});
+
+/** What the committed effects show the act to have been, whatever the ruling called it. */
+function committedDeed(deed: DeedInput, applied: readonly AppliedWorldEffect[]): DeedInput {
+  for (const { effect } of applied)
+    if (effect.kind === "entity.status" && effect.entityKind === "npc" && effect.status === "dead")
+      return { ...deed, kind: "killing", npcId: effect.entityId };
+  if (deed.kind === null)
+    for (const { effect } of applied)
+      if (
+        effect.kind === "entity.status" &&
+        effect.entityKind === "location" &&
+        (effect.status === "damaged" || effect.status === "destroyed")
+      )
+        return { ...deed, kind: "destruction" };
+  return deed;
+}
+
+/** Everyone gets out of a place that is no more, to a neighbouring one if there is one, and trade there ends. */
+function evacuate(scope: Scope, locationId: string): void {
+  const { db, campaignId } = scope;
+  const refuge = db
+    .prepare(
+      `SELECT route.to_location_id id FROM campaign_location_connections_v28 route
+      JOIN campaign_locations_v28 place ON place.campaign_id=route.campaign_id AND place.location_id=route.to_location_id
+      WHERE route.campaign_id=? AND route.from_location_id=? AND route.route_state='open' AND route.visibility='public'
+        AND place.visibility='public' AND NOT EXISTS(SELECT 1 FROM world_entity_status status
+          WHERE status.campaign_id=route.campaign_id AND status.entity_kind='location'
+            AND status.entity_id=route.to_location_id AND status.status IN ('destroyed','closed'))
+      ORDER BY route.connection_id LIMIT 1`,
+    )
+    .get(campaignId, locationId) as { id: string } | undefined;
+  const staying = new Set(followersOf(db, campaignId).map((follower) => follower.id));
+  const people = db
+    .prepare(
+      `SELECT npc_id id,session_id sessionId FROM campaign_npc_presence_v43
+      WHERE campaign_id=? AND location_id=? AND state='present' ORDER BY npc_id`,
+    )
+    .all(campaignId, locationId) as { id: string; sessionId: string }[];
+  for (const person of people) {
+    const shops = db
+      .prepare("SELECT shop_id id FROM campaign_npc_shop_bindings_v57 WHERE campaign_id=? AND npc_id=?")
+      .all(campaignId, person.id) as { id: string }[];
+    for (const shop of shops) setStatus(scope, "shop", shop.id, "closed");
+    // Followers go where the party goes.
+    if (staying.has(person.id)) continue;
+    try {
+      movePresence(scope, person.sessionId, person.id, refuge?.id ?? null);
+    } catch (error) {
+      // A stopped room cannot accept presence commands; its people are moved by nobody.
+      if (!(error instanceof WorldUnavailableError)) throw error;
+    }
+  }
+}
+
 /** An unavailable NPC leaves every scene, closes its shops and becomes public knowledge. */
 function cascadeNpcStatus(scope: Scope, npcId: string, name: string, hidden: boolean, status: string): void {
   if (status !== "alive") {
@@ -480,6 +595,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       setStatus(scope, effect.entityKind, effect.entityId, effect.status);
       if (effect.entityKind === "npc")
         cascadeNpcStatus(scope, effect.entityId, entity.name, entity.hidden, effect.status);
+      if (effect.entityKind === "location" && effect.status === "destroyed") evacuate(scope, effect.entityId);
       if (effect.entityKind === "route")
         db.prepare(
           "UPDATE campaign_location_connections_v28 SET route_state=? WHERE campaign_id=? AND connection_id=?",
@@ -491,31 +607,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       const actor = named(scope, "actor", effect.actorId);
       if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
       if (effect.affinity === 0 && effect.trust === 0 && effect.fear === 0) reject("attitude does not change");
-      const revision =
-        (
-          db.prepare("SELECT revision FROM world_narrative_revisions_v32 WHERE campaign_id=?").get(campaignId) as
-            { revision: number } | undefined
-        )?.revision ?? 0;
-      createWorldWriteRepository(db, { ...scope.deps, guard: () => {} }).changeNpcRelationship(
-        gmPrincipal(scope),
-        effect.npcId,
-        {
-          subjectActorId: effect.actorId,
-          affinityDelta: effect.affinity,
-          trustDelta: effect.trust,
-          fearDelta: effect.fear,
-          reason: "world effect",
-          expectedRevision: revision,
-          idempotencyKey: `fx:${newId(scope.deps)}`,
-        },
-      );
-      if (
-        activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name &&
-        trustIn(scope, effect.npcId, effect.actorId) <= TRUST_TO_LEAVE
-      ) {
-        partWays(scope, effect.npcId);
-        if (!npc.hidden) scope.extra.push({ effect, summary: `${npc.name} no longer travels with ${actor.name}` });
-      }
+      shiftAttitude(scope, effect);
       return npc.hidden ? null : `${npc.name}'s attitude toward ${actor.name} shifts`;
     }
     case "npc.move": {
@@ -535,7 +627,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (here === null || !isPresentAt(scope, effect.npcId, here)) reject("NPC is not at the character's location");
       if (activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name)
         reject("the NPC already travels with the character");
-      if (trustIn(scope, effect.npcId, actorId) <= TRUST_TO_LEAVE)
+      if (regardFor(db, campaignId, effect.npcId, actorId) <= TRUST_TO_LEAVE)
         reject("the NPC does not trust the character", `${npc.name} does not trust ${actor.name} enough to come along`);
       if (followersOf(db, campaignId).length >= MAX_FOLLOWERS)
         reject("the party has enough followers", `${npc.name} stays behind; the party is already large`);
@@ -960,6 +1052,29 @@ function insertCommand(scope: Scope, origin: WorldEffectOrigin, key: string, req
     );
 }
 
+/** Lets the people who were there make up their minds about what the hero did. */
+function judge(
+  scope: Scope,
+  deed: DeedInput,
+  witnesses: readonly string[],
+  locationId: string | null,
+  applied: AppliedWorldEffect[],
+): void {
+  const loot = applied.find(({ effect }) => effect.kind === "item.gain")?.effect;
+  const { summary, npcIds } = witnessDeedInTransaction(deedScope(scope), deed, {
+    witnesses,
+    locationId,
+    loot: loot?.kind === "item.gain" ? loot.label : null,
+    settled: new Set(applied.flatMap(({ effect }) => (effect.kind === "npc.attitude" ? [effect.npcId] : []))),
+  });
+  if (npcIds[0])
+    applied.push({
+      effect: { kind: "npc.attitude", npcId: npcIds[0], actorId: deed.actorId, affinity: 0, trust: 0, fear: 0 },
+      summary,
+    });
+  applied.push(...scope.extra.splice(0));
+}
+
 /** Commits effects atomically; safe to call inside an outer transaction. */
 export function applyWorldEffectsInTransaction(
   db: DatabaseDriver.Database,
@@ -980,7 +1095,14 @@ export function applyWorldEffectsInTransaction(
     requireSession(db, campaignId, sessionId);
     if (actorId !== null && !publicNameOf(db, campaignId, "actor", actorId))
       throw new WorldUnavailableError("actor does not belong to campaign");
-    const request = canonical({ sessionId, actorId, origin, sourceId: input.sourceId, effects: input.effects });
+    const request = canonical({
+      sessionId,
+      actorId,
+      origin,
+      sourceId: input.sourceId,
+      effects: input.effects,
+      ...(input.deed ? { deed: input.deed } : {}),
+    });
     const stored = storedCommand(db, campaignId, input.idempotencyKey);
     if (stored) {
       if (stored.request_digest !== sha(request)) throw new WorldConflictError("idempotency key was reused");
@@ -1001,6 +1123,10 @@ export function applyWorldEffectsInTransaction(
     };
     const applied: AppliedWorldEffect[] = [];
     const rejected: RejectedWorldEffect[] = [];
+    // The act itself may empty the place or take the hero elsewhere, so who is watching is settled first.
+    const { deed } = input;
+    const witnesses = deed ? witnessesOf(db, campaignId, sessionId, deed.actorId) : [];
+    const scene = deed ? actorLocation(scope, deed.actorId) : null;
     // What was bought happens only if it was paid for, so the price is settled first and as one sum.
     const price = input.effects.reduce((sum, effect) => sum + (effect.kind === "money.pay" ? effect.amount : 0), 0);
     if (price > 0) applyEach(scope, [{ kind: "money.pay", amount: price }], applied, rejected);
@@ -1010,7 +1136,10 @@ export function applyWorldEffectsInTransaction(
       ...input.effects.filter((effect) => effect.kind !== "money.pay" && effect.kind !== "npc.join"),
     ];
     if (rejected.length) rejected.push(...rest.map((effect) => ({ effect, reason: "the payment was not made" })));
-    else applyEach(scope, rest, applied, rejected);
+    else {
+      applyEach(scope, rest, applied, rejected);
+      if (deed) judge(scope, committedDeed(deed, applied), witnesses, scene, applied);
+    }
     insertCommand(scope, origin, input.idempotencyKey, request, { applied, rejected });
     return { commandId: scope.commandId, applied, rejected, replayed: false };
   })();
@@ -1095,6 +1224,14 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
       applyEach(scope, JSON.parse(event.effects) as ScheduledWorldEffect[], applied, rejected);
       // A secret event never surfaces its consequences as player text.
       if (event.visibility === "gm") for (const entry of applied.slice(from)) entry.summary = null;
+    }
+    if (toMinutes > fromMinutes) {
+      for (const { summary, npcId, actorId } of spreadNewsInTransaction(deedScope(scope)))
+        applied.push({
+          effect: { kind: "npc.attitude", npcId, actorId, affinity: 0, trust: 0, fear: 0 },
+          summary,
+        });
+      applied.push(...scope.extra.splice(0));
     }
     const result = { applied, rejected, fired, completedClocks };
     insertCommand(scope, "world-tick", key, canonical({ sessionId, fromMinutes, toMinutes, sourceId }), result);

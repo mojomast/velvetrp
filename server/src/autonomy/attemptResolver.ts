@@ -1,4 +1,5 @@
 import {
+  attemptDeedSchema,
   attemptRulingSchema,
   canonicalAgentJson,
   worldEffectSchema,
@@ -17,6 +18,7 @@ import type { CompletionMessage, ProviderCompletionInput, ProviderCompletionResu
 import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
+import type { DeedInput } from "../repo/worldState/deeds.js";
 import type { AttemptSecret } from "../repo/worldState/attemptRepo.js";
 import type { HarnessSettings, ProviderSettings } from "../types.js";
 
@@ -102,6 +104,11 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
   value.check = value.kind === "check" ? tidyCheck(withoutServerKeys(value.check)) : null;
   value.effectsOnSuccess = usableEffects(value.effectsOnSuccess);
   value.effectsOnFailure = usableEffects(value.effectsOnFailure);
+  // A garbled verdict costs only the verdict, never the ruling.
+  value.deed = attemptDeedSchema
+    .nullable()
+    .catch(null)
+    .parse(withoutServerKeys(value.deed) ?? null);
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -133,8 +140,17 @@ const TOOL_PARAMETERS = {
     },
     effectsOnSuccess: effectList,
     effectsOnFailure: effectList,
+    deed: {
+      type: ["object", "null"],
+      properties: {
+        kind: { type: "string", enum: ["theft", "destruction", "violence", "threat", "kindness"] },
+        npcId: { type: ["string", "null"] },
+      },
+      required: ["kind", "npcId"],
+      additionalProperties: false,
+    },
   },
-  required: ["kind", "summary", "reason", "check", "effectsOnSuccess", "effectsOnFailure"],
+  required: ["kind", "summary", "reason", "check", "effectsOnSuccess", "effectsOnFailure", "deed"],
   additionalProperties: false,
 };
 
@@ -189,6 +205,8 @@ const RULING_RULES = [
     '{"kind":"money.gain","amount":1-50} the acting character receives coins; only in effectsOnSuccess of a check',
   ].join("\n"),
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
+  "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Use null for the deed when nobody would think better or worse of the character. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
+  "towardCharacter is how a present person regards the acting character and which of their deeds they remember. Let it decide what they will do: the distrustful and hostile refuse favours, trade and secrets or make the check hard, the friendly make it easier, and the afraid give way.",
   "Danger has a price: when an act can hurt the character, put actor.harm, a condition or both in effectsOnFailure, or in effectsOnSuccess when even success hurts. During a fight leave wounds to combat, and let nobody sleep, dine or pass more than a few minutes.",
   "Any deal, bribe, fee, gift or bet that costs money needs money.pay with the amount, in both lists if the money is gone either way. When the player says they pay an amount, that act includes handing it over: an ordinary purchase is automatic with money.pay, and a bribe is a check with money.pay in effectsOnSuccess. If the character cannot pay, none of the other effects happen.",
   "summary and reason are read by the player: write them in the second person, as the story, and never mention lists, fields, ids, NPCs or these rules.",
@@ -482,6 +500,33 @@ function withRecruit(
   return found.length === 1 ? [{ kind: "npc.join", npcId: found[0]!.id }, ...effects] : [...effects];
 }
 
+/** Skills whose success means nobody noticed. */
+const UNSEEN = /^(?:stealth|sleight[\s_-]of[\s_-]hand)$/iu;
+
+/** What whoever is there makes of the act: a judged deed, or just the sight of somebody trying their luck. */
+function seenDeed(
+  ruling: AttemptRuling,
+  check: { outcome: string } | null,
+  actorId: string,
+  present: ReadonlySet<string>,
+  fighting: boolean,
+): DeedInput | null {
+  const succeeded = check?.outcome === "success";
+  if (succeeded && UNSEEN.test(ruling.check?.skill?.trim() ?? "")) return null;
+  // The fight was judged when it began; blows and threats inside it are only more of the same.
+  const deed = fighting && ["violence", "threat"].includes(ruling.deed?.kind ?? "") ? null : ruling.deed;
+  // A kindness that comes to nothing moves nobody.
+  if (deed && !(deed.kind === "kindness" && check && !succeeded))
+    return { actorId, kind: deed.kind, npcId: deed.npcId && present.has(deed.npcId) ? deed.npcId : null };
+  if (!check) return { actorId, kind: null, npcId: null };
+  return {
+    actorId,
+    kind: null,
+    npcId: null,
+    text: `tried something in plain sight, and it ${succeeded ? "worked" : "failed"}: "${ruling.summary}"`,
+  };
+}
+
 /**
  * Continues a turn from its durable ruling without any provider call: rolls and commits a `ruled`
  * automatic or check ruling exactly once, and replays everything else. Null when there is no
@@ -516,6 +561,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         );
         return {
           result: { summary: ruling.summary, ruling: ruling.kind, check },
+          deed: seenDeed(ruling, check, turn.actorId, present, Boolean(stored.combat)),
           effects: fightEffects(
             discreetEffects(scoped, repository.getAttemptSecrets(OWNER, turn.turnId), succeeded),
             turn,

@@ -33,6 +33,8 @@ export interface WitnessObservationInput {
   authority?: "verified" | "rumor";
   /** Authoritative acting actor, resolved inside the event's commit transaction. */
   sourceActorId?: string;
+  /** Who saw it, when the caller read that before the event changed the scene. */
+  witnessNpcIds?: readonly string[];
 }
 
 export interface ToldOnArrivalInput {
@@ -84,6 +86,13 @@ const WITNESS_NPCS = `SELECT presence.npc_id FROM campaign_npc_presence_v43 pres
         AND actor.actor_id=? AND actor.location_id=presence.location_id))
   ORDER BY presence.npc_id LIMIT ?`;
 
+const witnessRows = (db: DatabaseDriver.Database, input: WitnessObservationInput): NpcIdRow[] =>
+  input.witnessNpcIds
+    ? input.witnessNpcIds.slice(0, MAX_WITNESS_FANOUT).map((npc_id) => ({ npc_id }))
+    : (db
+        .prepare(WITNESS_NPCS)
+        .all(input.campaignId, input.sessionId, input.sourceActorId ?? null, MAX_WITNESS_FANOUT) as NpcIdRow[]);
+
 /**
  * Records a witnessed hop-0 observation for NPCs present at the source actor's
  * event-time location, including session-level (null-location) NPC presence.
@@ -96,9 +105,7 @@ export function propagateWitnessObservations(
   input: WitnessObservationInput,
 ): AgentObservation[] {
   const repository = createAgentObservationRepository(db, dependencies);
-  const present = db
-    .prepare(WITNESS_NPCS)
-    .all(input.campaignId, input.sessionId, input.sourceActorId ?? null, MAX_WITNESS_FANOUT) as NpcIdRow[];
+  const present = witnessRows(db, input);
   const countObservations = db.prepare(`SELECT COUNT(*) AS count FROM agent_observations
     WHERE campaign_id=? AND agent_kind='npc' AND agent_id=?`);
   const selectWitnessed = db.prepare(`SELECT ${KNOWS_ROW} FROM agent_observations
@@ -144,16 +151,13 @@ export function propagateFactionWitnessObservations(
     .prepare(
       `SELECT DISTINCT membership.faction_id AS faction_id
     FROM campaign_npc_faction_memberships_v28 membership
-    WHERE membership.campaign_id=? AND membership.npc_id IN (${WITNESS_NPCS})
+    WHERE membership.campaign_id=? AND membership.npc_id IN (SELECT value FROM json_each(?))
       AND membership.membership_role IN ${FACTION_SHARING_ROLES}
     ORDER BY faction_id LIMIT ?`,
     )
     .all(
       input.campaignId,
-      input.campaignId,
-      input.sessionId,
-      input.sourceActorId ?? null,
-      MAX_WITNESS_FANOUT,
+      JSON.stringify(witnessRows(db, input).map((row) => row.npc_id)),
       MAX_FACTION_WITNESS_FANOUT,
     ) as FactionIdRow[];
   const countObservations = db.prepare(`SELECT COUNT(*) AS count FROM agent_observations
@@ -298,7 +302,7 @@ export function propagateGossipToPresentNpcs(
 }
 
 /**
- * Spreads the newest observations held by present NPCs to an arriving NPC as
+ * Spreads the newest observations held by NPCs in the same place to an arriving NPC as
  * `told` rows. Bounded by MAX_TELL_FANOUT knowers, MAX_TELL_PER_ARRIVAL rows,
  * MAX_HOP_COUNT hops, and the per-agent write cap. Immutable rows are never
  * deleted; the caller owns the transaction.
@@ -311,10 +315,15 @@ export function propagateToldOnArrival(
   const repository = createAgentObservationRepository(db, dependencies);
   const knowers = db
     .prepare(
-      `SELECT npc_id FROM campaign_npc_presence_v43
-    WHERE campaign_id=? AND session_id=? AND state='present' AND npc_id<>? ORDER BY npc_id LIMIT ?`,
+      `SELECT knower.npc_id FROM campaign_npc_presence_v43 knower
+      LEFT JOIN campaign_npc_presence_v43 arriving ON arriving.campaign_id=knower.campaign_id
+        AND arriving.session_id=knower.session_id AND arriving.npc_id=?
+    WHERE knower.campaign_id=? AND knower.session_id=? AND knower.state='present' AND knower.npc_id<>?
+      -- Nobody tells news across town: a known place has to match.
+      AND (knower.location_id IS NULL OR arriving.location_id IS NULL OR knower.location_id=arriving.location_id)
+    ORDER BY knower.npc_id LIMIT ?`,
     )
-    .all(input.campaignId, input.sessionId, input.arrivingNpcId, MAX_TELL_FANOUT) as NpcIdRow[];
+    .all(input.arrivingNpcId, input.campaignId, input.sessionId, input.arrivingNpcId, MAX_TELL_FANOUT) as NpcIdRow[];
   const knowerObservations =
     db.prepare(`SELECT source_command_id,hop_count,text,observed_revision FROM agent_observations
     WHERE campaign_id=? AND agent_kind='npc' AND agent_id=?

@@ -9,6 +9,7 @@ import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import { getM15ActorRevision } from "../repo/actorResource/m15Protocol.js";
 import * as read from "../repo/autopilotReadRepo.js";
+import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
 import type { WorldEffect } from "@velvet/contracts";
 
@@ -270,6 +271,14 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
       significance: "major",
     });
   }
+  // A death is held against the hero who started the fight. If somebody else did, nobody blames them.
+  const slain = effects.flatMap((effect) =>
+    effect.kind === "entity.status" && effect.status === "dead" ? [effect.entityId] : [],
+  );
+  const deed = slain.flatMap((npcId): DeedInput[] => {
+    const actorId = attackerOf(db, campaignId, sessionId, npcId);
+    return actorId ? [{ actorId, kind: "killing", npcId }] : [];
+  })[0];
   repository.applyWorldEffects(gm, {
     campaignId,
     sessionId,
@@ -278,6 +287,7 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
     sourceId: encounterId,
     idempotencyKey: `${OUTCOME_KEY}${encounterId}`,
     effects: effects.slice(0, 6),
+    ...(deed ? { deed } : {}),
   });
 }
 

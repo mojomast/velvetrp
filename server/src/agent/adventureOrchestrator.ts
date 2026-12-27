@@ -897,7 +897,6 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
       target: target.kind === "npc" ? { kind: "npc", npcId: target.id } : { kind: "actor", actorId: target.id },
       idempotencyKey: key("initiate-combat", turn.turnId, target.kind, target.id),
     });
-    return { status: "started" };
   } catch (error) {
     return {
       status: "refused",
@@ -905,6 +904,23 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
       code: error instanceof CombatInitiationError ? error.code : "COMBAT_INITIATION_UNEXPECTED",
     };
   }
+  if (target.kind === "npc" && isAutonomousCampaign(repository, turn.campaignId))
+    try {
+      // Whoever is there sees who struck first.
+      repository.applyWorldEffects(turn.principalId, {
+        campaignId: turn.campaignId,
+        sessionId: turn.sessionId,
+        actorId: turn.actorId,
+        origin: "combat",
+        sourceId: turn.turnId,
+        idempotencyKey: key("attack-witnessed", turn.turnId),
+        effects: [],
+        deed: { actorId: turn.actorId, kind: "violence", npcId: target.id },
+      });
+    } catch {
+      // The fight stands even if nobody could be told of it.
+    }
+  return { status: "started" };
 }
 
 /** A question, speech or a look around takes nobody's turn. */

@@ -1,4 +1,5 @@
 import type DatabaseDriver from "better-sqlite3";
+import { refusalToDeal } from "./deeds.js";
 
 /**
  * Read-only status lookups over world_entity_status. A missing row means the first value of the
@@ -22,9 +23,14 @@ export const isNpcDead = (db: DatabaseDriver.Database, campaignId: string, npcId
 
 /**
  * Why a shop cannot trade right now, or null when it is open. A shop is closed when its own status is
- * 'closed', or when any NPC bound to it is dead, captured or fled.
+ * 'closed', when any NPC bound to it is dead, captured or fled, or when they want nothing to do with the hero.
  */
-export function shopClosedReason(db: DatabaseDriver.Database, campaignId: string, shopId: string): string | null {
+export function shopClosedReason(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  shopId: string,
+  actorId: string,
+): string | null {
   if (statusOf(db, campaignId, "shop", shopId) === "closed") return "shop is closed";
   const unavailable = db
     .prepare(
@@ -34,7 +40,7 @@ export function shopClosedReason(db: DatabaseDriver.Database, campaignId: string
       WHERE binding.campaign_id=? AND binding.shop_id=? AND status.status<>'alive' LIMIT 1`,
     )
     .get(campaignId, shopId) as { status: string } | undefined;
-  return unavailable ? `shop's keeper is ${unavailable.status}` : null;
+  return unavailable ? `shop's keeper is ${unavailable.status}` : refusalToDeal(db, campaignId, shopId, actorId);
 }
 
 /** Whether travel may arrive at a location: only a closed location is refused; ruins stay reachable. */

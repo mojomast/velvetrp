@@ -47,6 +47,7 @@ export interface RulingSpec {
   check?: CheckSpec;
   onSuccess?: (scene: SceneSnapshot) => WorldEffect[];
   onFailure?: (scene: SceneSnapshot) => WorldEffect[];
+  deed?: { kind: string; npcId: string | null } | null;
 }
 export interface CandidateSpec {
   /** Exact candidate tool the planner may select, e.g. `exact_actor_travel.select`. */
@@ -395,6 +396,7 @@ export class LongrunGame {
       check: spec.kind === "check" ? (spec.check ?? null) : null,
       effectsOnSuccess: effects(spec.onSuccess),
       effectsOnFailure: effects(spec.onFailure),
+      ...(spec.deed === undefined ? {} : { deed: spec.deed }),
     });
   }
 }
