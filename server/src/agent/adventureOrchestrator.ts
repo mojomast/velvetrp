@@ -91,7 +91,7 @@ import {
   statesConcreteAction,
 } from "./declarationAttempt.js";
 import { travellingParty } from "../repo/worldState/partyTravel.js";
-import { attributeRowsMatter, itemRowMatters, questRowMatters } from "./relevantRows.js";
+import { attributeRowsMatter, itemRowMatters, powerRowMatters, questRowMatters } from "./relevantRows.js";
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 import { detectAttackTarget } from "./attackIntent.js";
@@ -2974,7 +2974,10 @@ export async function orchestrateAdventureTurn(
       ? allInventory.filter(({ semanticLabel }) => itemRowMatters(turn.declaration, semanticLabel.source ?? ""))
       : allInventory,
     providerCommerce = labeled(commerceCandidates, candidateLabels.commerce),
-    providerPowers = labeled(powerCandidates, candidateLabels.power),
+    providerPowers = labeled(
+      autonomous ? powerCandidates.filter((row) => powerRowMatters(turn.declaration, row)) : powerCandidates,
+      candidateLabels.power,
+    ),
     providerRests = labeled(restCandidates, candidateLabels.rest),
     providerConsumables = labeled(combatConsumables, candidateLabels.combatConsumable),
     providerCombatPowers = labeled(combatPowers, candidateLabels.combatPower),

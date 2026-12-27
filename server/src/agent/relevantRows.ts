@@ -10,6 +10,8 @@ const QUEST_WORDS =
 const ATTRIBUTE_WORDS =
   /\b(?:attributes?|ability scores?|stats?|strength|dexterity|constitution|intelligence|wisdom|charisma)\b/i;
 
+const POWER_WORDS = /\b(?:cast|spell|magic|power|heal|cure|mend|bless|pray|channel|invoke)\w*\b/i;
+
 const words = (text: string): string[] =>
   text
     .toLowerCase()
@@ -26,3 +28,14 @@ export const itemRowMatters = (declaration: string, item: string): boolean =>
 export const questRowMatters = (declaration: string, quest: string): boolean =>
   QUEST_WORDS.test(declaration) || sharesWord(declaration, quest);
 export const attributeRowsMatter = (declaration: string): boolean => ATTRIBUTE_WORDS.test(declaration);
+/**
+ * Outside a fight the only targets are the hero and their companions, so a harmful power is offered only
+ * when the declaration names the person it would hurt. Anything else cast in the open is ruled on.
+ */
+export const powerRowMatters = (
+  declaration: string,
+  power: { powerName: string; targets: readonly string[]; effects: readonly string[] },
+): boolean =>
+  power.effects.includes("damage")
+    ? power.targets.some((target) => sharesWord(declaration, target))
+    : POWER_WORDS.test(declaration) || sharesWord(declaration, power.powerName);

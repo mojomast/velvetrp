@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { recoverySchema } from "./content-catalog.js";
+import { damageTypeSchema, recoverySchema } from "./content-catalog.js";
 import { actorResourceSchema } from "./actor-resources.js";
 import { effectDurationSchema, effectModifierSchema } from "./effects.js";
 import { resourceIdSchema, utcIsoTimestampSchema } from "./domain-primitives.js";
@@ -228,7 +228,7 @@ export const actorPowerEffectOutcomeSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("damage"),
       targetId: resourceIdSchema,
-      damageType: z.enum(["physical", "fire", "frost", "storm", "radiant", "shadow"]),
+      damageType: damageTypeSchema,
       roll: diceRollResultSchema,
       adjustment: z.enum(["none", "resistance", "vulnerability", "immunity"]),
       applied: boundedPowerCountSchema,

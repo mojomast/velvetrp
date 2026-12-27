@@ -51,7 +51,7 @@ import {
   tickWorld,
   type CombatFact,
 } from "../../../autonomy/autopilot.js";
-import { scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
+import { directorAtRest, scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
 import type { Repository } from "../../../repo/index.js";
 import { completeWithProvider, completeWithProviderStreaming, ProviderHttpError } from "../../../provider/index.js";
 import { createNarrationPreviewer } from "../../../agent/narrationPreview.js";
@@ -3112,6 +3112,7 @@ async function stream(
       (streamKind === "initial" || streamKind === "resume") &&
       (["declared", "proposed"].includes(turn.state) || turn.toolCalls.some((call) => call.status === "approved"))
     ) {
+      if (streamKind === "initial") await directorAtRest(turn);
       let agent = await orchestrateAdventureTurn(
         repo as Repo & Repository,
         turn.turnId,
