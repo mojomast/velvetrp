@@ -302,6 +302,46 @@ describe("someone the hero recruits", () => {
   }, 90_000);
 });
 
+describe("a stranger the hero recruits", () => {
+  it("is a passer-by of that place, and joins before the party sets off", async () => {
+    const { game } = await start();
+    const strangers = () =>
+      query<{ id: string; name: string; place: string }>(
+        `SELECT npc.npc_id id,npc.public_name name,presence.location_id place FROM campaign_npcs_v28 npc
+        JOIN campaign_npc_presence_v43 presence USING(campaign_id,npc_id)
+        WHERE npc.campaign_id=? AND npc.public_name LIKE 'passer-by%' AND presence.state='present' ORDER BY npc.rowid`,
+        game.campaignId,
+      );
+    const hero = () =>
+      query<{ id: string }>(
+        "SELECT location_id id FROM campaign_actor_locations_v28 WHERE campaign_id=? AND actor_id=?",
+        game.campaignId,
+        game.actorId,
+      )[0]!.id;
+    const chat = { tag: "talk", ruling: { kind: "conversation" as const, summary: "You talk." } };
+    await game.play("I ask the nearest person about their week", chat);
+    await game.play("I go to Slake Market", { tag: "travel" });
+    await game.play("I ask the friendliest person here about the weather", chat);
+    expect(strangers().map((npc) => npc.name)).toEqual(["passer-by", "passer-by from Slake Market"]);
+    const recruit = strangers()[1]!;
+    await game.play("I ask the friendliest person here to walk with us to the abandoned lighthouse", {
+      tag: "x",
+      ruling: {
+        kind: "automatic",
+        summary: "You ask.",
+        onSuccess: () => [
+          { kind: "party.travel", destination: "Abandoned Lighthouse" },
+          { kind: "npc.join", npcId: recruit.id },
+        ],
+      },
+    });
+    expect(strangers()[1]!.place).toBe(hero());
+    expect(strangers()[1]!.place).not.toBe(recruit.place);
+    expect(strangers()[0]!.place).not.toBe(hero());
+    await game.app.close();
+  }, 90_000);
+});
+
 describe("a trip to somewhere nobody prepared", () => {
   it("is never swapped for the road next door, and can be found again from two places away", async () => {
     expect(travelRowMatters("I walk to the abandoned lighthouse", "Slake-Head")).toBe(false);
