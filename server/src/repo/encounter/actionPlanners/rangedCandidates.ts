@@ -4,6 +4,7 @@ import { resolveSrdEquipment } from "../../srdEquipmentRuntime.js";
 import { authoritativeTacticalMapSchema } from "@velvet/contracts";
 import { lineOfEffectBetween } from "../../../map/geometry.js";
 import { pointKey } from "../../../map/types.js";
+import { isAutonomousCampaign } from "../enemyTactics.js";
 import type { RangedCombatCandidate } from "./types.js";
 
 function rangedProfileRange(weapon: NonNullable<ReturnType<typeof resolveSrdEquipment>["weapon"]>) {
@@ -102,7 +103,15 @@ export function buildRangedCombatCandidate(
       AND json_extract(binding.binding_json,'$.kind')='ammunition' ORDER BY ammo.resource_name`,
     )
     .all(campaignId, attackerId) as Array<{ resource_name: string }>;
-  if (ammunition.length !== 1) return null;
+  // Nothing hands out ammunition to count when the server runs the game, so a hero whose shots were never
+  // counted has enough. Once somebody does count them, they run out as usual.
+  const uncounted =
+    ammunition.length === 0 &&
+    isAutonomousCampaign(db, campaignId) &&
+    !db
+      .prepare("SELECT 1 FROM rpg_actor_resource_ammunition_v25 WHERE campaign_id=? AND actor_id=?")
+      .get(campaignId, attackerId);
+  if (ammunition.length !== 1 && !uncounted) return null;
   const attackId = `attack:ranged:${createHash("sha256")
     .update(JSON.stringify({ actorId: attackerId, revision: equipment.revision, weapon, targetEvidence }))
     .digest("hex")
@@ -113,7 +122,7 @@ export function buildRangedCombatCandidate(
     attackAbility: weapon.attackAbility,
     normalRangeFeet: range.normalFeet,
     longRangeFeet: range.longFeet,
-    ammunitionResourceId: ammunition[0]!.resource_name,
+    ammunitionResourceId: ammunition[0]?.resource_name ?? null,
     targetIds: legal,
     rangeFeetByTarget,
     targetEvidence,

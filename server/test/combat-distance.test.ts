@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { advanceCombat, combatFacts } from "../src/autonomy/autopilot.js";
 import { AT, OWNER, releaseSkirmishes, skirmish } from "./fixtures/skirmish.js";
+import { grantSrdEquipment } from "./fixtures/srdEquipment.js";
 import { useTmpDataDir } from "./helpers.js";
 
 useTmpDataDir();
@@ -35,12 +36,23 @@ const gap = (f: Fight, a: string, b: string) => {
   const [p, q] = [at(f, a), at(f, b)];
   return Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) * 5;
 };
-const wield = (f: Fight, hero: number, slug: string | null) => {
-  f.db.prepare("UPDATE rpg_inventory_entries_v25 SET equipped=0 WHERE actor_id=?").run(f.actors[hero]);
-  if (slug)
-    f.db
-      .prepare("UPDATE rpg_inventory_entries_v25 SET equipped=1 WHERE actor_id=? AND item_definition_id=?")
-      .run(f.actors[hero], `srd-5.1:item:${slug}`);
+/** Empties the hero's hands, then puts the named weapon in them, with `spares` more in the pack. */
+const wield = (f: Fight, hero: number, slug: string | null, spares = 0) => {
+  const actor = f.actors[hero]!;
+  f.db
+    .prepare(
+      "UPDATE rpg_inventory_entries_v25 SET equipped=0,slot_key=NULL,hand_key=NULL,grip_key=NULL WHERE actor_id=?",
+    )
+    .run(actor);
+  if (!slug) return;
+  const held = grantSrdEquipment(f.campaign.id, actor, slug);
+  f.db
+    .prepare(
+      "UPDATE rpg_inventory_entries_v25 SET equipped=1,slot_key='hand',hand_key='main',grip_key=? WHERE entry_id=?",
+    )
+    .run(slug.endsWith("bow") ? "two-handed" : "one-handed", held);
+  for (let spare = 0; spare < spares; spare += 1)
+    grantSrdEquipment(f.campaign.id, actor, slug, `${actor}-${slug}-spare-${spare}`);
 };
 let key = 0;
 const command = (f: Fight, legalActionId: string, targetIds: string[] = []) =>
@@ -317,5 +329,44 @@ describe("a stat block on the party's side", () => {
     expect(f.act().kind).toBe("flee");
     expect(f.status()).toBe("active");
     expect(f.facts()).toEqual([]);
+  });
+});
+
+describe("a hero who fights from afar", () => {
+  const facing = (level: "autopilot" | "assisted", weapon: string, spares: number, distance: number) => {
+    const f = skirmish(["goblin"], level, { ticking: true });
+    const [hero, goblin] = [f.hero(0).combatant_id, f.foes()[0]!.combatant_id];
+    f.reach(hero);
+    wield(f, 0, weapon, spares);
+    stage(f, { [hero]: [0, 2], [goblin]: [distance, 2] });
+    return { f, hero, goblin };
+  };
+
+  it("shoots a bow from where they stand, though nobody counts their arrows", () => {
+    const { f, hero, goblin } = facing("autopilot", "shortbow", 0, 14);
+    const attack = attackOn(f, goblin)!;
+    expect(attack.legalActionId).toMatch(/^attack:ranged:/u);
+    const result = command(f, attack.legalActionId, [goblin]);
+    expect(result.resolution.outcomes[0]).toMatchObject({ rangeFeet: 70 });
+    expect(result.resolution.outcomes[0].ammunitionResourceId).toBeUndefined();
+    expect(at(f, hero)).toEqual([0, 2]);
+  });
+
+  it.each(["autopilot", "assisted"] as const)("throws a spare javelin at a distant foe (%s)", (level) => {
+    const { f, hero, goblin } = facing(level, "javelin", 1, 14);
+    const attack = attackOn(f, goblin)!;
+    expect(attack.legalActionId).toMatch(/^attack:thrown:/u);
+    const result = command(f, attack.legalActionId, [goblin]);
+    expect(result.resolution.outcomes[0]).toMatchObject({ thrownItemBefore: 1, thrownItemAfter: 0 });
+    // Seventy feet is within the javelin's long range, so nobody has to move.
+    expect(at(f, hero)).toEqual([0, 2]);
+  });
+
+  it("stabs with the last javelin instead of losing the attack", () => {
+    const { f, hero, goblin } = facing("autopilot", "javelin", 0, 4);
+    const attack = attackOn(f, goblin)!;
+    expect(attack.legalActionId).toMatch(/^attack:basic:/u);
+    command(f, attack.legalActionId, [goblin]);
+    expect(gap(f, hero, goblin)).toBe(5);
   });
 });

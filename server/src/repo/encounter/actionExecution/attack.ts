@@ -524,7 +524,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
                     normalRangeFeet: candidate.normalRangeFeet,
                     longRangeFeet: candidate.longRangeFeet,
                     ...(candidate.targetEvidence ? { targetEvidence: candidate.targetEvidence } : {}),
-                    ...(rangedCandidate
+                    ...(rangedCandidate?.ammunitionResourceId
                       ? {
                           ammunitionResourceId: rangedCandidate.ammunitionResourceId,
                           ammunitionBefore,
