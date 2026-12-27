@@ -1273,11 +1273,30 @@ const travelClaimPattern =
 // Any explicit arrival target in provider prose must still be the committed destination. Broadened
 // to include idiomatic arrival framings while keeping the destination as the captured tail.
 const ARRIVAL_TARGET_PATTERN =
-  /\b(?:arriv(?:e|es|ed|ing|al)|reach(?:es|ed)?|enter(?:s|ed)?|step(?:s|ped)?\s+(?:onto|into|through|inside)|come(?:s)?\s+(?:to|into)|came\s+(?:to|into)|return(?:s|ed)?\s+to|back\s+(?:at|in)|lead(?:s)?\s+(?:you|the party)\s+(?:to|into)|bring(?:s)?\s+(?:you|the party)\s+(?:to|into))\s+(?:the\s+|a\s+|an\s+)?([^.!?;\n]{1,200})/gi;
+  /\b(?:arriv(?:e|es|ed|ing|al)(?:\s+(?:back|[a-z]+ly))?(?=\s+(?:at|in|into|on|to)\b)|reach(?:es|ed)?|enter(?:s|ed)?|step(?:s|ped)?\s+(?:onto|into|through|inside)|come(?:s)?\s+(?:to|into)|came\s+(?:to|into)|return(?:s|ed)?\s+to|back\s+(?:at|in)|lead(?:s)?\s+(?:you|the party)\s+(?:to|into)|bring(?:s)?\s+(?:you|the party)\s+(?:to|into))\s+(?:the\s+|a\s+|an\s+)?([^.!?;\n]{1,200})/gi;
+/** What the narrator asserts, without what somebody says: "I don't take your last coin" sells nothing. */
+const withoutSpeech = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, " ");
+/** Lower-cased words, keeping hyphens, which the acquisition check reads as item names. */
+const transactionWords = (text: string): string =>
+  text
+    .toLocaleLowerCase("en-US")
+    .replace(/[^a-z0-9-]+/g, " ")
+    .trim();
+/** An item is acquired in the clause that names it; "in that half-breath" further on is not one. */
+const acquiresHyphenatedItem = (text: string): boolean =>
+  text.split(/[,.!?;:—–\n]+/).some((clause) => {
+    const words = transactionWords(clause);
+    return [...words.matchAll(transactionVerbPattern)].some((verb) =>
+      hyphenatedItemPattern.test(words.slice(verb.index, verb.index + 64)),
+    );
+  });
+/** A die total stated as fact. Only the server rolls, so it needs a receipt. */
+const rollClaimPattern =
+  /\b(?:check|save|saving throw)\s+(?:comes?|came|lands?|landed|totals?|totall?ed|reads?|is|was|of|at)\b.{0,16}?\d|\b(?:you|your)\s+roll(?:s|ed)?\s+(?:an?\s+|comes\s+to\s+)?\d/;
 function assertsTransactionOrAcquisition(normalized: string): boolean {
   for (const verb of normalized.matchAll(transactionVerbPattern)) {
     const window = normalized.slice(verb.index ?? 0, (verb.index ?? 0) + 64).replace(negatedCurrencyPattern, "");
-    if (currencyWordPattern.test(window) || hyphenatedItemPattern.test(window)) return true;
+    if (currencyWordPattern.test(window)) return true;
   }
   return false;
 }
@@ -1367,7 +1386,7 @@ const attemptWounds = (values: readonly NarrationReceipt[], verb: "loses" | "rec
   values.flatMap((value) =>
     value.kind === "attempt"
       ? value.effects.flatMap((line) => {
-          const match = new RegExp(`\\b${verb} (\\d+) hit points \\((\\d+) of (\\d+) left\\)$`).exec(line);
+          const match = new RegExp(`\\b${verb} (\\d+) hit points? \\((\\d+) of (\\d+) left\\)$`).exec(line);
           return match ? [{ amount: Number(match[1]), left: Number(match[2]), max: Number(match[3]) }] : [];
         })
       : [],
@@ -1484,16 +1503,17 @@ export function providerNarrationMatchesReceipts(
   const unsupportedCurrencyNumbers =
     !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
   const unsupportedLevelNumbers = !hasKind("progression") && levelNumberPattern.test(normalized);
-  const unsupportedDcNumbers = !licensed.dc && !hasKind("check") && dcNumberPattern.test(normalized);
+  const unsupportedDcNumbers =
+    !licensed.dc &&
+    !hasKind("check") &&
+    (dcNumberPattern.test(normalized) ||
+      (values.every((value) => value.kind === "attempt") && rollClaimPattern.test(normalized)));
   // Hyphenated compounds vanish in normalizedNarration, so keep them for the acquisition check.
-  const transactionText = text
-    .toLocaleLowerCase("en-US")
-    .replace(/[^a-z0-9-]+/g, " ")
-    .trim();
+  const transactionText = transactionWords(withoutSpeech(text));
   const unsupportedTransaction =
     !licensed.items &&
     !hasKind("commerce", "inventory", "quest-lifecycle") &&
-    assertsTransactionOrAcquisition(transactionText);
+    (assertsTransactionOrAcquisition(transactionText) || acquiresHyphenatedItem(withoutSpeech(text)));
   if (
     unsupportedTravel ||
     unsupportedInventory ||
@@ -1782,15 +1802,16 @@ export function narrationGateFailure(
   const unsupportedCurrencyNumbers =
     !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
   const unsupportedLevelNumbers = !hasKind("progression") && levelNumberPattern.test(normalized);
-  const unsupportedDcNumbers = !licensed.dc && !hasKind("check") && dcNumberPattern.test(normalized);
-  const transactionText = text
-    .toLocaleLowerCase("en-US")
-    .replace(/[^a-z0-9-]+/g, " ")
-    .trim();
+  const unsupportedDcNumbers =
+    !licensed.dc &&
+    !hasKind("check") &&
+    (dcNumberPattern.test(normalized) ||
+      (values.every((value) => value.kind === "attempt") && rollClaimPattern.test(normalized)));
+  const transactionText = transactionWords(withoutSpeech(text));
   const unsupportedTransaction =
     !licensed.items &&
     !hasKind("commerce", "inventory", "quest-lifecycle") &&
-    assertsTransactionOrAcquisition(transactionText);
+    (assertsTransactionOrAcquisition(transactionText) || acquiresHyphenatedItem(withoutSpeech(text)));
   if (unsupportedTravel) return "unsupported-travel";
   if (unsupportedInventory) return "unsupported-inventory";
   if (unsupportedCurrency || unsupportedCurrencyNumbers) return "unsupported-currency";
