@@ -1,9 +1,12 @@
 /** What a declaration costs: strangers who answer, wounds, lasting conditions and money. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorldEffect } from "@velvet/contracts";
-import { itemRowMatters, powerRowMatters, questRowMatters } from "../src/agent/relevantRows.js";
+import { itemRowMatters, powerRowMatters, questRowMatters, travelRowMatters } from "../src/agent/relevantRows.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
-import { closeRepo } from "../src/repo/index.js";
+import { orchestrateCampaignDmBeat } from "../src/agent/campaignDmOrchestrator.js";
+import { defaultHarnessSettings, defaultProviderSettings } from "../src/defaults.js";
+import { closeRepo, createRepository } from "../src/repo/index.js";
+import { dmCompletion } from "./fixtures/dmCampaign.js";
 import { skillNamed } from "../src/repo/adventureCheckRepo.js";
 import { hamperedMode } from "../src/repo/worldState/actorCondition.js";
 import { narrationGateFailure, withArrivalProse } from "../src/routes/rpg/v1/adventureTurns.js";
@@ -238,6 +241,80 @@ describe("an ordinary trip with a companion", () => {
     },
     60_000,
   );
+});
+
+describe("a trip to somewhere nobody prepared", () => {
+  it("is never swapped for the road next door", async () => {
+    expect(travelRowMatters("I walk to the abandoned lighthouse", "Slake-Head")).toBe(false);
+    expect(travelRowMatters("I head to the market", "Slake Market")).toBe(true);
+    expect(travelRowMatters("I go back the way I came", "Slake-Head")).toBe(true);
+    const { game } = await start();
+    await game.play("I walk to the abandoned lighthouse", {
+      tag: "travel",
+      candidate: { toolName: "exact_actor_travel.select", keyword: "slake" },
+      ruling: {
+        kind: "automatic",
+        summary: "You set out.",
+        onSuccess: () => [{ kind: "party.travel", destination: "Abandoned Lighthouse" }],
+      },
+    });
+    const places = query<{ name: string }>(
+      `SELECT place.public_name name FROM campaign_actor_locations_v28 here JOIN campaign_locations_v28 place
+        USING(campaign_id,location_id) WHERE here.campaign_id=?`,
+      game.campaignId,
+    ).map((row) => row.name.toLowerCase());
+    expect(places.length).toBeGreaterThan(1);
+    expect(new Set(places)).toEqual(new Set(["abandoned lighthouse"]));
+    await game.app.close();
+  }, 60_000);
+});
+
+describe("a trip the Director makes happen", () => {
+  it("brings the companions as well", async () => {
+    const { game } = await start();
+    // The background Director stays out, so the beat below is the one that uses the declaration.
+    execute("UPDATE campaign_autonomy SET max_beats_per_turn=0 WHERE campaign_id=?", game.campaignId);
+    // The adventure's prepared fight would otherwise be the only thing on offer.
+    const fight = query<{ id: string; revision: number }>(
+      `SELECT encounter_id id,revision FROM encounter JOIN combat_mutation_revisions_v27 USING(encounter_id)
+        WHERE status='preparing'`,
+    )[0];
+    if (fight)
+      createRepository().cancelPreparingEncounter("local-owner", fight.id, {
+        expectedRevision: fight.revision,
+        idempotencyKey: "cancel-prepared-fight",
+      });
+    await game.play("I walk to the glassblower's district", {
+      tag: "travel",
+      ruling: { kind: "conversation", summary: "You think about it." },
+    });
+    const repo = createRepository();
+    const turnId = query<{ id: string }>("SELECT id FROM adventure_turns ORDER BY rowid DESC LIMIT 1")[0]!.id;
+    const run = repo.openDmBeat("local-owner", game.campaignId, game.sessionId, {
+      intent: "continue",
+      expectedModeRevision: repo.getDmControl("local-owner", game.campaignId).revision,
+      idempotencyKey: "companions-beat",
+      evidenceTurnId: turnId,
+    });
+    await orchestrateCampaignDmBeat(repo, "local-owner", run.runId, {
+      complete: async (input) => dmCompletion(input, "materialize-location"),
+      getProvider: async () => ({ ...defaultProviderSettings(), model: "fake" }),
+      getHarness: async () => defaultHarnessSettings(),
+      now: () => new Date(),
+    });
+    expect(
+      repo.getDmRun("local-owner", game.campaignId, game.sessionId, run.runId).receipts.map(({ action }) => action),
+    ).toEqual(["materialize-location"]);
+    const places = query<{ name: string }>(
+      `SELECT place.public_name name FROM campaign_actor_locations_v28 here JOIN campaign_locations_v28 place
+        USING(campaign_id,location_id) WHERE here.campaign_id=?`,
+      game.campaignId,
+    ).map((row) => row.name);
+    expect(places.length).toBeGreaterThan(1);
+    expect(new Set(places).size).toBe(1);
+    expect(places[0]).toMatch(/glassblower/i);
+    await game.app.close();
+  }, 60_000);
 });
 
 describe("prompt economy", () => {

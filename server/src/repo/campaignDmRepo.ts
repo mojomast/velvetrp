@@ -29,6 +29,7 @@ import type { CampaignGenerationRepository } from "./campaignGenerationRepo.js";
 import type { AdventureTurnRepository } from "./adventureTurnRepo.js";
 import type { CampaignAdministrationIntegrationRepository } from "./campaignAdministrationIntegrationRepo.js";
 import type { AdventureCheckRepository } from "./adventureCheckRepo.js";
+import { autonomousParty } from "./worldState/partyTravel.js";
 import type { FreeformTravelRepository } from "./freeform/freeformTravelRepo.js";
 import type { FreeformNpcRepository } from "./freeform/freeformNpcRepo.js";
 import type { FreeformLoreRepository } from "./freeform/freeformLoreRepo.js";
@@ -1521,7 +1522,8 @@ export function createCampaignDmRepository(
         r.session_id,
         actorId,
         text,
-        { candidateId: binding.target },
+        // In an autonomous campaign the hero's companions make the trip too.
+        { candidateId: binding.target, partyActorIds: autonomousParty(db, r.campaign_id, r.session_id, actorId) },
       );
       if (materialized.status !== "materialized")
         throw new CampaignDmConflictError("location materialization is unavailable");

@@ -1,3 +1,5 @@
+import { parseFreeformTravelDestination } from "../repo/freeform/freeformTravelRepo.js";
+
 /**
  * Which bulky exact rows an autonomous planner needs for one declaration. Every carried item, open quest
  * and sheet attribute costs prompt space on every turn, though most declarations touch none of them.
@@ -28,6 +30,11 @@ export const itemRowMatters = (declaration: string, item: string): boolean =>
 export const questRowMatters = (declaration: string, quest: string): boolean =>
   QUEST_WORDS.test(declaration) || sharesWord(declaration, quest);
 export const attributeRowsMatter = (declaration: string): boolean => ATTRIBUTE_WORDS.test(declaration);
+/** False when the player names a destination and this road leads somewhere else. */
+export const travelRowMatters = (declaration: string, target: string | null | undefined): boolean => {
+  const named = parseFreeformTravelDestination(declaration);
+  return !named.ok || !target || sharesWord(named.name, target);
+};
 /**
  * Outside a fight the only targets are the hero and their companions, so a harmful power is offered only
  * when the declaration names the person it would hurt. Anything else cast in the open is ruled on.
