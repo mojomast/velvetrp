@@ -1292,7 +1292,7 @@ const acquiresHyphenatedItem = (text: string): boolean =>
   });
 /** A die total stated as fact. Only the server rolls, so it needs a receipt. */
 const rollClaimPattern =
-  /\b(?:check|save|saving throw)\s+(?:comes?|came|lands?|landed|totals?|totall?ed|reads?|is|was|of|at)\b.{0,16}?\d|\b(?:you|your)\s+roll(?:s|ed)?\s+(?:an?\s+|comes\s+to\s+)?\d/;
+  /\b(?:strength|dexterity|constitution|intelligence|wisdom|charisma|acrobatics|animal handling|arcana|athletics|deception|history|insight|intimidation|investigation|medicine|nature|perception|performance|persuasion|religion|sleight of hand|stealth|survival)\s+(?:check|save|roll|comes?|came|at|of)\b.{0,20}?\d|\b(?:check|save|saving throw)\s+(?:comes?|came|lands?|landed|totals?|totall?ed|reads?|is|was|of|at)\b.{0,16}?\d|\b(?:you|your)\s+roll(?:s|ed)?\s+(?:an?\s+|comes\s+to\s+)?\d|\b\d{1,2}\s+against\s+(?:an?\s+|the\s+)?(?:[a-z]+\s+){0,2}\d{1,2}\b/;
 function assertsTransactionOrAcquisition(normalized: string): boolean {
   for (const verb of normalized.matchAll(transactionVerbPattern)) {
     const window = normalized.slice(verb.index ?? 0, (verb.index ?? 0) + 64).replace(negatedCurrencyPattern, "");

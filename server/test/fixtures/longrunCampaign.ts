@@ -57,6 +57,8 @@ export interface CandidateSpec {
 export interface TurnSpec {
   tag: string;
   ruling?: RulingSpec;
+  /** What a second, forced ruling request gets; the first ruling again when absent. */
+  retry?: RulingSpec;
   candidate?: CandidateSpec;
 }
 
@@ -345,7 +347,7 @@ export class LongrunGame {
     }
     if (promptVersion.startsWith("campaign-dm")) return silent;
     // The standalone ruling is forced; the planner's request offers it beside its other tools.
-    if (promptVersion === "attempt-ruling-v1") return this.ruling(input);
+    if (promptVersion === "attempt-ruling-v1") return this.ruling(input, this.spec?.retry);
     if (names.includes("combat_action.execute")) return this.combatAction(input);
     if (this.spec?.candidate) {
       const { toolName, keyword } = this.spec.candidate;
@@ -379,10 +381,10 @@ export class LongrunGame {
     });
   }
 
-  private ruling(input: ProviderCompletionInput): ProviderCompletionResult {
+  private ruling(input: ProviderCompletionInput, retry?: RulingSpec): ProviderCompletionResult {
     const declaration = messageText(input, PLAYER_INTENT) ?? this.declarationNow;
     const scene = sceneOf(input);
-    const spec = this.spec?.ruling ?? { kind: "conversation" as const, summary: "You take a moment." };
+    const spec = retry ?? this.spec?.ruling ?? { kind: "conversation" as const, summary: "You take a moment." };
     if (!scene) throw new Error(`attempt ruling without a scene for "${declaration}"`);
     const effects = (list?: (scene: SceneSnapshot) => WorldEffect[]) => (list ? list(scene) : []);
     return call("submit_attempt_ruling", {

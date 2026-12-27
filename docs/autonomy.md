@@ -60,6 +60,7 @@ The guardrails are these:
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
 - `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey, it takes an hour, and nobody can leave during a fight. A name that matches a hidden place is refused without saying so.
 - During a fight a ruling can pass at most 5 minutes. Longer rests, meals and waits are refused with a reason.
+- A declaration that states a deed is always ruled on. If the model calls it conversation, it is asked once more without that option, so a repeated stunt is rolled again.
 - The narrator may not state a dice total unless the server rolled one. An arrival scene that never names the place is kept, and the server adds the name.
 - The ruling sees the other heroes in the scene as `companions`, separately from NPCs.
 - The model is told to act on the likeliest reading. It may ask the player to clarify only when a wrong guess would cost something they cannot get back.

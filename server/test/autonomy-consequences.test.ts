@@ -153,6 +153,25 @@ describe("lasting conditions", () => {
   });
 });
 
+describe("a deed the model calls conversation", () => {
+  it("is asked about once more and then really happens", async () => {
+    const { game, health, lastEffects } = await start();
+    await game.play("I leap off the highest roof", {
+      tag: "x",
+      ruling: { kind: "conversation", summary: "You leap." },
+      retry: {
+        kind: "automatic",
+        summary: "You leap.",
+        onSuccess: () => [{ kind: "actor.harm", severity: "minor" }],
+      },
+    });
+    expect(game.lastPrompt("attempt-ruling-v1")!.text).toContain("conversation is not available");
+    expect(lastEffects().applied).toHaveLength(1);
+    expect(health().current).toBeLessThan(health().max);
+    await game.app.close();
+  }, 60_000);
+});
+
 describe("money", () => {
   const purse = (actorId: string, amount: number) =>
     execute("UPDATE rpg_wallets_v25 SET balance_minor=? WHERE actor_id=?", amount, actorId);
@@ -319,6 +338,8 @@ describe("the narration gate on real model prose", () => {
   it.each([
     ["You go off the edge. Your Acrobatics check comes to 19, and the landing holds.", "check-outcome"],
     ["You rolled a 17 and the lock gives.", "check-outcome"],
+    ["Your landing is clean. A Dexterity check, 24 against a hard 15: you come up on your feet.", "check-outcome"],
+    ["Persuasion comes to 14, and the words land.", "check-outcome"],
     ["You lift the brass lamp-trimmer off it.", "unsupported-transaction"],
     ["You take the guard's coins.", "unsupported-transaction"],
   ])("refuses: %s", (text, rule) => {

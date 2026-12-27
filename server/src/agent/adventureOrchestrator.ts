@@ -3729,6 +3729,8 @@ export async function orchestrateAdventureTurn(
             { ...result, message: { ...result.message, toolCalls: [submitted] } },
             rulingRequest!,
           );
+        // Calling a deed "conversation" would let the narrator invent how it went, dice and all.
+        if (plannerRuling?.kind === "conversation" && statesConcreteAction(turn.declaration)) plannerRuling = null;
         result = { ...result, message: { ...result.message, content: null, toolCalls: exact } };
       }
       // A response whose only calls target tools this round did not advertise cannot be executed.
