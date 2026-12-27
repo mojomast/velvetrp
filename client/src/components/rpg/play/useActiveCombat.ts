@@ -14,8 +14,8 @@ export interface ActiveCombatState {
 
 /**
  * Reads the active encounter combat bound to one room, refreshing with the
- * caller's key. Returns null while loading, when no encounter is active, or
- * when the read fails; combat commands stay authoritative on the server.
+ * caller's key. Returns null while loading or when no encounter is active, and
+ * keeps the last combat when a read fails; commands stay authoritative on the server.
  */
 export function useActiveCombat(
   campaignId: string,
@@ -24,6 +24,7 @@ export function useActiveCombat(
   refreshKey: number,
 ): ActiveCombatState | null {
   const [state, setState] = useState<ActiveCombatState | null>(null);
+  useEffect(() => setState(null), [api, campaignId, sessionId]);
   useEffect(() => {
     if (!api) {
       setState(null);
@@ -43,7 +44,7 @@ export function useActiveCombat(
         const combat = await api.getCombat(active.combatId);
         if (alive) setState({ combatId: active.combatId, combat });
       } catch {
-        if (alive) setState(null);
+        // One failed read does not mean the fight is over; the next refresh settles it.
       }
     })();
     return () => {

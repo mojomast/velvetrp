@@ -13,7 +13,7 @@ const scores = Object.fromEntries(
 ) as never;
 
 /** Builds a durable encounter whose current turn is the Goblin, with a chosen RNG. */
-function fixture(integer: (min: number, max: number) => number) {
+function fixture(integer: (min: number, max: number) => number, monster = "goblin") {
   let sequence = 0;
   const repo = createRepository({
     clock: { now: () => new Date(AT) },
@@ -59,7 +59,7 @@ function fixture(integer: (min: number, max: number) => number) {
   db.prepare("INSERT INTO session_characters VALUES(?,?,0)").run("multi-session", persona.id);
   db.prepare("INSERT INTO campaign_sessions VALUES(?,?,?)").run("multi-session", campaign.id, AT);
   db.close();
-  const goblin = definitions.find((entry) => entry.reference.definitionId === "srd-5.1:enemy-template:goblin")!
+  const goblin = definitions.find((entry) => entry.reference.definitionId === `srd-5.1:enemy-template:${monster}`)!
     .reference as never;
   const prepared = repo.createEncounter(OWNER, campaign.id, {
     sessionId: "multi-session",
@@ -140,6 +140,21 @@ describe("durable SRD monster multiattack", () => {
       idempotencyKey: "multi-replay",
     });
     expect(replay).toEqual(result);
+    repo.close();
+  });
+
+  it.each([
+    ["fire-elemental", "fire"],
+    ["will-o-wisp", "storm"],
+  ])("lets a %s finish a turn that deals %s damage", (monster, damageType) => {
+    const { repo, combatId, enemyCombatant, started } = fixture((min, max) => (max === 21 ? 20 : min), monster);
+    const combat = reachEnemyTurn(repo, started, enemyCombatant);
+    const result = repo.executeCombatEnemyTurn(OWNER, combatId, {
+      expectedRevision: combat.revision,
+      idempotencyKey: "elemental",
+    });
+    expect((result.resolution as any).outcomes[0]).toMatchObject({ kind: "damage", hit: true, damageType });
+    expect(result.combat.currentCombatant).not.toBe(enemyCombatant);
     repo.close();
   });
 });

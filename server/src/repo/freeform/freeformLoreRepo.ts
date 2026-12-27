@@ -51,6 +51,7 @@
  * artifact keys for replay. A sidecar remains the recommended follow-up; it is not
  * required for correctness or idempotency here.
  */
+import { foldName } from "../foldName.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -401,8 +402,7 @@ export function parseFreeformLoreSubject(
 }
 
 function normalizeLoreSubject(value: string): string {
-  return value
-    .toLowerCase()
+  return foldName(value)
     .replace(LEADING_ARTICLE, "")
     .replace(/[^a-z0-9' ]+/g, " ")
     .replace(/\s+/g, " ")

@@ -18,7 +18,17 @@ import {
   type TacticalMapProjection,
   type TacticalMapViewState,
 } from "./models";
-import { CELL_SIZE, centerOnToken, fitCamera, resolveSize, screenToCell, worldToScreen, zoomAt } from "./render/camera";
+import {
+  CELL_SIZE,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  centerOnToken,
+  fitCamera,
+  resolveSize,
+  screenToCell,
+  worldToScreen,
+  zoomAt,
+} from "./render/camera";
 import { createCanvas2dRenderer } from "./render/canvas2d";
 import { buildMapFrame } from "./render/frame";
 import { planMotions, retainPath } from "./render/motion";
@@ -378,9 +388,12 @@ export function TacticalMapCanvas({
       }
     }
     const wheel = (event: WheelEvent) => {
+      const { zoom } = viewRef.current;
+      // Nothing left to zoom: let the page scroll instead of trapping the wheel.
+      if (event.deltaY < 0 ? zoom >= MAX_ZOOM : zoom <= MIN_ZOOM) return;
       event.preventDefault();
       const rect = canvas.getBoundingClientRect();
-      zoomTo(viewRef.current.zoom * (event.deltaY < 0 ? 1.1 : 0.9), {
+      zoomTo(zoom * (event.deltaY < 0 ? 1.1 : 0.9), {
         x: event.clientX - rect.left,
         y: event.clientY - rect.top,
       });

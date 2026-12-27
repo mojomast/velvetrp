@@ -26,6 +26,7 @@ import { createWorldWriteRepository, type WorldDependencies } from "../world/wor
 import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } from "../world/worldErrors.js";
 import { executeActorTravelInTransaction } from "../world/actorTravelTransaction.js";
 import { knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
+import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -215,6 +216,7 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "money.pay",
   "money.gain",
   "party.travel",
+  "npc.join",
 ]);
 
 /** Share of maximum health, in percent, so a fall hurts a novice and a veteran alike. */
@@ -368,9 +370,25 @@ function setStatus(scope: Scope, kind: string, id: string, status: string): void
     .run(scope.campaignId, kind, id, status, scope.commandId, scope.at);
 }
 
+/** Ends an NPC's place in the party; false when they were not in it. */
+function partWays(scope: Scope, npcId: string): boolean {
+  const following = activeFact(scope, "npc", npcId, TRAVELS_WITH);
+  if (following) supersede(scope, following.factId);
+  return Boolean(following);
+}
+
+/** What the NPC feels toward one hero; strangers start at zero. */
+const trustIn = (scope: Scope, npcId: string, actorId: string): number =>
+  (
+    scope.db
+      .prepare("SELECT trust FROM campaign_npc_relationships_v32 WHERE campaign_id=? AND npc_id=? AND actor_id=?")
+      .get(scope.campaignId, npcId, actorId) as { trust: number } | undefined
+  )?.trust ?? 0;
+
 /** An unavailable NPC leaves every scene, closes its shops and becomes public knowledge. */
 function cascadeNpcStatus(scope: Scope, npcId: string, name: string, hidden: boolean, status: string): void {
   if (status !== "alive") {
+    partWays(scope, npcId);
     const sessions = scope.db
       .prepare(
         "SELECT session_id id FROM campaign_npc_presence_v43 WHERE campaign_id=? AND npc_id=? AND state='present'",
@@ -412,6 +430,16 @@ const actorLocation = (scope: Scope, actorId: string): string | null =>
       )
       .get(scope.campaignId, scope.sessionId, actorId) as { id: string } | undefined
   )?.id ?? null;
+
+const isPresentAt = (scope: Scope, npcId: string, locationId: string): boolean =>
+  Boolean(
+    scope.db
+      .prepare(
+        `SELECT 1 FROM campaign_npc_presence_v43 WHERE campaign_id=? AND session_id=? AND npc_id=?
+        AND state='present' AND location_id=?`,
+      )
+      .get(scope.campaignId, scope.sessionId, npcId, locationId),
+  );
 
 const encounters = (scope: Scope) =>
   createEncounterRepository(
@@ -481,6 +509,13 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
           idempotencyKey: `fx:${newId(scope.deps)}`,
         },
       );
+      if (
+        activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name &&
+        trustIn(scope, effect.npcId, effect.actorId) <= TRUST_TO_LEAVE
+      ) {
+        partWays(scope, effect.npcId);
+        if (!npc.hidden) scope.extra.push({ effect, summary: `${npc.name} no longer travels with ${actor.name}` });
+      }
       return npc.hidden ? null : `${npc.name}'s attitude toward ${actor.name} shifts`;
     }
     case "npc.move": {
@@ -490,6 +525,34 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       movePresence(scope, scope.sessionId, effect.npcId, effect.locationId);
       if (npc.hidden) return null;
       return place && !place.hidden ? `${npc.name} moves to ${place.name}` : `${npc.name} leaves`;
+    }
+    case "npc.join": {
+      const npc = named(scope, "npc", effect.npcId);
+      const actorId = requireActor(scope);
+      const actor = named(scope, "actor", actorId);
+      if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
+      const here = actorLocation(scope, actorId);
+      if (here === null || !isPresentAt(scope, effect.npcId, here)) reject("NPC is not at the character's location");
+      if (activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name)
+        reject("the NPC already travels with the character");
+      if (trustIn(scope, effect.npcId, actorId) <= TRUST_TO_LEAVE)
+        reject("the NPC does not trust the character", `${npc.name} does not trust ${actor.name} enough to come along`);
+      if (followersOf(db, campaignId).length >= MAX_FOLLOWERS)
+        reject("the party has enough followers", `${npc.name} stays behind; the party is already large`);
+      writeFact(scope, {
+        subjectKind: "npc",
+        subjectId: effect.npcId,
+        predicate: TRAVELS_WITH,
+        value: actor.name,
+        visibility: npc.hidden ? "gm" : "public",
+        significance: "major",
+      });
+      return npc.hidden ? null : `${npc.name} now travels with ${actor.name}`;
+    }
+    case "npc.leave": {
+      const npc = named(scope, "npc", effect.npcId);
+      if (!partWays(scope, effect.npcId)) reject("the NPC is not travelling with the party");
+      return npc.hidden ? null : `${npc.name} no longer travels with the party`;
     }
     case "item.take": {
       const actorId = requireActor(scope);
@@ -652,16 +715,9 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       const npc = named(scope, "npc", effect.npcId);
       if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
       const location = actorLocation(scope, actorId);
-      if (
-        location === null ||
-        !db
-          .prepare(
-            `SELECT 1 FROM campaign_npc_presence_v43 WHERE campaign_id=? AND session_id=? AND npc_id=?
-            AND state='present' AND location_id=?`,
-          )
-          .get(campaignId, scope.sessionId, effect.npcId, location)
-      )
+      if (location === null || !isPresentAt(scope, effect.npcId, location))
         reject("NPC is not at the character's location");
+      partWays(scope, effect.npcId);
       encounters(scope).initiateCombatFromTarget(gmPrincipal(scope), {
         campaignId,
         sessionId: scope.sessionId,
@@ -798,6 +854,9 @@ function travel(scope: Scope, destination: string): string {
   const place = knownPlace(db, campaignId, from, destination);
   const here = named(scope, "location", from).name;
   const lost = `${name} finds no way there and is still at ${here}`;
+  const followers = followersAt(db, campaignId, sessionId, from, party)
+    .filter((follower) => !named(scope, "npc", follower.id).hidden)
+    .map((follower) => follower.name);
   let arrived: string;
   if (place) {
     if (place.id === from) return reject("the party is already there", `${name} is already at ${here}`);
@@ -829,7 +888,7 @@ function travel(scope: Scope, destination: string): string {
     arrived = created.name;
   }
   scope.travelled = true;
-  const others = party.slice(1).map((id) => named(scope, "actor", id).name);
+  const others = [...party.slice(1).map((id) => named(scope, "actor", id).name), ...followers];
   return `${[name, ...others].join(" and ")} ${others.length ? "travel" : "travels"} to ${arrived}`;
 }
 

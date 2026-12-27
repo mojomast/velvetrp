@@ -159,7 +159,7 @@ const RULING_RULES = [
   "Act instead of asking. Take the most likely reading and rule on it. For someone, anyone or the nearest person, choose a fitting person or companion who is here, or an unnamed passer-by. Ordinary props are at hand unless the scene says otherwise. Never ask where something is, whose it is or how it is done: decide.",
   "Say yes to the world the player describes. Ordinary people, props, goods, services and places that could plausibly exist do exist: a stranger with a vial, a cook selling a meal, a guard, an old lighthouse out of town. Rule on the act itself, never on whether the thing can be found.",
   "The one exception is a particular person, their body or their belongings when they are not in the scene, such as the quest giver. Do not ask who is meant and do not invent them, a body or a past blow: rule automatic with a summary of the honest attempt and no effect on them.",
-  "companions are heroes standing with the acting character. They are present, can be spoken to and can help, but they are not NPCs: never use their ids in NPC effects.",
+  "companions are heroes standing with the acting character. They are present, can be spoken to and can help, but they are not NPCs: never use their ids in NPC effects. followers are present NPCs who joined the party: they come along by themselves whenever it travels, so never move them with npc.move for that.",
   "One ruling covers the whole declaration, even with several steps: the check is for the hardest step and the effects cover every step.",
   "summary describes the attempt, not its outcome. summary and reason are shown to the player: never put private facts in them.",
   "An NPC can be made dead or captured only in effectsOnSuccess of a check ruling. The server drops that status everywhere else, including inside event.schedule.",
@@ -171,6 +171,8 @@ const RULING_RULES = [
     '{"kind":"entity.status","entityKind":"npc|location|route|shop","entityId","status"} npc: alive,dead,captured,fled; location: intact,damaged,destroyed,closed; route: open,blocked,destroyed; shop: open,closed',
     '{"kind":"npc.attitude","npcId","actorId","affinity","trust","fear"} each a change from -20 to 20',
     '{"kind":"npc.move","npcId","locationId"} locationId null means they leave',
+    '{"kind":"npc.join","npcId"} a present NPC agrees to come along and travels with the party from now on. Talking someone into it is a check with npc.join in effectsOnSuccess; it is automatic only when they already want to. A promise to come along is not real without it',
+    '{"kind":"npc.leave","npcId"} a follower stops travelling with the party, by choice or because they are sent away',
     '{"kind":"item.take","itemId","quantity"} removes a carried item from the acting character',
     '{"kind":"item.gain","label","quantity"} a mundane item the character now carries, quantity 1-5',
     '{"kind":"clock.create","name","segments":2-12,"visibility","minutesPerSegment":number|null,"onCompleteText"}',
@@ -393,7 +395,7 @@ function fightEffects(
   );
   const ends = succeededCheck && effects.some((effect) => effect.kind === "encounter.end");
   const allowed = (effect: WorldEffect): boolean => {
-    if (effect.kind === "npc.move") return !fighting.has(effect.npcId) || ends;
+    if (effect.kind === "npc.move" || effect.kind === "npc.join") return !fighting.has(effect.npcId) || ends;
     if (effect.kind === "entity.status" && effect.entityKind === "npc" && fighting.has(effect.entityId))
       return ends && effect.status !== "dead";
     return true;
@@ -441,7 +443,8 @@ function sceneEffects(
       return [{ ...effect, effects: sceneEffects(effect.effects, actorId, presentNpcIds) as ScheduledWorldEffect[] }];
     if (effect.kind === "condition.set" || effect.kind === "condition.clear") return [{ ...effect, actorId }];
     if (effect.kind === "npc.attitude") return presentNpcIds.has(effect.npcId) ? [{ ...effect, actorId }] : [];
-    if (effect.kind === "npc.move") return presentNpcIds.has(effect.npcId) ? [effect] : [];
+    if (effect.kind === "npc.move" || effect.kind === "npc.join" || effect.kind === "npc.leave")
+      return presentNpcIds.has(effect.npcId) ? [effect] : [];
     if (effect.kind === "entity.status" && effect.entityKind === "npc")
       return presentNpcIds.has(effect.entityId) ? [effect] : [];
     return [effect];

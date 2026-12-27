@@ -500,7 +500,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
               encounter.campaign_id,
               combatId,
               target.combatant_id,
-              target.hit_points - hitPointsAfter,
+              // Damage soaked up by temporary hit points still shakes concentration.
+              totalAdjustedDamage,
               outcome.statusAfter,
               at,
             );

@@ -9,6 +9,7 @@ import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import { getM15ActorRevision } from "../repo/actorResource/m15Protocol.js";
 import * as read from "../repo/autopilotReadRepo.js";
+import { followersOf } from "../repo/worldState/partyFollowers.js";
 import type { WorldEffect } from "@velvet/contracts";
 
 export const AUTOPILOT_MAX_COMBAT_STEPS = 24;
@@ -222,6 +223,13 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
     const npcId = read.npcBehindCombatant(db, campaignId, enemy.combatantId);
     if (npcId && repository.isNpcAvailable(campaignId, npcId))
       effects.push({ kind: "entity.status", entityKind: "npc", entityId: npcId, status: "dead" });
+  }
+  // Someone the party fought and spared does not walk on with them as if nothing had happened.
+  const followers = new Set(followersOf(db, campaignId).map((follower) => follower.id));
+  for (const enemy of followers.size ? combatants : []) {
+    const npcId = enemy.kind === "enemy" ? read.npcBehindCombatant(db, campaignId, enemy.combatantId) : null;
+    if (npcId && followers.has(npcId) && !["defeated", "dead"].includes(enemy.status))
+      effects.push({ kind: "npc.leave", npcId });
   }
   if (defeat) {
     const foe = combatants.find((value) => value.team === "enemies" && value.status === "active")!.name;

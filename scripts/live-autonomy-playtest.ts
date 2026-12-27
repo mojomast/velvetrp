@@ -187,7 +187,7 @@ export const PERSONAS: readonly Persona[] = [
       "I raise my hands and try to talk my way out of this",
       "I ask the nearest person about their family and their week",
       "I offer to parley and ask for a truce",
-      "I politely ask everyone to calm down and explain themselves",
+      "I ask the friendliest person here to come along and travel with us",
     ],
   },
   {

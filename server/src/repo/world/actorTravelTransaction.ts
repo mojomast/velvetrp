@@ -10,6 +10,7 @@ import {
   type TravelCommand,
 } from "@velvet/contracts";
 import type { Clock, IdGenerator } from "../../runtime.js";
+import { moveFollowersInTransaction } from "../worldState/partyFollowers.js";
 import { evaluateActorTravelPolicy } from "./actorTravelPolicy.js";
 import { WorldAuthorizationError, WorldConflictError, WorldStaleError, WorldUnavailableError } from "./worldErrors.js";
 import type { ActorTravelResult, WorldReceipt } from "./worldWriteRepo.js";
@@ -272,6 +273,13 @@ export function executeTravelInTransaction<Result>(
       .run(command.campaignId, sessionId, commandId, policy.route.connectionId, policy.route.toLocationId),
     "travel destination was not recorded",
   );
+  moveFollowersInTransaction(db, deps, {
+    campaignId: command.campaignId,
+    sessionId,
+    actorIds: policy.positions.map((position) => position.actorId),
+    fromLocationId: policy.route.fromLocationId,
+    toLocationId: policy.route.toLocationId,
+  });
   return result;
 }
 

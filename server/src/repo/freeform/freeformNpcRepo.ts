@@ -41,6 +41,7 @@
  *   (`campaignId:sessionId:actorId:<normalized person>`), so a replayed attempt
  *   converges on the same draft, command and receipt instead of creating a second NPC.
  */
+import { foldName } from "../foldName.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -496,8 +497,7 @@ export function parseFreeformNpcAddress(
 }
 
 function normalizeNpcName(value: string): string {
-  return value
-    .toLowerCase()
+  return foldName(value)
     .replace(LEADING_ARTICLE, "")
     .replace(/[^a-z0-9' ]+/g, " ")
     .replace(/\s+/g, " ")

@@ -992,7 +992,8 @@ export function CampaignPlayPage({
             );
             return;
           }
-          setPhase("ambiguous");
+          // Another telling of a finished turn can fail without anything being in doubt.
+          setPhase(request.kind.startsWith("narration-") ? "terminal" : "ambiguous");
           setError(
             request.kind === "initial"
               ? "No turn identity was received. Use authoritative reconciliation; the declaration will not be replayed."

@@ -649,6 +649,30 @@ describe("TacticalMapPanel", () => {
     expect(client.generateTacticalMap).not.toHaveBeenCalled();
     expect(screen.getByText(/Selected token: Hero/)).toBeTruthy();
   });
+  it("keeps an open move preview through the timed refresh", async () => {
+    const client = api({
+      previewTacticalMapMove: vi.fn().mockResolvedValue({
+        ...snapshot,
+        previewId: "preview",
+        pathCostFeet: 5,
+        projection: { ...projection, authoritativePath: [{ x: 1, y: 0 }] },
+      }),
+    });
+    render(<TacticalMapPanel {...props} api={client} />);
+    await screen.findByText(/60 feet available/);
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+    await act(async () => {});
+    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    fireEvent.keyDown(controls, { key: "ArrowRight" });
+    fireEvent.keyDown(controls, { key: "Enter" });
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Confirm move" })).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(45_000);
+    });
+    expect(screen.getByRole("button", { name: "Confirm move" })).toBeTruthy();
+  });
   it("polls only reads and aborts in-flight reads and timers on unmount", async () => {
     const client = api();
     const view = render(<TacticalMapPanel {...props} api={client} />);

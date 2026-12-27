@@ -148,7 +148,7 @@ type NarrationReceipt =
       outcome:
         | {
             kind: "damage";
-            damageType: "physical" | "bludgeoning" | "piercing" | "slashing";
+            damageType: string;
             requested: number;
             applied: number;
             hit: boolean;

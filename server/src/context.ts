@@ -250,21 +250,30 @@ function oneLine(value: string): string {
 function budgetLines(
   values: string[],
   budgetUtf16CodeUnits: number,
+  /** How many values at the end are a history, newest last: when room is short the newest stay. */
+  history = 0,
 ): { lines: string[]; metadata: CampaignContextTruncation } {
   if (!Number.isSafeInteger(budgetUtf16CodeUnits) || budgetUtf16CodeUnits < 0 || budgetUtf16CodeUnits > 64_000) {
     throw new RangeError("campaign context budgets must be safe integers between 0 and 64000");
   }
-  const normalized = values.map(oneLine).filter(Boolean);
-  const lines: string[] = [];
+  const split = Math.max(0, values.length - history);
+  const head = values.slice(0, split).map(oneLine).filter(Boolean);
+  const normalized = [...head, ...values.slice(split).map(oneLine).filter(Boolean)];
+  const order = normalized.map((_value, index) =>
+    index < head.length ? index : normalized.length - 1 - (index - head.length),
+  );
+  const included: number[] = [];
   let usedUtf16CodeUnits = 0;
-  for (const value of normalized) {
-    const cost = value.length + (lines.length === 0 ? 0 : 1);
+  for (const index of order) {
+    const value = normalized[index]!;
+    const cost = value.length + (included.length === 0 ? 0 : 1);
     // Whole-line budgeting deliberately skips an oversized line and continues,
     // so one pathological fact cannot crowd out every later concise fact.
     if (usedUtf16CodeUnits + cost > budgetUtf16CodeUnits) continue;
-    lines.push(value);
+    included.push(index);
     usedUtf16CodeUnits += cost;
   }
+  const lines = included.sort((a, b) => a - b).map((index) => normalized[index]!);
   const inputUtf16CodeUnits = normalized.join("\n").length;
   return {
     lines,
@@ -296,7 +305,7 @@ export function campaignPublicContext(snapshot: CampaignAgentContextSnapshot) {
       Math.max(0, budgets.worldUtf16CodeUnits - world.metadata.usedUtf16CodeUnits),
     ).lines,
     quests: budgetLines(snapshot.visibleQuests, budgets.questsUtf16CodeUnits).lines,
-    recap: budgetLines(snapshot.recap, budgets.recapUtf16CodeUnits).lines,
+    recap: budgetLines(snapshot.recap, budgets.recapUtf16CodeUnits, snapshot.recap.length).lines,
     summary: budgetLines(snapshot.synthesizedSummaryFacts, budgets.recapUtf16CodeUnits).lines,
     acceptedPublicPreparation: budgetLines(snapshot.publicPreparation ?? [], budgets.preparationUtf16CodeUnits).lines,
   };
@@ -349,6 +358,7 @@ export function assembleCampaignAgentContext(input: BuildCampaignAgentContextInp
       ...(input.summary ? [`Summary: ${input.summary}`] : []),
     ],
     budgets.recapUtf16CodeUnits,
+    input.snapshot.recap.length + (input.summary ? 1 : 0),
   );
   const lore = budgetLines(
     (input.approvedLore ?? []).map((line) => `Lore: ${line}`),
