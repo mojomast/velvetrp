@@ -1,7 +1,7 @@
 /** What a declaration costs: strangers who answer, wounds, lasting conditions and money. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorldEffect } from "@velvet/contracts";
-import { itemRowMatters, questRowMatters } from "../src/agent/relevantRows.js";
+import { itemRowMatters, powerRowMatters, questRowMatters } from "../src/agent/relevantRows.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { closeRepo } from "../src/repo/index.js";
 import { skillNamed } from "../src/repo/adventureCheckRepo.js";
@@ -442,4 +442,28 @@ describe("the narration gate on real model prose", () => {
   it("still refuses reaching a place nobody travelled to", () => {
     expect(narrationGateFailure("You reach the Sunken Chapel before dusk.", attempt, "Slake Market")).not.toBeNull();
   });
+});
+
+describe("powers outside a fight", () => {
+  const missile = { powerName: "Magic Missile", targets: ["Orra Staple"], effects: ["damage"] };
+  const cure = { powerName: "Cure Wounds", targets: ["Orra Staple"], effects: ["healing"] };
+
+  it("offers a harmful power only against someone the player names", () => {
+    expect(powerRowMatters("I look around for the next target", missile)).toBe(false);
+    expect(powerRowMatters("I cast magic missile at the barrel", missile)).toBe(false);
+    expect(powerRowMatters("I cast magic missile at Orra", missile)).toBe(true);
+    expect(powerRowMatters("I count the clouds", cure)).toBe(false);
+    expect(powerRowMatters("I heal my friend", cure)).toBe(true);
+  });
+
+  it("settles a force spell instead of failing the turn", async () => {
+    const { game } = await start();
+    const turn = await game.play("I cast magic missile at Orra", {
+      tag: "power",
+      candidate: { toolName: "exact_power_use.select", keyword: "magic missile" },
+    });
+    expect(turn.outcome).toBe("done");
+    expect(turn.receipts.length).toBeGreaterThan(0);
+    await game.app.close();
+  }, 60_000);
 });

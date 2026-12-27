@@ -103,7 +103,7 @@ After a completed original turn in an autonomous campaign, with the Director in 
 - a fight finished and its outcome was recorded
 - a lull: two consecutive turns with no committed change since the last beat
 
-Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. A beat normally costs one model call: the server reads the grounding first and sends it with the choice, with the unchanging story at the front so a provider can reuse its cache. If that would not fit, the Director reads for itself in up to two extra rounds, as it does in an assisted campaign. A lull beat is skipped for a turn after two ambient-only beats in a row.
+Beats are serialized per room and keyed to the turn, so a replay adds nothing, and a failed beat never affects the turn. If the player acts while a beat is still running, the new turn waits for it (up to 15 seconds) before planning, so a plan is never made against a world that is about to change. A beat normally costs one model call: the server reads the grounding first and sends it with the choice, with the unchanging story at the front so a provider can reuse its cache. If that would not fit, the Director reads for itself in up to two extra rounds, as it does in an assisted campaign. A lull beat is skipped for a turn after two ambient-only beats in a row.
 
 Every 12 completed turns the server writes a scene summary, and every eight scene summaries it writes an arc summary. Both have a plain deterministic fallback. The newest summaries appear in later prompts.
 
@@ -133,7 +133,7 @@ The full contract is in the [API reference](api.md).
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
 - `VELVET_FALLBACK_MODEL` applies only to a Director beat started by autopilot whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
-- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest and attribute choices are listed only when the declaration touches them. If a needed one is left out, the declaration is ruled on instead.
+- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest, power and attribute choices are listed only when the declaration touches them. Outside a fight a harmful power is listed only when the player names the person it would hurt. If a needed one is left out, the declaration is ruled on instead.
 - A journey that stops at a hazard waits for the player to continue it.
 
 ## Running the autonomy playtest

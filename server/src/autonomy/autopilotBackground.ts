@@ -25,7 +25,25 @@ const SUMMARY_MAX_CHARS = 4000;
 const SUMMARY_DEADLINE_MS = 60_000;
 const SUMMARY_TOOL = "submit_scene_summary";
 
+/** Longest a new turn waits for a Director beat already under way. */
+const DIRECTOR_WAIT_MS = 15_000;
+
 const chains = new Map<string, Promise<void>>();
+/** The Director part of each room's latest background work. */
+const beatsUnderWay = new Map<string, Promise<void>>();
+const roomKey = (room: { campaignId: string; sessionId: string }) => `${room.campaignId}\0${room.sessionId}`;
+
+/**
+ * Waits for the Director to finish what it started after the previous turn. Without this a beat can change
+ * the world while the next turn is being planned, and the plan is thrown away as stale.
+ */
+export async function directorAtRest(room: { campaignId: string; sessionId: string }): Promise<void> {
+  const beats = beatsUnderWay.get(roomKey(room));
+  if (!beats) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([beats, new Promise<void>((resolve) => (timer = setTimeout(resolve, DIRECTOR_WAIT_MS)))]);
+  clearTimeout(timer);
+}
 
 /** Resolves once every room's scheduled background work has finished. */
 export async function settleAutopilotBackground(): Promise<void> {
@@ -37,11 +55,16 @@ export function scheduleAutopilotBackground(
   turn: AutopilotTurn,
   dependencies?: AdventureAgentDependencies,
 ): void {
-  const key = `${turn.campaignId}\0${turn.sessionId}`;
-  const next = (chains.get(key) ?? Promise.resolve())
+  const key = roomKey(turn);
+  const beats = (chains.get(key) ?? Promise.resolve())
     .then(() => new Promise<void>((resolve) => setImmediate(resolve)))
     .then(() => runDirectorBeats(repository, turn, dependencies))
     .catch(() => {})
+    .finally(() => {
+      if (beatsUnderWay.get(key) === beats) beatsUnderWay.delete(key);
+    });
+  beatsUnderWay.set(key, beats);
+  const next = beats
     .then(() => runSceneSummaries(repository, turn, dependencies))
     .catch(() => {})
     .then(() => checkpointEveryFewTurns(repository, turn))

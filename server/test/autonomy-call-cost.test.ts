@@ -11,6 +11,7 @@ import {
 import { statesConcreteAction } from "../src/agent/declarationAttempt.js";
 import { advanceCombat } from "../src/autonomy/autopilot.js";
 import {
+  directorAtRest,
   directorTrigger,
   scheduleAutopilotBackground,
   settleAutopilotBackground,
@@ -352,6 +353,30 @@ async function directed(
 }
 
 describe("Director triggers", () => {
+  it("makes the next turn wait for a beat that is still running", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let asked = () => {};
+    const asking = new Promise<void>((resolve) => (asked = resolve));
+    const f = await directed(async (input) => {
+      asked();
+      await held;
+      return dmCompletion(input, "ambient-beat");
+    });
+    const room = { campaignId: f.campaign.id, sessionId: f.session.id };
+    await directorAtRest(room);
+    const done = f.beats(f.finish("I look around."));
+    await asking;
+    let ready = false;
+    const waiting = directorAtRest(room).then(() => (ready = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ready).toBe(false);
+    release();
+    await waiting;
+    expect(f.repo.getDmHistory(OWNER, f.campaign.id, f.session.id).runs[0]!.state).toBe("completed");
+    await done;
+  }, 60_000);
+
   it("opens the scene, then stays quiet until something happens", async () => {
     const f = await directed();
     const first = f.finish("I look around.");

@@ -109,7 +109,7 @@ function scripted(f: Fixture, ruling: unknown, narration = "The room stays watch
     complete: async (input) => {
       calls.push(input);
       const tool = input.tools?.[0]?.name;
-      if (tool === "submit_attempt_ruling") return reply(tool, ruling);
+      if (input.promptVersion === "attempt-ruling-v1") return reply("submit_attempt_ruling", ruling);
       if (tool === "submit_adventure_narration") return reply(tool, { narration });
       return reply(null);
     },
