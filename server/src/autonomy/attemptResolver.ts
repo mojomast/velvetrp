@@ -67,6 +67,26 @@ function usableEffects(value: unknown): WorldEffect[] {
     .slice(0, 6);
 }
 
+/** Forgives letter case and spacing in the check's fixed words, and a blank skill. */
+function tidyCheck(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const check = value as Record<string, unknown>;
+  const word = (entry: unknown) =>
+    typeof entry === "string"
+      ? entry
+          .trim()
+          .toLowerCase()
+          .replace(/[\s_]+/g, "-")
+      : entry;
+  return {
+    ...check,
+    ability: word(check.ability),
+    difficulty: word(check.difficulty),
+    mode: word(check.mode ?? "normal"),
+    skill: typeof check.skill === "string" && check.skill.trim() ? check.skill : null,
+  };
+}
+
 export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRuling | null {
   const calls = result.message.toolCalls ?? [];
   if (calls.length !== 1 || calls[0]!.name !== TOOL) return null;
@@ -79,9 +99,12 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
   const value = withoutServerKeys(raw) as Record<string, unknown> | null;
   if (!value || typeof value !== "object") return null;
   if (value.steps === null) delete value.steps;
-  value.check = value.kind === "check" ? withoutServerKeys(value.check) : null;
+  value.check = value.kind === "check" ? tidyCheck(withoutServerKeys(value.check)) : null;
   value.effectsOnSuccess = usableEffects(value.effectsOnSuccess);
   value.effectsOnFailure = usableEffects(value.effectsOnFailure);
+  // A wordy ruling is still a ruling.
+  if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
+  value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
   const parsed = attemptRulingSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
@@ -468,7 +491,9 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
       },
     );
     return { kind: "committed" };
-  } catch {
+  } catch (error) {
+    // The ruling stays durable for the next resume, but a lost action must leave a trace.
+    console.warn("[attempt-not-settled]", error instanceof Error ? error.message.slice(0, 200) : "unknown");
     return null;
   }
 }
