@@ -91,7 +91,13 @@ import {
   statesConcreteAction,
 } from "./declarationAttempt.js";
 import { travellingParty } from "../repo/worldState/partyTravel.js";
-import { attributeRowsMatter, itemRowMatters, powerRowMatters, questRowMatters } from "./relevantRows.js";
+import {
+  attributeRowsMatter,
+  itemRowMatters,
+  powerRowMatters,
+  questRowMatters,
+  travelRowMatters,
+} from "./relevantRows.js";
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
 import { detectAttackTarget } from "./attackIntent.js";
@@ -2966,7 +2972,7 @@ export async function orchestrateAdventureTurn(
     exactTravel.candidates,
     turn.declaration,
     snapshot.currentActorLocation,
-  );
+  ).filter(({ semanticLabel }) => !autonomous || travelRowMatters(turn.declaration, semanticLabel?.target));
   const providerQuest = labeled(questCandidates, candidateLabels.questObjective),
     providerChecks = labeled(rawChecksAllowed ? checkCandidates : [], candidateLabels.check),
     allInventory = labeled(inventoryCandidates, candidateLabels.inventory),

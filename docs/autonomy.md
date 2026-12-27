@@ -133,7 +133,7 @@ The full contract is in the [API reference](api.md).
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
 - `VELVET_FALLBACK_MODEL` applies only to a Director beat started by autopilot whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
-- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest, power and attribute choices are listed only when the declaration touches them. Outside a fight a harmful power is listed only when the player names the person it would hurt. If a needed one is left out, the declaration is ruled on instead.
+- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest, power, attribute and travel choices are listed only when the declaration touches them. A road is left out when the player names somewhere else. Outside a fight a harmful power is listed only when the player names the person it would hurt. If a needed one is left out, the declaration is ruled on instead.
 - A journey that stops at a hazard waits for the player to continue it.
 
 ## Running the autonomy playtest
