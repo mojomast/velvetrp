@@ -1781,7 +1781,8 @@ You roll your shoulders, set your grip, and step back toward the stair. The lamp
         campaignId: campaign.id,
         sessionId: "session",
         actorId: "actor",
-        declaration: "I return to the Black Berth",
+        // Worded so the planner picks the trip; "return to" would be resolved without it.
+        declaration: "I make my way back to the Black Berth",
         expectedRevision: 0,
         idempotencyKey: "legal-return-travel",
       },

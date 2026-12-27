@@ -10,6 +10,7 @@ import {
 import { actorConditions } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
 import { companionsOf } from "./partyTravel.js";
+import { followersOf } from "./partyFollowers.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 type Named = { id: string; name: string };
@@ -19,6 +20,8 @@ export interface AttemptContext {
   presentNpcs: Named[];
   /** Other heroes standing with the acting character. */
   companions: Named[];
+  /** NPCs here who joined the party and travel along; also listed as present. */
+  followers: Named[];
   /** GM-only NPCs who are here: never part of anything a player may read. */
   hiddenPresentNpcs: Named[];
   reachableLocations: (Named & { routeId: string })[];
@@ -170,12 +173,14 @@ export function createAttemptRepository(
         .all(campaignId, actorId) as { id: string; quantity: number }[];
       const purse = actorPurse(db, campaignId, actorId);
       const here = present.map(({ id }) => ({ id, ...publicNameOf(db, campaignId, "npc", id)! }));
+      const following = new Set(followersOf(db, campaignId).map((follower) => follower.id));
       const npcs = (hidden: boolean) =>
         here.filter((npc) => npc.hidden === hidden).map((npc) => ({ id: npc.id, name: npc.name }));
       return {
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
         presentNpcs: npcs(false),
         companions: companionsOf(db, campaignId, sessionId, actorId),
+        followers: npcs(false).filter((npc) => following.has(npc.id)),
         hiddenPresentNpcs: npcs(true),
         reachableLocations: routes.flatMap(({ id, routeId }) => {
           const place = publicNameOf(db, campaignId, "location", id);

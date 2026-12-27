@@ -365,7 +365,11 @@ export function createCampaignAgentContextReadRepository(
           audience.kind === "dm" ? 1 : 0,
           sessionId,
         ) as Array<{ text: string }>;
-      const recap = recapRows.reverse().flatMap((row) => row.text.split(/\r?\n/));
+      // A long paragraph is split at its sentences: the prompt budget keeps or drops whole lines.
+      const recap = recapRows
+        .reverse()
+        .flatMap((row) => row.text.split(/\r?\n/))
+        .flatMap((line) => (line.length > 400 ? line.split(/(?<=[.!?])\s+/) : [line]));
 
       let legalActions: string[] = [];
       let legalActionCandidates: NonNullable<CampaignAgentContextSnapshot["encounter"]>["legalActionCandidates"] = [];

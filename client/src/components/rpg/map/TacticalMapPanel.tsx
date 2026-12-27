@@ -283,10 +283,15 @@ function BoundTacticalMapPanel({
   }, [locationId, locationRevision, refreshKey]);
   useEffect(() => {
     // GET only: never replay previews, moves, generation, or turn-economy writes.
+    const ready = () => document.visibilityState !== "hidden" && !busy.current && state === "ready";
     const update = () => {
-      if (document.visibilityState !== "hidden" && !busy.current && state === "ready") void refresh(true);
+      if (ready()) void refresh(true);
     };
-    const timer = window.setInterval(update, 15_000);
+    // The timer is quiet: it must not clear a move the player is still deciding on.
+    const poll = () => {
+      if (ready()) void refresh(false, true);
+    };
+    const timer = window.setInterval(poll, 15_000);
     window.addEventListener("focus", update);
     document.addEventListener("visibilitychange", update);
     return () => {

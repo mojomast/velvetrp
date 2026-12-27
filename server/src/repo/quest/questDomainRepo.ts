@@ -577,7 +577,7 @@ export function createQuestDomainRepository(
     }
     if (reward.kind === "item") {
       const quantity = reward.amount ?? 1;
-      if (!Number.isSafeInteger(quantity) || quantity <= 0) return narrative;
+      if (!Number.isSafeInteger(quantity) || quantity <= 0) return unpaid(reward.amount);
       const itemColumns = `SELECT definition.pack_id,definition.pack_version,definition.definition_id
         FROM campaign_catalog_current_pins pin JOIN rpg_catalog_definitions definition
           ON definition.pack_id=pin.pack_id AND definition.pack_version=pin.pack_version`;
@@ -593,7 +593,7 @@ export function createQuestDomainRepository(
             AND lower(trim(json_extract(definition.definition_json,'$.name')))=? LIMIT 2`,
           )
           .all(campaignId, label.toLowerCase()) as typeof matches;
-      if (matches.length !== 1) return narrative;
+      if (matches.length !== 1) return unpaid(reward.amount);
       const match = matches[0]!;
       grantPinnedItemV33(db, context.ids, {
         campaignId,

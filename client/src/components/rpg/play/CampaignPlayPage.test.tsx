@@ -2314,3 +2314,34 @@ describe("CampaignPlayPage ready-check wiring", () => {
     );
   });
 });
+
+describe("character quick panel refresh", () => {
+  it("keeps the open details while a background read replaces the sheet", async () => {
+    const getSheet = vi.fn().mockResolvedValue(sheet);
+    const panel = (refreshKey: number) => (
+      <CampaignQuickPanel
+        campaignId="campaign"
+        selectedActorId="actor"
+        actors={bootstrap.playableActors as never}
+        getSheet={getSheet as never}
+        refreshKey={refreshKey}
+        selectedKeys={new Set()}
+        onReference={vi.fn()}
+        onOpenSheet={vi.fn()}
+        compact
+      />
+    );
+    const view = render(panel(0));
+    const details = await waitFor(() => {
+      const found = view.container.querySelector("details");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    details.open = true;
+    view.rerender(panel(1));
+    await waitFor(() => expect(getSheet).toHaveBeenCalledTimes(2));
+    expect(view.container.querySelector("details")).toBe(details);
+    expect(details.open).toBe(true);
+    expect(screen.queryByText("Refreshing character…")).toBeNull();
+  });
+});

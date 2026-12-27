@@ -349,8 +349,13 @@ export async function runSseGeneration(input: {
       return;
     }
     const { replyMessage, extra } = await persist(outcome);
-    await maybeUpdateSummary(session.id, Boolean(input.contextHistory), request.log);
     finished = true;
+    try {
+      await maybeUpdateSummary(session.id, Boolean(input.contextHistory), request.log);
+    } catch {
+      // The reply is saved. Reporting it as failed would invite a retry and a second reply.
+      request.log.warn({ sessionId: session.id }, "summary update skipped");
+    }
     if (result.kind === "boundary") {
       sse.send("boundary", {
         reply: replyMessage,

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   gameplaySheetEntries,
   MAX_SHEET_REFERENCES,
@@ -39,14 +39,20 @@ export function CampaignQuickPanel({
   const [sheet, setSheet] = useState<ActorGameplaySheetResponse | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [retry, setRetry] = useState(0);
+  const shownActor = useRef<string | null>(null);
   useEffect(() => {
     let current = true;
-    setSheet(null);
+    // Background refreshes come every few seconds: keep what is shown until the new read arrives.
+    const refreshing = shownActor.current === selectedActorId;
+    if (!refreshing) {
+      shownActor.current = null;
+      setSheet(null);
+    }
     if (!selectedActorId) {
       setStatus("ready");
       return;
     }
-    setStatus("loading");
+    if (!refreshing) setStatus("loading");
     void getSheet(selectedActorId).then(
       (value) => {
         if (!current) return;
@@ -54,11 +60,12 @@ export function CampaignQuickPanel({
           setStatus("error");
           return;
         }
+        shownActor.current = selectedActorId;
         setSheet(value);
         setStatus("ready");
       },
       () => {
-        if (current) setStatus("error");
+        if (current && !refreshing) setStatus("error");
       },
     );
     return () => {

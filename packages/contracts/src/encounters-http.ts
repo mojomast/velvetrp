@@ -617,7 +617,7 @@ export const combatActionOutcomeSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("damage"),
       targetId: resourceIdSchema,
-      damageType: z.enum(["physical", "bludgeoning", "piercing", "slashing"]),
+      damageType: damageTypeSchema,
       requested: z.number().int().min(0).max(1_000_000),
       applied: z.number().int().min(0).max(1_000_000),
       adjustment: z.enum(["none", "resistance", "vulnerability", "immunity"]).optional(),

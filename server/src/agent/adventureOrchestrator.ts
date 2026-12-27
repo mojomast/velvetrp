@@ -4169,7 +4169,8 @@ export async function orchestrateAdventureTurn(
       idempotencyKey: key("agent-decision", turn.turnId, String(round)),
     });
 
-    if (refusedSocialCheck) {
+    // In an autonomous campaign a deed whose roll was refused still gets its ruling below.
+    if (refusedSocialCheck && !(rulable && statesConcreteAction(turn.declaration))) {
       // The proposal was refused above: no check receipt, no hold object, and no follow-on
       // mechanics. The turn is an ordinary no-action conversation turn and keeps provider prose.
       safeEnemyFallback(repository, snapshot, turn.turnId);

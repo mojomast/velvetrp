@@ -1,5 +1,6 @@
 import type DatabaseDriver from "better-sqlite3";
 import { isPlayableAlly } from "../autopilotReadRepo.js";
+import { foldName } from "../foldName.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export const locationOfActor = (
@@ -63,8 +64,7 @@ export function autonomousParty(
 }
 
 const words = (name: string): string[] =>
-  name
-    .toLowerCase()
+  foldName(name)
     .replace(/[^a-z0-9' ]+/g, " ")
     .split(/\s+/)
     .filter((word) => word && !["the", "a", "an", "of", "to"].includes(word));

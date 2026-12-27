@@ -234,7 +234,7 @@ describe("quest reward payout", () => {
       "Reward claimed: 2 x velvet:mechanics:item:waylamp.",
       `Reward claimed: 30 ${goldSymbol}.`,
       "Reward claimed: A map fragment.",
-      "Reward claimed: not-a-pinned-item.",
+      "Reward claimed: not-a-pinned-item (1). It could not be credited to the character sheet.",
     ]);
     expect(
       db

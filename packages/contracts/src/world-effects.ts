@@ -94,6 +94,9 @@ const npcAttitude = z
 const npcMove = z
   .object({ kind: z.literal("npc.move"), npcId: resourceIdSchema, locationId: resourceIdSchema.nullable() })
   .strict();
+/** The NPC throws in with the acting character and travels along, or goes their own way again. */
+const npcJoin = z.object({ kind: z.literal("npc.join"), npcId: resourceIdSchema }).strict();
+const npcLeave = z.object({ kind: z.literal("npc.leave"), npcId: resourceIdSchema }).strict();
 const itemTake = z
   .object({ kind: z.literal("item.take"), itemId: resourceIdSchema, quantity: z.number().int().min(1).max(1000) })
   .strict();
@@ -157,6 +160,8 @@ const immediateEffects = [
   entityStatus,
   npcAttitude,
   npcMove,
+  npcJoin,
+  npcLeave,
   itemTake,
   itemGain,
   clockCreate,

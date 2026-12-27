@@ -38,6 +38,7 @@ A ruling may carry these effects:
 - `entity.status` for NPCs, locations, routes and shops
 - `npc.attitude` for affinity, trust and fear changes of up to 20 points
 - `npc.move` to move an NPC to a location or out of the scene
+- `npc.join` and `npc.leave` for an NPC who travels with the party, or stops
 - `item.take` and `item.gain` for carried mundane items
 - `clock.create` and `clock.advance`
 - `event.schedule` for a later consequence
@@ -59,6 +60,7 @@ The guardrails are these:
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
 - `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey, it takes an hour, and nobody can leave during a fight. A name that matches a hidden place is refused without saying so.
+- An NPC who has joined comes along on every trip, in the same commit as the journey. They refuse to join, or leave, once their trust in the hero is -20 or lower, and they leave if they die, are captured, flee or fight the party. A party holds at most six. They do not yet fight beside it.
 - Companions come along on ordinary trips too. "I go to the market", which the server resolves without planning, and a route the model picks both move the whole party in one journey. On a direct trip the hero goes alone if a companion may not take that road.
 - During a fight a ruling can pass at most 5 minutes. Longer rests, meals and waits are refused with a reason.
 - A declaration that states a deed is always ruled on. If the model calls it conversation, it is asked once more without that option, so a repeated stunt is rolled again.

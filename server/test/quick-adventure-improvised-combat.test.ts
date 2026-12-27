@@ -117,7 +117,8 @@ describe("Quick adventure improvised combat", () => {
       expect(result.hold?.reason).not.toBe("combat-refused");
 
       const encounters = repo.listEncounters(OWNER, ids.campaignId)!;
-      const fight = encounters.find((e) => e.status === "active")!;
+      // The companion travels along and joins in, so a lucky blow can already have won it.
+      const fight = encounters.find((e) => e.encounterId !== prepared[0]!.encounterId)!;
       expect(fight).toBeDefined();
       expect(encounters.find((e) => e.encounterId === prepared[0]!.encounterId)).toEqual(prepared[0]);
 

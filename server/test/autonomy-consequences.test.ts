@@ -243,8 +243,67 @@ describe("an ordinary trip with a companion", () => {
   );
 });
 
+describe("someone the hero recruits", () => {
+  it("travels along on every kind of trip, and leaves once trust is gone", async () => {
+    const { game, automatic, lastEffects } = await start();
+    const npc = query<{ id: string; name: string }>(
+      `SELECT npc_id id,name FROM (SELECT npc_id,campaign_id,public_name name FROM campaign_npcs_v28) WHERE campaign_id=? LIMIT 1`,
+      game.campaignId,
+    )[0]!;
+    const hero = query<{ id: string }>(
+      "SELECT location_id id FROM campaign_actor_locations_v28 WHERE campaign_id=? AND actor_id=?",
+      game.campaignId,
+      game.actorId,
+    )[0]!.id;
+    createRepository().applyWorldEffects("local-owner", {
+      campaignId: game.campaignId,
+      sessionId: game.sessionId,
+      actorId: null,
+      origin: "gm",
+      sourceId: "bring",
+      idempotencyKey: "bring",
+      effects: [{ kind: "npc.move", npcId: npc.id, locationId: hero }],
+    });
+    const together = () => {
+      const at = query<{ id: string }>(
+        `SELECT location_id id FROM campaign_npc_presence_v43 WHERE npc_id=? AND state='present'
+        UNION SELECT location_id FROM campaign_actor_locations_v28 WHERE campaign_id=?`,
+        npc.id,
+        game.campaignId,
+      );
+      return at.length === 1;
+    };
+    expect(together()).toBe(true);
+    await automatic(`I ask ${npc.name} to come with us`, { kind: "npc.join", npcId: npc.id });
+    expect(lastEffects().applied[0]!.summary).toMatch(/now travels with/);
+
+    // Resolved by the server without the model, then over two roads to a place that did not exist.
+    await game.play("I go to Slake Market", { tag: "travel" });
+    expect(together()).toBe(true);
+    await automatic("I walk to the abandoned lighthouse", {
+      kind: "party.travel",
+      destination: "Abandoned Lighthouse",
+    });
+    expect(lastEffects().applied[0]!.summary).toContain(npc.name);
+    expect(together()).toBe(true);
+
+    const betray = { kind: "npc.attitude" as const, npcId: npc.id, actorId: game.actorId, affinity: 0, fear: 0 };
+    await automatic(`I rob ${npc.name}`, { ...betray, trust: -20 });
+    expect(
+      lastEffects()
+        .applied.map((entry) => entry.summary)
+        .join(),
+    ).toMatch(/no longer travels with/);
+    await automatic(`I beg ${npc.name} to come back`, { kind: "npc.join", npcId: npc.id });
+    expect(lastEffects().rejected[0]!.playerNotice).toMatch(/does not trust/);
+    await automatic("I return to the market square", { kind: "party.travel", destination: "Slake Market" });
+    expect(together()).toBe(false);
+    await game.app.close();
+  }, 90_000);
+});
+
 describe("a trip to somewhere nobody prepared", () => {
-  it("is never swapped for the road next door", async () => {
+  it("is never swapped for the road next door, and can be found again from two places away", async () => {
     expect(travelRowMatters("I walk to the abandoned lighthouse", "Slake-Head")).toBe(false);
     expect(travelRowMatters("I head to the market", "Slake Market")).toBe(true);
     expect(travelRowMatters("I go back the way I came", "Slake-Head")).toBe(true);
@@ -265,6 +324,12 @@ describe("a trip to somewhere nobody prepared", () => {
     ).map((row) => row.name.toLowerCase());
     expect(places.length).toBeGreaterThan(1);
     expect(new Set(places)).toEqual(new Set(["abandoned lighthouse"]));
+    // Away over two roads, then back by name: the server resolves both without asking the model.
+    await game.play("I go to Slake Market", { tag: "travel" });
+    const hours = query<{ n: number }>("SELECT elapsed_minutes n FROM world_expeditions_v60")[0]!.n;
+    const back = await game.play("I walk to the abandoned lighthouse", { tag: "travel" });
+    expect(back.receipts).toHaveLength(1);
+    expect(query<{ n: number }>("SELECT elapsed_minutes n FROM world_expeditions_v60")[0]!.n - hours).toBe(120);
     await game.app.close();
   }, 60_000);
 });

@@ -33,6 +33,7 @@
  *   attempt converges on the same draft, command and receipt instead of creating
  *   a second location.
  */
+import { foldName } from "../foldName.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -165,8 +166,7 @@ export function parseFreeformTravelDestination(text: string):
 }
 
 function normalizeLocationName(value: string): string {
-  return value
-    .toLowerCase()
+  return foldName(value)
     .replace(LEADING_ARTICLE, "")
     .replace(/[^a-z0-9' ]+/g, " ")
     .replace(/\s+/g, " ")

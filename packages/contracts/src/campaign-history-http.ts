@@ -1,5 +1,6 @@
 import { adventureInventoryHealingSchema } from "./adventure-inventory.js";
 import { z } from "zod";
+import { damageTypeSchema } from "./content-catalog.js";
 import {
   campaignAdministrationEventSchema,
   campaignAdministrationEventTypeSchema,
@@ -367,7 +368,7 @@ export const campaignHistoryHttpPublicReceiptSchema = z.discriminatedUnion("kind
         z
           .object({
             kind: z.literal("damage"),
-            damageType: z.enum(["physical", "bludgeoning", "piercing", "slashing"]),
+            damageType: damageTypeSchema,
             requested: z.number().int().min(0).max(1_000_000),
             applied: z.number().int().min(0).max(1_000_000),
             hit: z.boolean(),

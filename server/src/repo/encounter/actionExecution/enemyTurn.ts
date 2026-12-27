@@ -169,7 +169,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
         // that is killed by an earlier step ends the sequence.
         const outcomes: any[] = [];
         let anyHit = false,
-          totalApplied = 0,
+          totalDamage = 0,
           finalStatus = (target?.status as string | undefined) ?? "active",
           finalHitPoints = (target?.hit_points as number | undefined) ?? 0;
         if (target && plan.sequence.length > 0) {
@@ -266,7 +266,8 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
                 hitPointsAfter = Math.max(0, running.hit_points - absorbed.hitPointDamage);
               const statusAfter = dndDamageStatus(db, running, hitPointsAfter, absorbed.hitPointDamage);
               anyHit = anyHit || hit;
-              totalApplied += running.hit_points - hitPointsAfter;
+              // Damage soaked up by temporary hit points still shakes concentration.
+              totalDamage += adjustedDamage;
               finalStatus = statusAfter;
               finalHitPoints = hitPointsAfter;
               outcomes.push({
@@ -305,7 +306,7 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
               encounter.campaign_id,
               combatId,
               target.combatant_id,
-              totalApplied,
+              totalDamage,
               finalStatus,
               at,
             );
