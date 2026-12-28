@@ -731,7 +731,7 @@ export function holdNarrationIsWarranted(
   presentNpcNames: readonly string[] = [],
 ): boolean {
   // A refused attack was already recognised as one, even for verbs outside the intent vocabulary.
-  if (hold.reason === "combat-refused") return true;
+  if (hold.reason === "combat-refused" || hold.reason === "attempt-stakes") return true;
   return Boolean(hold.suggestedNextStep) && declarationNamesConcreteAction(declaration, presentNpcNames);
 }
 
@@ -774,6 +774,12 @@ function checkReceiptProse(value: Extract<NarrationReceipt, { kind: "check" }>):
   const difficulty = value.difficulty ? `${value.difficulty} ` : "";
   return `Your ${subject} check comes to ${value.total} against ${difficulty}DC ${value.dc}: ${(value.outcome as string) === "partial" ? "a narrow success, at a cost" : value.outcome}.`;
 }
+
+/** `partial` reads to a narrator like a half failure, so it is told what the word means. */
+const plainOutcome = (value: NarrationReceipt): object =>
+  value.kind === "attempt" && value.check?.outcome === "partial"
+    ? { ...value, check: { ...value.check, outcome: "success at a cost" } }
+    : value;
 
 /** Receipt-only prose retained for every provider and settings failure lane. */
 function composeNarration(values: readonly NarrationReceipt[]): string {
@@ -2282,7 +2288,7 @@ async function performNarration(
       : adventureNarrationMessages({
           declaration: turn.declaration,
           sheetContext: turn.sheetContext ?? [],
-          receipts: safeReceipts,
+          receipts: safeReceipts.map(plainOutcome),
           currentLocation: publicContext.currentLocation,
           currentActorName: publicContext.currentActorName,
           publicContext: publicContext.context,
