@@ -12,6 +12,7 @@ import { actorConditions } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
 import { companionsOf } from "./partyTravel.js";
 import { followersOf } from "./partyFollowers.js";
+import { keepsakesOf } from "./loot.js";
 import { opinionOf, type NpcOpinion } from "./deeds.js";
 import { publicNameOf } from "./worldStateNames.js";
 
@@ -201,7 +202,10 @@ export function createAttemptRepository(
         actor: {
           id: actorId,
           name: name(campaignId, "actor", actorId),
-          items: items.map(({ id, quantity }) => ({ id, quantity, name: name(campaignId, "item", id) })),
+          items: [
+            ...items.map(({ id, quantity }) => ({ id, quantity, name: name(campaignId, "item", id) })),
+            ...keepsakesOf(db, campaignId, actorId).map(({ id, quantity, label }) => ({ id, quantity, name: label })),
+          ],
           health: actorHealth(db, campaignId, actorId),
           money: purse ? { amount: purse.balance, currency: purse.currency } : null,
           conditions: actorConditions(db, campaignId, actorId),

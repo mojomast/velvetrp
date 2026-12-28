@@ -98,7 +98,23 @@ const npcMove = z
 const npcJoin = z.object({ kind: z.literal("npc.join"), npcId: resourceIdSchema }).strict();
 const npcLeave = z.object({ kind: z.literal("npc.leave"), npcId: resourceIdSchema }).strict();
 const itemTake = z
-  .object({ kind: z.literal("item.take"), itemId: resourceIdSchema, quantity: z.number().int().min(1).max(1000) })
+  .object({
+    kind: z.literal("item.take"),
+    itemId: resourceIdSchema,
+    quantity: z.number().int().min(1).max(1000),
+    /** A companion who receives it; otherwise it leaves the party. */
+    toActorId: resourceIdSchema.nullish(),
+  })
+  .strict();
+/** The acting character sells something they carry. The server sets the price. */
+const itemSell = z
+  .object({
+    kind: z.literal("item.sell"),
+    itemId: resourceIdSchema,
+    quantity: z.number().int().min(1).max(1000),
+    /** Who buys it, when it is somebody known. */
+    npcId: resourceIdSchema.nullable(),
+  })
   .strict();
 const itemGain = z
   .object({ kind: z.literal("item.gain"), label: text(80), quantity: z.number().int().min(1).max(5) })
@@ -164,6 +180,7 @@ const immediateEffects = [
   npcLeave,
   itemTake,
   itemGain,
+  itemSell,
   clockCreate,
   clockAdvance,
   timeAdvance,

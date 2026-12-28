@@ -129,6 +129,31 @@ function gatherNpcs(game: LongrunGame): void {
 async function playForward(game: LongrunGame) {
   const { campaignId, actorId } = game;
   const repository = createRepository();
+  // Spend money first: after what follows, a shopkeeper may refuse to deal with the hero.
+  const stock = query<any>(
+    "SELECT * FROM rpg_shop_stock_v25 WHERE campaign_id=? AND available_quantity>1 AND unit_price_minor>0 ORDER BY unit_price_minor",
+    campaignId,
+  )[0]!;
+  const quote = repository.mutateEconomyForActor(OWNER, campaignId, actorId, {
+    kind: "request_purchase_quote",
+    shopId: stock.shop_id,
+    item: {
+      kind: "item",
+      packId: stock.item_pack_id,
+      packVersion: stock.item_pack_version,
+      definitionId: stock.item_definition_id,
+    },
+    // One may be dropped again below, and the pack still has to end up different.
+    quantity: 2,
+    expectedRevision: revisionOf("rpg_m15_mutation_revisions_v25", campaignId, actorId),
+    idempotencyKey: `quote-${randomUUID()}`,
+  });
+  repository.mutateEconomyForActor(OWNER, campaignId, actorId, {
+    kind: "purchase_from_shop",
+    quoteId: (quote as unknown as { quote: { quoteId: string } }).quote.quoteId,
+    expectedRevision: revisionOf("rpg_m15_mutation_revisions_v25", campaignId, actorId),
+    idempotencyKey: `buy-${randomUUID()}`,
+  });
   let victim = "";
   let burned = "";
   await game.play("I strike down the nearest stranger and set fire to the next district.", {
@@ -178,30 +203,7 @@ async function playForward(game: LongrunGame) {
     ]),
   });
 
-  // Spend money in a shop, earn experience, advance a quest and walk away.
-  const stock = query<any>(
-    "SELECT * FROM rpg_shop_stock_v25 WHERE campaign_id=? AND available_quantity>0 AND unit_price_minor>0 ORDER BY unit_price_minor",
-    campaignId,
-  )[0]!;
-  const quote = repository.mutateEconomyForActor(OWNER, campaignId, actorId, {
-    kind: "request_purchase_quote",
-    shopId: stock.shop_id,
-    item: {
-      kind: "item",
-      packId: stock.item_pack_id,
-      packVersion: stock.item_pack_version,
-      definitionId: stock.item_definition_id,
-    },
-    quantity: 1,
-    expectedRevision: revisionOf("rpg_m15_mutation_revisions_v25", campaignId, actorId),
-    idempotencyKey: `quote-${randomUUID()}`,
-  });
-  repository.mutateEconomyForActor(OWNER, campaignId, actorId, {
-    kind: "purchase_from_shop",
-    quoteId: (quote as unknown as { quote: { quoteId: string } }).quote.quoteId,
-    expectedRevision: revisionOf("rpg_m15_mutation_revisions_v25", campaignId, actorId),
-    idempotencyKey: `buy-${randomUUID()}`,
-  });
+  // Earn experience, advance a quest and walk away.
   const character = query<{ id: string; revision: number }>(
     `SELECT campaign_character_id id,revision FROM character_progression_v23 WHERE campaign_id=? ORDER BY 1`,
     campaignId,

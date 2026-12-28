@@ -189,8 +189,9 @@ const RULING_RULES = [
     '{"kind":"npc.move","npcId","locationId"} locationId null means they leave',
     '{"kind":"npc.join","npcId"} a present NPC agrees to come along and travels with the party from now on. Talking someone into it is a check with npc.join in effectsOnSuccess; it is automatic only when they already want to. Asking somebody to come or travel with the party is this, not party.travel: nobody goes anywhere yet. A promise to come along is not real without it',
     '{"kind":"npc.leave","npcId"} a follower stops travelling with the party, by choice or because they are sent away',
-    '{"kind":"item.take","itemId","quantity"} removes a carried item from the acting character',
-    '{"kind":"item.gain","label","quantity"} a mundane item the character now carries, quantity 1-5',
+    '{"kind":"item.take","itemId","quantity","toActorId":companion id or null} the acting character parts with something from their items: lost, spent, given away, or handed to a companion here',
+    '{"kind":"item.gain","label","quantity"} a mundane item the character now carries, quantity 1-5. label is its plain name, such as dagger, silver ring or loaf of bread; the server turns it into the real item. A free find is something cheap, something dearer needs a check or its price in money.pay',
+    '{"kind":"item.sell","itemId","quantity","npcId":buyer or null} the acting character sells something from their items; the server sets the price and pays it, so never add money.gain or item.take for a sale',
     '{"kind":"clock.create","name","segments":2-12,"visibility","minutesPerSegment":number|null,"onCompleteText"}',
     '{"kind":"clock.advance","clockId","by":1-3}',
     '{"kind":"event.schedule","afterMinutes","summary","visibility","effects":[]} a later consequence',
@@ -205,7 +206,7 @@ const RULING_RULES = [
     '{"kind":"money.gain","amount":1-50} the acting character receives coins; only in effectsOnSuccess of a check',
   ].join("\n"),
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
-  "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Use null for the deed when nobody would think better or worse of the character. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
+  "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
   "towardCharacter is how a present person regards the acting character and which of their deeds they remember. Let it decide what they will do: the distrustful and hostile refuse favours, trade and secrets or make the check hard, the friendly make it easier, and the afraid give way.",
   "Danger has a price: when an act can hurt the character, put actor.harm, a condition or both in effectsOnFailure, or in effectsOnSuccess when even success hurts. During a fight leave wounds to combat, and let nobody sleep, dine or pass more than a few minutes.",
   "Any deal, bribe, fee, gift or bet that costs money needs money.pay with the amount, in both lists if the money is gone either way. When the player says they pay an amount, that act includes handing it over: an ordinary purchase is automatic with money.pay, and a bribe is a check with money.pay in effectsOnSuccess. If the character cannot pay, none of the other effects happen.",
@@ -554,13 +555,20 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         if (ruling.check && !check) throw new Error("attempt check is not supported by the sheet");
         const chosen = check?.outcome === "failure" ? ruling.effectsOnFailure : ruling.effectsOnSuccess;
         const succeeded = ruling.kind === "check" && check?.outcome === "success";
-        const inScene = sceneEffects(chosen, turn.actorId, present);
+        // The server pays for a sale itself, so the same ruling cannot be paid for it twice.
+        const sale = chosen.some((effect) => effect.kind === "item.sell");
+        const inScene = sceneEffects(
+          sale ? chosen.filter((effect) => effect.kind !== "money.gain") : chosen,
+          turn.actorId,
+          present,
+        );
         const scoped = fateEffects(
           succeeded ? withRecruit(repository, turn, inScene, context.presentNpcs) : inScene,
           succeeded,
         );
         return {
           result: { summary: ruling.summary, ruling: ruling.kind, check },
+          earned: succeeded,
           deed: seenDeed(ruling, check, turn.actorId, present, Boolean(stored.combat)),
           effects: fightEffects(
             discreetEffects(scoped, repository.getAttemptSecrets(OWNER, turn.turnId), succeeded),

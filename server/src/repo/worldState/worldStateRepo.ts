@@ -119,6 +119,8 @@ export interface WorldStateRepository extends AttemptRepository {
       effects: readonly WorldEffect[];
       /** What the act was in the eyes of whoever is there; null when nobody could notice it. */
       deed?: DeedInput | null;
+      /** A won roll stands behind the effects. */
+      earned?: boolean;
     },
     /** Runs inside the first commit's transaction, after the effects; throwing rolls everything back. */
     afterEffects?: (effects: CommitTurnAttemptResult["effects"]) => void,
@@ -425,6 +427,7 @@ export function createWorldStateRepository(
             idempotencyKey: `attempt:${turnId}`,
             effects: outcome.effects,
             deed: outcome.deed ?? null,
+            earned: outcome.earned ?? false,
           });
           const stored = canonical({
             result: outcome.result,
