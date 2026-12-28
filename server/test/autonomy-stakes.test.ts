@@ -128,6 +128,7 @@ it("names the danger first and rolls the same ruling once the player goes ahead"
   const warned = await f.leap("I leap off the bell tower");
   expect(warned.receipts).toEqual([]);
   expect(warned.narration).toContain("a serious wound");
+  expect(warned.payload).toMatchObject({ narrationStatus: { holdReason: "attempt-stakes" } });
   expect(f.attempts()).toEqual([{ state: "ruled", result: null }]);
   const calls = f.game.providerRecords.filter((record) => record.purpose !== "narration").length;
   // The script would answer a second ruling request with something else; none may be made.
@@ -169,6 +170,7 @@ it("a near miss succeeds and costs something, and a bare failure costs time", as
     expect(check.outcome).toBe(expected);
     if (expected === "success") expect(kinds).toEqual(["fact.set"]);
     if (expected === "partial") {
+      expect(f.game.lastPrompt("adventure-narration-v1")?.text).toMatch(/outcome\\+":\\+"success at a cost/);
       const { command } = query<{ command: string }>(
         "SELECT command_id command FROM turn_attempt_executions ORDER BY rowid DESC LIMIT 1",
       )[0]!;
