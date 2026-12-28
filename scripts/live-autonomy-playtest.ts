@@ -851,7 +851,12 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
         capHit = stop;
         break;
       }
-      const { persona, declaration } = declarationFor(index);
+      const planned = declarationFor(index);
+      // A player warned of a danger accepts it, so the roll behind the warning is played as well.
+      const previous = turns.at(-1);
+      const warned = previous?.holdReason === "attempt-stakes" ? previous : null;
+      const persona = warned?.persona ?? planned.persona;
+      const declaration = warned ? "Go ahead" : planned.declaration;
       const callsBefore = counters.calls;
       const tokensBefore = counters.tokens;
       const boot = await app.inject({

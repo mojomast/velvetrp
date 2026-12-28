@@ -146,6 +146,7 @@ export const adventureNarrationHoldReasonSchema = z.enum([
   "pending-compound-step",
   "attempt-impossible",
   "attempt-clarify",
+  "attempt-stakes",
   "no-advertised-match",
   "unknown-person",
   "combat-refused",

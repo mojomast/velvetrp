@@ -81,6 +81,8 @@ export const attemptRulingSchema = z
     check: attemptCheckRequestSchema.nullable(),
     effectsOnSuccess: worldEffectListSchema,
     effectsOnFailure: worldEffectListSchema,
+    /** What a narrow success costs, on top of effectsOnSuccess. */
+    cost: worldEffectListSchema.optional(),
     deed: attemptDeedSchema.nullish(),
   })
   .strict()

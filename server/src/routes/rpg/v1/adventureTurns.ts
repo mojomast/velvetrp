@@ -757,7 +757,7 @@ export function deliberateHoldNarration(
   if (!hold) return null;
   if (hold.reason === "combat-refused") return holdNarration(hold);
   // A ruled refusal or question is the turn's answer whatever the declaration's wording.
-  if (hold.reason === "attempt-impossible" || hold.reason === "attempt-clarify") return hold.message;
+  if (["attempt-impossible", "attempt-clarify", "attempt-stakes"].includes(hold.reason)) return hold.message;
   // Whose turn it is matters whatever was declared, and a fight may just have started.
   if (hold.reason === "combat-waiting") return hold.message;
   if (!declarationNamesConcreteAction(declaration, presentNpcNames)) return null;
@@ -772,7 +772,7 @@ export function deliberateHoldNarration(
 function checkReceiptProse(value: Extract<NarrationReceipt, { kind: "check" }>): string {
   const subject = value.skill ?? value.ability;
   const difficulty = value.difficulty ? `${value.difficulty} ` : "";
-  return `Your ${subject} check comes to ${value.total} against ${difficulty}DC ${value.dc}: ${value.outcome}.`;
+  return `Your ${subject} check comes to ${value.total} against ${difficulty}DC ${value.dc}: ${(value.outcome as string) === "partial" ? "a narrow success, at a cost" : value.outcome}.`;
 }
 
 /** Receipt-only prose retained for every provider and settings failure lane. */
@@ -1631,7 +1631,8 @@ export function providerNarrationMatchesReceipts(
         includesAny(text, ["advance", "advances", "advanced", "level"])
       );
     if (value.kind === "attempt") {
-      if (!value.check) return true;
+      // A narrow success may read as both: it worked, and something went wrong.
+      if (!value.check || value.check.outcome === "partial") return true;
       const succeeded = includesAny(text, CHECK_SUCCESS_PHRASES);
       const failed = includesAny(text, CHECK_FAILURE_PHRASES);
       return value.check.outcome === "success" ? succeeded || !failed : failed || !succeeded;
@@ -1707,7 +1708,7 @@ function prefixAgreesWithReceipt(text: string, normalized: string, value: Narrat
     return !arrivals.some((target) => mentionsFact(target, value.destination)) && !claimsJourneyEnd(normalized);
   }
   const outcome = value.kind === "check" ? value.outcome : value.kind === "attempt" ? value.check?.outcome : null;
-  if (!outcome) return true;
+  if (!outcome || outcome === "partial") return true;
   return checkStatesOutcome(text, outcome) || !checkStatesOutcome(text, outcome === "success" ? "failure" : "success");
 }
 /**

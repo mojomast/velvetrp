@@ -1,4 +1,13 @@
 import type DatabaseDriver from "better-sqlite3";
+import type { HarmSeverity } from "@velvet/contracts";
+
+/** Share of maximum health, in percent, so a fall hurts a novice and a veteran alike. */
+export const SEVERITY_PERCENT: Record<HarmSeverity, readonly [number, number]> = {
+  minor: [5, 15],
+  moderate: [15, 35],
+  serious: [35, 65],
+  deadly: [65, 120],
+};
 
 export interface ActorPurse {
   currencyCode: string;

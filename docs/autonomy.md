@@ -21,14 +21,22 @@ The attempt lane runs only in a campaign that is not `assisted`. Routine observa
 3. **The planner answers.** It calls an exact tool, submits a ruling, or stops for talk. An exact action beside a ruling wins; a ruling beside a read wins. The deterministic rest and commerce follow-ons also outrank a ruling.
 4. **The fallback ruling.** If the planner answered a concrete action with prose or an unusable ruling, the server makes one more structured call that is forced to answer with `submit_attempt_ruling`. Questions, talk and routine observation never cost a second call. The ruling sees the declaration, the scene, the actor sheet, the player-safe world state and, labelled as private, the GM facts. The ruling is one of `conversation`, `automatic`, `check`, `impossible` or `clarify`, with a summary, a reason, an optional list of steps, a check shape and separate effect lists for success and failure.
 5. **The ruling is saved before any dice are rolled.** A stored ruling is never asked for again, so a resumed turn continues from it.
-6. **The server rolls.** Any model-supplied totals, DCs or modifiers are discarded. An `automatic` ruling uses the success list.
-7. **The effects commit.** The matching effects and the result commit in one transaction. A repeated commit for the same turn replays the stored result.
-8. **Narration.** The narration step receives the attempt receipt and the current world state. A `conversation` ruling commits nothing and falls through to ordinary conversation narration. An `impossible` or `clarify` ruling becomes a hold with its reason.
-9. **New details.** The narration call of an original turn may list up to four new minor details (`newDetails`), recorded as public facts only when that same response supplies the accepted narration. Malformed entries are dropped. It never supersedes an existing fact and never blocks or fails the turn.
+6. **Grave danger is named first.** Below `full` and outside a fight, a ruling that could deal a serious or deadly wound, or any wound that could leave the hero on their last legs, is not rolled yet. The turn ends with what is at stake. "Go ahead", or the same declaration again, rolls that stored ruling on the next turn without another planning call. Anything else, or having moved on, drops it. A declaration that already accepts the danger ("no matter the cost") is not stopped.
+7. **The server rolls.** Any model-supplied totals, DCs or modifiers are discarded. An `automatic` ruling uses the success list.
+8. **The effects commit.** The matching effects and the result commit in one transaction. A repeated commit for the same turn replays the stored result.
+9. **Narration.** The narration step receives the attempt receipt and the current world state. A `conversation` ruling commits nothing and falls through to ordinary conversation narration. An `impossible` or `clarify` ruling becomes a hold with its reason.
+10. **New details.** The narration call of an original turn may list up to four new minor details (`newDetails`), recorded as public facts only when that same response supplies the accepted narration. Malformed entries are dropped. It never supersedes an existing fact and never blocks or fails the turn.
 
 A request re-plans a superseded proposal at most three times, then holds.
 
 If the ruling call fails, times out or returns something unusable, the turn keeps the old hold. The turn is never failed because of it.
+
+## Success, narrow success and failure
+
+- Missing the DC by 1 to 3 is a narrow success, stored as `partial`. Everything in the success list happens, plus one price: the ruling's own `cost`, else the first suitable failure effect with any wound softened, else ten minutes. For a stealthy act with no other price, being noticed is the price.
+- A roll that would kill or capture somebody, or start or end a fight, is won outright or lost. So is every roll made as a combat action.
+- A failure with no effects of its own takes ten minutes.
+- The ruling is given the campaign's session zero limits, whether the planner makes it or the fallback call does.
 
 ## Effects and guardrails
 
@@ -170,4 +178,4 @@ The full contract is in the [API reference](api.md).
 - Caps stop the run at the next call or turn boundary: `--max-calls` (default 120), `--max-tokens` (800000), `--max-usd` (2, estimated), `--max-minutes` (30), and `--turns` (default 30, at most 200).
 - Output is `PATH.md` and `PATH.json` (`--out=PATH`, default under the OS temp directory). They hold GM interventions per 100 turns, the share of declarations with a committed outcome, stated hold reasons, contradictions, invariant violations, the longest run with no state change, model calls and tokens per turn, latency percentiles, and the full transcript. `--keep-data` keeps the temporary database for inspection.
 
-Declarations come from four personas (quest-giver killer, plot ignorer, talker, prankster) in a fixed order. The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.
+Declarations come from seven personas (quest-giver killer, plot ignorer, talker, prankster, daredevil, traveller, thief) in a fixed order. When a turn ends with a warning of danger, the next one is "Go ahead". The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.
