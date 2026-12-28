@@ -2725,6 +2725,7 @@ function publicNarrationContext(repo: Repo & Repository, principalId: string, tu
     }))
     .filter((npc) => npc.entries.length > 0)
     .slice(0, 3);
+  const heroTies = repo.getHeroTies(principalId, turn.campaignId, turn.actorId);
   const npcAttitudes = repo.getNpcOpinions(principalId, turn.campaignId, turn.actorId, presentNpcs);
   return {
     ruleset: snapshot.ruleset,
@@ -2736,6 +2737,7 @@ function publicNarrationContext(repo: Repo & Repository, principalId: string, tu
       presentNpcNames: presentNpcs.map((npc) => npc.name),
       npcKnowledge,
       ...(npcAttitudes.length ? { npcAttitudes } : {}),
+      ...(heroTies ? { heroTies } : {}),
     },
     safety: repo.getSessionZeroSafetyPolicy(principalId, turn.campaignId),
   };

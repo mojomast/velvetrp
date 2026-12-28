@@ -170,6 +170,15 @@ const moneyPay = z.object({ kind: z.literal("money.pay"), amount: z.number().int
 const partyTravel = z.object({ kind: z.literal("party.travel"), destination: text(80) }).strict();
 const moneyGain = z.object({ kind: z.literal("money.gain"), amount: z.number().int().min(1).max(50) }).strict();
 
+/** The player takes on a lasting aim. The steps are the game master's proposal; the server stores and pays them. */
+const goalSet = z
+  .object({ kind: z.literal("goal.set"), title: text(120), steps: z.array(text(160)).min(1).max(4) })
+  .strict();
+const goalStep = z
+  .object({ kind: z.literal("goal.step"), goalId: resourceIdSchema, stepId: resourceIdSchema })
+  .strict();
+const goalDrop = z.object({ kind: z.literal("goal.drop"), goalId: resourceIdSchema }).strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -195,7 +204,7 @@ const immediateEffects = [
   partyTravel,
 ] as const;
 
-/** Effects a scheduled event may carry: everything except scheduling another event. */
+/** Effects a scheduled event may carry: everything except scheduling another event and a hero's own aims. */
 export const scheduledWorldEffectSchema = z.discriminatedUnion("kind", immediateEffects);
 export type ScheduledWorldEffect = z.infer<typeof scheduledWorldEffectSchema>;
 
@@ -209,6 +218,12 @@ const eventSchedule = z
   })
   .strict();
 
-export const worldEffectSchema = z.discriminatedUnion("kind", [...immediateEffects, eventSchedule]);
+export const worldEffectSchema = z.discriminatedUnion("kind", [
+  ...immediateEffects,
+  goalSet,
+  goalStep,
+  goalDrop,
+  eventSchedule,
+]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;
 export const worldEffectListSchema = z.array(worldEffectSchema).max(MAX_WORLD_EFFECTS);

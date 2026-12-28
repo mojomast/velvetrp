@@ -13,6 +13,7 @@ import { actorHealth, actorPurse } from "./actorPurse.js";
 import { companionsOf } from "./partyTravel.js";
 import { followersOf } from "./partyFollowers.js";
 import { keepsakesOf } from "./loot.js";
+import { aimsOf, backgroundOf, tiesOf, type HeroAim, type HeroTies } from "./heroGoals.js";
 import { opinionOf, type NpcOpinion } from "./deeds.js";
 import { publicNameOf } from "./worldStateNames.js";
 
@@ -35,6 +36,10 @@ export interface AttemptContext {
     health: { current: number; max: number } | null;
     money: { amount: number; currency: string } | null;
     conditions: ActorCondition[];
+    /** Who the hero is: the goal, ideal, bond and flaw on their page. */
+    background: HeroTies["background"];
+    /** Lasting aims the player has taken on. */
+    aims: HeroAim[];
   };
   activeClocks: (Named & { filled: number; segments: number; visibility: string })[];
 }
@@ -85,6 +90,8 @@ export interface AttemptRepository {
     actorId: string,
     npcs: readonly { npcId: string; name: string }[],
   ): ({ name: string } & NpcOpinion)[];
+  /** What a hero cares about and works toward, for whoever tells their story; null in an assisted campaign. */
+  getHeroTies(principalId: string, campaignId: string, actorId: string): HeroTies | null;
   getAttemptNarrationReceipt(
     principalId: string,
     campaignId: string,
@@ -210,6 +217,8 @@ export function createAttemptRepository(
           health: actorHealth(db, campaignId, actorId),
           money: purse ? { amount: purse.balance, currency: purse.currency } : null,
           conditions: actorConditions(db, campaignId, actorId),
+          background: backgroundOf(db, campaignId, actorId),
+          aims: aimsOf(db, campaignId, actorId),
         },
         activeClocks: db
           .prepare(
@@ -226,6 +235,10 @@ export function createAttemptRepository(
         const opinion = opinionOf(db, campaignId, npcId, actorId);
         return opinion ? [{ name, ...opinion }] : [];
       });
+    },
+    getHeroTies(principalId, campaignId, actorId) {
+      guard();
+      return isMember(db, principalId, campaignId) ? tiesOf(db, campaignId, actorId) : null;
     },
     getAttemptSecrets(principalId, turnId) {
       guard();

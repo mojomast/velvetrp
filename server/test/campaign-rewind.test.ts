@@ -65,7 +65,7 @@ function world(campaignId: string) {
     ),
     wallets: rows("SELECT actor_id,currency_code,balance_minor FROM rpg_wallets_v25 WHERE campaign_id=? ORDER BY 1,2"),
     stock: rows("SELECT stock_id,available_quantity FROM rpg_shop_stock_v25 WHERE campaign_id=? ORDER BY 1"),
-    quests: rows("SELECT id,status FROM quests WHERE campaign_id=? ORDER BY 1"),
+    quests: rows("SELECT id,status FROM quests WHERE campaign_id=? AND status<>'failed' ORDER BY 1"),
     objectives: rows(
       "SELECT quest_id,objective_id,progress FROM quest_objective_progress_v33 WHERE campaign_id=? ORDER BY 1,2",
     ),
@@ -200,6 +200,7 @@ async function playForward(game: LongrunGame) {
         visibility: "public",
         effects: [],
       },
+      { kind: "goal.set", title: "Rule the ashes", steps: ["Find a throne", "Sit on it"] },
     ]),
   });
 
@@ -346,6 +347,8 @@ describe("campaign rewind", () => {
     expect(restored.json().notRestored.join(" ")).toContain("transcript");
 
     expect(world(campaignId)).toEqual(then);
+    // An aim taken on since then is no longer pursued.
+    expect(query("SELECT status FROM quests WHERE title='Rule the ashes'")).toEqual([{ status: "failed" }]);
     expect(then.presence.some((row) => row.npc_id === victim)).toBe(true);
     expect(query("SELECT 1 FROM world_facts WHERE value_text LIKE '%zanzibar%' AND superseded_at IS NULL")).toEqual([]);
     for (const [name, value] of Object.entries(revisions()))

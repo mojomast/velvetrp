@@ -38,6 +38,14 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 - A failure with no effects of its own takes ten minutes.
 - The ruling is given the campaign's session zero limits, whether the planner makes it or the fallback call does.
 
+## Aims and ties
+
+- When a player commits to something bigger than the scene ("I'm going to take over the docks"), the ruling adds `goal.set` with a title and two or three steps. The server stores it as an active public quest whose id marks it as that hero's own, so it shows in the journal and the objectives list. A hero has at most three open aims.
+- `goal.step` marks a step achieved, in any order and by any means. It is never applied on a failed roll. A step won with a roll pays 25 experience per hero level, and the last one 50 more per level. One ruling pays once, a step reached without a roll pays nothing, and milestone campaigns pay nothing.
+- `goal.drop` gives an aim up. An aim is taken on or given up even when the act it came with fails, because it is the player's choice. Exact quest tools never advance or abandon an aim, and a scheduled event cannot touch one.
+- The goal, ideal, bond and flaw on the hero's character page, and their aims, are given to the ruling, the narrator and the Director. They are told to let the world touch them where it fits, and never to decide what the hero feels or does because of them.
+- Rewinding past the moment an aim was taken on gives it up.
+
 ## Effects and guardrails
 
 A ruling may carry these effects:
@@ -178,4 +186,4 @@ The full contract is in the [API reference](api.md).
 - Caps stop the run at the next call or turn boundary: `--max-calls` (default 120), `--max-tokens` (800000), `--max-usd` (2, estimated), `--max-minutes` (30), and `--turns` (default 30, at most 200).
 - Output is `PATH.md` and `PATH.json` (`--out=PATH`, default under the OS temp directory). They hold GM interventions per 100 turns, the share of declarations with a committed outcome, stated hold reasons, contradictions, invariant violations, the longest run with no state change, model calls and tokens per turn, latency percentiles, and the full transcript. `--keep-data` keeps the temporary database for inspection.
 
-Declarations come from seven personas (quest-giver killer, plot ignorer, talker, prankster, daredevil, traveller, thief) in a fixed order. When a turn ends with a warning of danger, the next one is "Go ahead". The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.
+Declarations come from eight personas (quest-giver killer, plot ignorer, dreamer, talker, prankster, daredevil, traveller, thief) in a fixed order. When a turn ends with a warning of danger, the next one is "Go ahead". The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.

@@ -1,3 +1,4 @@
+import { heroesTies } from "./worldState/heroGoals.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -1383,8 +1384,11 @@ export function createCampaignDmRepository(
         context.visibleWorld.join(" "),
     });
     if (!historicalRecall) throw new CampaignDmConflictError("director recall authority unavailable");
+    // What the heroes care about and work toward; an assisted campaign has none and its context is unchanged.
+    const heroes = heroesTies(db, c);
     const privateContext = {
       context,
+      ...(heroes.length ? { heroes } : {}),
       story: graph,
       preparation: preparationContext,
       evidence,
