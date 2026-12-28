@@ -39,7 +39,7 @@ A ruling may carry these effects:
 - `npc.attitude` for affinity, trust and fear changes of up to 20 points
 - `npc.move` to move an NPC to a location or out of the scene
 - `npc.join` and `npc.leave` for an NPC who travels with the party, or stops
-- `item.take` and `item.gain` for carried mundane items
+- `item.take`, `item.gain` and `item.sell` for carried mundane items; `item.take` can hand something to a companion standing there
 - `clock.create` and `clock.advance`
 - `event.schedule` for a later consequence
 - `time.advance` for elapsed world time
@@ -55,6 +55,10 @@ The guardrails are these:
 - Each effect runs in its own savepoint. An invalid effect is rejected with a reason and the valid effects still apply.
 - An NPC can be made `dead` or `captured` by a ruling only through the success effects of a check. Anywhere else, including inside a scheduled event, the server drops the status.
 - Below `full`, a ruling cannot take an important item: one that is equipped, magical, or priced at 10 gold or more. Every dropped or given item counts as `important-item-loss` in the confirmation policy; this narrower definition applies only to rulings. The catalog records no rarity, so rare items are caught by their magic binding or price. The receipt says the character still has the item and asks the player to drop or give it explicitly. At `full` it is taken.
+- A gained item is matched by its words to an ordinary catalogue item, so a stolen dagger is a dagger in the pack that can be equipped, dropped, given or sold. Magic items are never matched. A label that says the thing is broken, fake or only a part of something is not matched either.
+- What the catalogue does not know becomes a keepsake: a plain public fact on its owner. It has no bonuses, but it is counted, and a ruling can sell it, hand it over or lose it.
+- One ruling can hand over goods worth up to 10 gold for free, up to 50 after a successful check, plus whatever was paid in the same ruling. Anything dearer is refused with a reason. A full pack refuses too.
+- The server sets the price of a sale: half the catalogue price, at least one coin, and one coin for keepsakes. The ruling's own `money.gain` is dropped. Equipped and magical items cannot be sold this way, nobody trades in a fight, and a buyer whose view of the hero is -20 or lower refuses. Below `full`, an item priced at 10 gold or more is sold only when the player's own words name it.
 - The model names how bad a wound is; the server rolls it as a share of maximum health: minor 5-15%, moderate 15-35%, serious 35-65%, deadly 65-120%. A ruling always leaves at least 1 hit point, at every level, so only combat can bring a character down. It cannot change wounds during a fight.
 - Healing and gaining money need the success effects of a check. Healing works once per 60 world minutes, and a gain is at most 50.
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.

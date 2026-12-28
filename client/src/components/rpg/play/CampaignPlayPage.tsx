@@ -2084,6 +2084,7 @@ export function CampaignPlayPage({
               reauthorize={authorizeActorTool}
               onLockChange={setInventoryLocked}
               onStateChange={refreshAfterTool}
+              refreshKey={`${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
               onBack={closeTool}
               onUnavailable={() => setError("Character mechanics are unavailable with your current access.")}
               onOpenCombat={() => openTool("combat")}

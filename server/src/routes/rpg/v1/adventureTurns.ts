@@ -1375,7 +1375,9 @@ function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean;
   const attempts = values.filter((value) => value.kind === "attempt");
   return {
     items: attempts.some((value) =>
-      value.effectKinds.some((kind) => ["item.take", "item.gain", "money.pay", "money.gain"].includes(kind)),
+      value.effectKinds.some((kind) =>
+        ["item.take", "item.gain", "item.sell", "money.pay", "money.gain"].includes(kind),
+      ),
     ),
     dc: attempts.some((value) => value.check !== null),
     travel: attempts.some((value) => value.effectKinds.includes("party.travel")),

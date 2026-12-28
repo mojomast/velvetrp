@@ -111,6 +111,8 @@ export interface RpgCharacterSheetPageProps {
   reauthorize?: () => Promise<boolean>;
   onLockChange?: (locked: boolean) => void;
   onStateChange?: () => void;
+  /** Changes when a turn may have altered what the character carries or owns. */
+  refreshKey?: string;
 }
 
 type ConfirmedResult =
@@ -438,6 +440,7 @@ export function RpgCharacterSheetPage({
   reauthorize,
   onLockChange,
   onStateChange,
+  refreshKey,
 }: RpgCharacterSheetPageProps) {
   const [sheet, setSheet] = useState<CharacterSheetHttpResponse | null>(null);
   const storageKey = markerKey(campaignId, campaignCharacterId || `actor:${controlledActorId ?? ""}`);
@@ -658,6 +661,14 @@ export function RpgCharacterSheetPage({
       shopRequestRef.current += 1;
     };
   }, [actorStorageKey, campaignId, controlledActorId, load, storageKey]);
+
+  // A ruling can add, sell or lose things, so an open sheet re-reads them once the turn moves on.
+  const seenRefreshKey = useRef(refreshKey);
+  useEffect(() => {
+    if (seenRefreshKey.current === refreshKey || phase !== "ready" || !actorId || marker || busyRef.current) return;
+    seenRefreshKey.current = refreshKey;
+    void loadActor(generationRef.current, actorId);
+  }, [actorId, loadActor, marker, phase, refreshKey]);
 
   useEffect(() => {
     if (!correctionFocusPending || phase !== "ready") return;

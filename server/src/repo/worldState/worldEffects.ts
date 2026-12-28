@@ -19,17 +19,29 @@ import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
 import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
 import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
 import { createEncounterRepository } from "../encounterRepo.js";
-import { createInventoryRepository } from "../inventoryRepo.js";
+import { createInventoryRepository, InventoryCapacityError } from "../inventoryRepo.js";
 import { getM15ActorRevision } from "../actorResource/m15Protocol.js";
 import { createNpcPresenceRepository } from "../world/npcPresenceRepo.js";
 import { createWorldWriteRepository, type WorldDependencies } from "../world/worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } from "../world/worldErrors.js";
 import { executeActorTravelInTransaction } from "../world/actorTravelTransaction.js";
-import { knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
+import { companionsOf, knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
 import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
 import { actorHealth, actorPurse } from "./actorPurse.js";
 import { regardFor, spreadNewsInTransaction, witnessDeedInTransaction, witnessesOf, type DeedInput } from "./deeds.js";
+import {
+  EARNED_FIND_GOLD,
+  FREE_FIND_GOLD,
+  isKeepsakeId,
+  keepsakePredicate,
+  keepsakeText,
+  keepsakesOf,
+  namesItem,
+  ordinaryItem,
+  salePrice,
+  worthOf,
+} from "./loot.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export type WorldStateDependencies = WorldDependencies & {
@@ -53,6 +65,8 @@ export interface ApplyWorldEffectsInput {
   effects: readonly WorldEffect[];
   /** What a hero did in plain sight. People who are there judge it once the effects are in. */
   deed?: DeedInput | null;
+  /** A won roll stands behind these effects, so finds may be worth more. */
+  earned?: boolean;
 }
 export interface AppliedWorldEffect {
   effect: WorldEffect;
@@ -213,6 +227,7 @@ const delegated = (db: DatabaseDriver.Database, campaignId: string): boolean =>
 const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "item.take",
   "item.gain",
+  "item.sell",
   "encounter.start",
   "actor.harm",
   "actor.heal",
@@ -240,6 +255,8 @@ const UNSTATED_PAYMENT_LIMIT = 10;
 interface Scope {
   /** Set once this command has moved the party. */
   travelled?: boolean;
+  /** Gold the character may come by in goods for free with this command. */
+  findGold: number;
   db: DatabaseDriver.Database;
   deps: WorldStateDependencies;
   campaignId: string;
@@ -646,59 +663,12 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (!partWays(scope, effect.npcId)) reject("the NPC is not travelling with the party");
       return npc.hidden ? null : `${npc.name} no longer travels with the party`;
     }
-    case "item.take": {
-      const actorId = requireActor(scope);
-      const entry = db
-        .prepare(
-          `SELECT item_pack_id packId,item_pack_version packVersion,item_definition_id definitionId,quantity,equipped
-          FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND entry_id=?`,
-        )
-        .get(campaignId, actorId, effect.itemId) as
-        { packId: string; packVersion: string; definitionId: string; quantity: number; equipped: number } | undefined;
-      if (!entry) return reject("the character does not carry that item");
-      if (effect.quantity > entry.quantity) reject("the character does not carry that many");
-      const item = named(scope, "item", effect.itemId);
-      if (scope.origin === "player-attempt" && !delegated(db, campaignId) && isImportantItem(db, entry))
-        reject(
-          "important items need an explicit drop or gift",
-          `${named(scope, "actor", actorId).name} still has ${item.name}. To part with it, say that you drop it or give it to someone`,
-        );
-      createInventoryRepository(db, scope.deps, () => {}).mutateInventoryForActor(
-        gmPrincipal(scope),
-        campaignId,
-        actorId,
-        {
-          kind: "drop",
-          entryId: effect.itemId,
-          item: {
-            kind: "item",
-            packId: entry.packId,
-            packVersion: entry.packVersion,
-            definitionId: entry.definitionId,
-          },
-          quantity: effect.quantity,
-          expectedRevision: getM15ActorRevision(db, campaignId, actorId),
-          idempotencyKey: `fx:${newId(scope.deps)}`,
-        },
-      );
-      return `${named(scope, "actor", actorId).name} parts with ${item.name}`;
-    }
-    case "item.gain": {
-      const actorId = requireActor(scope);
-      const actor = named(scope, "actor", actorId);
-      const predicate = `carries-${worldSlug(effect.label, 52)}`;
-      const held = activeFact(scope, "actor", actorId, predicate);
-      const quantity = effect.quantity + (held ? Number(/ \(x(\d+)\)$/.exec(held.value)?.[1] ?? 1) : 0);
-      writeFact(scope, {
-        subjectKind: "actor",
-        subjectId: actorId,
-        predicate,
-        value: quantity > 1 ? `${effect.label} (x${quantity})` : effect.label,
-        visibility: "public",
-        significance: "minor",
-      });
-      return `${actor.name} picks up ${effect.label}`;
-    }
+    case "item.take":
+      return effect.toActorId ? handOver(scope, effect, effect.toActorId) : partWith(scope, effect);
+    case "item.sell":
+      return sell(scope, effect);
+    case "item.gain":
+      return gainItem(scope, effect.label, effect.quantity);
     case "clock.create": {
       db.prepare("INSERT INTO world_clocks VALUES(?,?,?,?,0,?,?,0,?,'active',?,?)").run(
         newId(scope.deps),
@@ -890,13 +860,19 @@ function changeHealth(scope: Scope, direction: "harm" | "heal", severity: HarmSe
   return `${name} ${direction === "harm" ? "loses" : "recovers"} ${amount} hit ${amount === 1 ? "point" : "points"} (${health.current + change} of ${health.max} left)`;
 }
 
+/** What the player said on the turn behind an attempt. */
+const declarationOf = (db: DatabaseDriver.Database, turnId: string): string =>
+  (db.prepare("SELECT declaration FROM adventure_turns WHERE id=?").get(turnId) as { declaration: string } | undefined)
+    ?.declaration ?? "";
+
 /** A sum the player did not name, for a player attempt below `full`. */
 function unstatedPrice(scope: Scope, price: number): boolean {
   if (scope.origin !== "player-attempt" || price <= UNSTATED_PAYMENT_LIMIT || delegated(scope.db, scope.campaignId))
     return false;
-  const row = scope.db.prepare("SELECT declaration FROM adventure_turns WHERE id=?").get(scope.sourceId) as
-    { declaration: string } | undefined;
-  const stated: string[] = (row?.declaration ?? "").replace(/(\d),(?=\d{3})/g, "$1").match(/\d+/g) ?? [];
+  const stated: string[] =
+    declarationOf(scope.db, scope.sourceId)
+      .replace(/(\d),(?=\d{3})/g, "$1")
+      .match(/\d+/g) ?? [];
   return !stated.includes(String(price));
 }
 
@@ -930,6 +906,219 @@ function movePurse(scope: Scope, amount: number): string {
     },
   );
   return `${name} ${amount < 0 ? "pays" : "receives"} ${Math.abs(amount)} ${purse.currency} (${purse.balance + amount} left)`;
+}
+
+interface CarriedThing {
+  itemId: string;
+  name: string;
+  quantity: number;
+  /** Null for a keepsake the catalogue does not know. */
+  entry: { packId: string; packVersion: string; definitionId: string; equipped: number } | null;
+}
+
+/** Something the character carries, whether a catalogue item or a keepsake, in at least that number. */
+function carried(scope: Scope, actorId: string, itemId: string, quantity: number): CarriedThing {
+  const { db, campaignId } = scope;
+  let thing: CarriedThing;
+  if (isKeepsakeId(itemId)) {
+    const keepsake = keepsakesOf(db, campaignId, actorId).find((value) => value.id === itemId);
+    if (!keepsake) return reject("the character does not carry that item");
+    thing = { itemId, name: keepsake.label, quantity: keepsake.quantity, entry: null };
+  } else {
+    const entry = db
+      .prepare(
+        `SELECT item_pack_id packId,item_pack_version packVersion,item_definition_id definitionId,quantity,equipped
+        FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND entry_id=?`,
+      )
+      .get(campaignId, actorId, itemId) as
+      { packId: string; packVersion: string; definitionId: string; quantity: number; equipped: number } | undefined;
+    if (!entry) return reject("the character does not carry that item");
+    thing = { itemId, name: named(scope, "item", itemId).name, quantity: entry.quantity, entry };
+  }
+  if (quantity > thing.quantity) reject("the character does not carry that many");
+  return thing;
+}
+
+const itemReference = (entry: { packId: string; packVersion: string; definitionId: string }) => ({
+  kind: "item" as const,
+  packId: entry.packId,
+  packVersion: entry.packVersion,
+  definitionId: entry.definitionId,
+});
+
+/** Changes how many of a keepsake somebody carries; none left ends the fact. */
+function countKeepsake(scope: Scope, actorId: string, label: string, change: number): void {
+  const predicate = keepsakePredicate(worldSlug(label, 52));
+  const held = keepsakesOf(scope.db, scope.campaignId, actorId).find((value) => value.predicate === predicate);
+  const quantity = (held?.quantity ?? 0) + change;
+  if (quantity <= 0) {
+    if (held) supersede(scope, held.factId);
+    return;
+  }
+  writeFact(scope, {
+    subjectKind: "actor",
+    subjectId: actorId,
+    predicate,
+    value: keepsakeText(label, quantity),
+    visibility: "public",
+    significance: "minor",
+  });
+}
+
+/** Removes something from the character's pack. */
+function remove(scope: Scope, actorId: string, thing: CarriedThing, quantity: number): void {
+  const { db, campaignId } = scope;
+  if (!thing.entry) return countKeepsake(scope, actorId, thing.name, -quantity);
+  createInventoryRepository(db, scope.deps, () => {}).mutateInventoryForActor(gmPrincipal(scope), campaignId, actorId, {
+    kind: "drop",
+    entryId: thing.itemId,
+    item: itemReference(thing.entry),
+    quantity,
+    expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+    idempotencyKey: `fx:${newId(scope.deps)}`,
+  });
+}
+
+function partWith(scope: Scope, effect: { itemId: string; quantity: number }): string {
+  const actorId = requireActor(scope);
+  const thing = carried(scope, actorId, effect.itemId, effect.quantity);
+  const { name } = named(scope, "actor", actorId);
+  if (
+    thing.entry &&
+    scope.origin === "player-attempt" &&
+    !delegated(scope.db, scope.campaignId) &&
+    isImportantItem(scope.db, thing.entry)
+  )
+    reject(
+      "important items need an explicit drop or gift",
+      `${name} still has ${thing.name}. To part with it, say that you drop it or give it to someone`,
+    );
+  remove(scope, actorId, thing, effect.quantity);
+  return `${name} parts with ${thing.name}`;
+}
+
+/** Passes something to a hero standing beside the character. It stays in the party, so nothing is lost. */
+function handOver(scope: Scope, effect: { itemId: string; quantity: number }, toActorId: string): string {
+  const { db, campaignId, sessionId } = scope;
+  const actorId = requireActor(scope);
+  const thing = carried(scope, actorId, effect.itemId, effect.quantity);
+  const { name } = named(scope, "actor", actorId);
+  const receiver = companionsOf(db, campaignId, sessionId, actorId).find((companion) => companion.id === toActorId);
+  if (!receiver) return reject("the companion is not here", `${name} still has ${thing.name}`);
+  if (thing.entry?.equipped)
+    reject("an equipped item cannot be handed over", `${name} is still using ${thing.name}; it has to come off first`);
+  if (thing.entry)
+    createInventoryRepository(db, scope.deps, () => {}).mutateInventoryForActor(
+      gmPrincipal(scope),
+      campaignId,
+      actorId,
+      {
+        kind: "gift",
+        recipientActorId: toActorId,
+        entryId: thing.itemId,
+        item: itemReference(thing.entry),
+        quantity: effect.quantity,
+        expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+        idempotencyKey: `fx:${newId(scope.deps)}`,
+      },
+    );
+  else {
+    countKeepsake(scope, actorId, thing.name, -effect.quantity);
+    countKeepsake(scope, toActorId, thing.name, effect.quantity);
+  }
+  return `${name} gives ${thing.name} to ${receiver.name}`;
+}
+
+const isMagical = (scope: Scope, itemId: string): boolean =>
+  Boolean(
+    scope.db
+      .prepare(
+        `SELECT 1 FROM rpg_inventory_entries_v25 entry JOIN rpg_catalog_definitions definition
+          ON definition.pack_id=entry.item_pack_id AND definition.pack_version=entry.item_pack_version
+          AND definition.kind='item' AND definition.definition_id=entry.item_definition_id
+        WHERE entry.campaign_id=? AND entry.entry_id=?
+          AND json_extract(definition.definition_json,'$.mechanics.magic') IS NOT NULL`,
+      )
+      .get(scope.campaignId, itemId),
+  );
+
+/** Sells something at the server's price. Costly things go only when the player's own words name them. */
+function sell(scope: Scope, effect: { itemId: string; quantity: number; npcId: string | null }): string {
+  const { db, campaignId } = scope;
+  const actorId = requireActor(scope);
+  const thing = carried(scope, actorId, effect.itemId, effect.quantity);
+  const { name } = named(scope, "actor", actorId);
+  const kept = `${name} still has ${thing.name}`;
+  if (actorHasActiveEncounter(db, campaignId, actorId)) reject("nobody trades in a fight", kept);
+  if (effect.npcId) {
+    const buyer = named(scope, "npc", effect.npcId);
+    const here = actorLocation(scope, actorId);
+    if (!isNpcAlive(db, campaignId, effect.npcId) || !here || !isPresentAt(scope, effect.npcId, here))
+      reject("the buyer is not here", kept);
+    if (regardFor(db, campaignId, effect.npcId, actorId) <= TRUST_TO_LEAVE)
+      reject(
+        "the buyer refuses to deal with the character",
+        buyer.hidden ? kept : `${buyer.name} will not deal with ${name}`,
+      );
+  }
+  if (thing.entry?.equipped)
+    reject("an equipped item cannot be sold", `${name} is still using ${thing.name}; it has to come off first`);
+  if (thing.entry && isMagical(scope, effect.itemId))
+    reject("magic items are not sold by ruling", `${kept}; nobody here can pay what it is worth`);
+  if (
+    thing.entry &&
+    scope.origin === "player-attempt" &&
+    !delegated(db, campaignId) &&
+    isImportantItem(db, thing.entry) &&
+    !namesItem(declarationOf(db, scope.sourceId), thing.name)
+  )
+    reject("a costly sale must be named by the player", `${kept}. To sell it, say that you sell the ${thing.name}`);
+  const purse = actorPurse(db, campaignId, actorId);
+  if (!purse) return reject("the campaign has no currency");
+  // A keepsake has no price anywhere, and an item the catalogue no longer lists is worth no more.
+  const price = salePrice(worthOf(thing.entry ? ordinaryItem(db, campaignId, thing.name) : null, effect.quantity));
+  remove(scope, actorId, thing, effect.quantity);
+  const settled = movePurse(scope, price);
+  return `${name} sells ${keepsakeText(thing.name, effect.quantity)}. ${settled}`;
+}
+
+/** Adds a find to the pack: the ordinary item it names, or a keepsake when the catalogue has no such thing. */
+function gainItem(scope: Scope, label: string, asked: number): string {
+  const { db, campaignId } = scope;
+  const actorId = requireActor(scope);
+  const { name } = named(scope, "actor", actorId);
+  const item = ordinaryItem(db, campaignId, label);
+  // "A quiver of arrows" is the whole bundle; "arrow", five times, is five.
+  const quantity = item?.plural && asked === 1 ? item.bundle : asked;
+  if (!item) {
+    countKeepsake(scope, actorId, label, quantity);
+    return `${name} picks up ${label}`;
+  }
+  const worth = worthOf(item, quantity);
+  if (worth > scope.findGold)
+    reject(
+      "the find is worth too much",
+      `${name} does not have ${label}: something worth ${worth} gold has to be bought${
+        worth <= EARNED_FIND_GOLD ? " or won with a roll" : ""
+      }`,
+    );
+  scope.findGold -= worth;
+  const inventory = createInventoryRepository(db, scope.deps, () => {});
+  for (let left = quantity; left > 0; left -= item.stackable ? left : 1)
+    try {
+      inventory.grantItemToActor(gmPrincipal(scope), campaignId, actorId, {
+        item: item.reference,
+        stackable: item.stackable,
+        quantity: item.stackable ? left : 1,
+        expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+        idempotencyKey: `fx:${newId(scope.deps)}`,
+      });
+    } catch (error) {
+      if (error instanceof InventoryCapacityError) reject("the pack is full", `${name} cannot carry any more`);
+      throw error;
+    }
+  const known = label.toLowerCase().includes(item.name.toLowerCase());
+  return `${name} picks up ${keepsakeText(label, quantity)}${known ? "" : ` (${item.name})`}`;
 }
 
 /** Takes the party to a place next door, or to one the server creates there. One journey per command. */
@@ -1102,6 +1291,7 @@ export function applyWorldEffectsInTransaction(
       sourceId: input.sourceId,
       effects: input.effects,
       ...(input.deed ? { deed: input.deed } : {}),
+      ...(input.earned ? { earned: true } : {}),
     });
     const stored = storedCommand(db, campaignId, input.idempotencyKey);
     if (stored) {
@@ -1119,6 +1309,8 @@ export function applyWorldEffectsInTransaction(
       commandId: newId(deps),
       sourceId: input.sourceId,
       at: nowOf(deps),
+      // The game master's own gifts have no limit.
+      findGold: origin !== "player-attempt" ? Infinity : input.earned ? EARNED_FIND_GOLD : FREE_FIND_GOLD,
       extra: [],
     };
     const applied: AppliedWorldEffect[] = [];
@@ -1130,6 +1322,8 @@ export function applyWorldEffectsInTransaction(
     // What was bought happens only if it was paid for, so the price is settled first and as one sum.
     const price = input.effects.reduce((sum, effect) => sum + (effect.kind === "money.pay" ? effect.amount : 0), 0);
     if (price > 0) applyEach(scope, [{ kind: "money.pay", amount: price }], applied, rejected);
+    // What is paid for is not a find.
+    if (!rejected.length) scope.findGold += price;
     // Whoever joins does so before the party sets off, or they would be left behind.
     const rest = [
       ...input.effects.filter((effect) => effect.kind === "npc.join"),
@@ -1180,6 +1374,7 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
       commandId: newId(deps),
       sourceId,
       at: nowOf(deps),
+      findGold: Infinity,
       extra: [],
     };
     const applied: AppliedWorldEffect[] = [];

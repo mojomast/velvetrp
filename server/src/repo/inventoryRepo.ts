@@ -76,6 +76,19 @@ export interface InventoryRepository {
     actorId: string,
     input: ActorScopedInventoryCommand,
   ): M15Result<{ inventory: ActorInventory }>;
+  /** Puts catalogue items in a pack for the game master; one stack, or one separate piece. */
+  grantItemToActor(
+    principal: string,
+    campaignId: string,
+    actorId: string,
+    input: {
+      item: { kind: "item"; packId: string; packVersion: string; definitionId: string };
+      stackable: boolean;
+      quantity: number;
+      expectedRevision: number;
+      idempotencyKey: string;
+    },
+  ): M15Result<{ inventory: ActorInventory }>;
 }
 export function createInventoryRepository(
   db: DatabaseDriver.Database,
@@ -443,6 +456,19 @@ export function createInventoryRepository(
   };
   return {
     getActorInventorySnapshot: snapshot,
+    grantItemToActor(principal, campaignId, actorId, input) {
+      const entryId = deps.ids.nextId();
+      return mutate(principal, {
+        type: "add_inventory_item",
+        campaignId,
+        actorId,
+        item: input.stackable
+          ? { kind: "stackable", entryId, item: input.item, quantity: input.quantity }
+          : { kind: "instanced", entryId, item: input.item },
+        expectedRevision: input.expectedRevision,
+        idempotencyKey: input.idempotencyKey,
+      } as InventoryCommand);
+    },
     mutateInventoryForActor(principal, campaignId, actorId, input) {
       const command: InventoryCommand =
         input.kind === "equip"
