@@ -366,10 +366,10 @@ describe("a won plea to come along", () => {
         ) as { result: { check: { outcome: string } } }
       ).result.check.outcome;
     await ask("nearly-impossible");
-    expect(joined()).toHaveLength(outcome() === "success" ? 1 : 0);
+    expect(joined()).toHaveLength(outcome() === "failure" ? 0 : 1);
     for (let tries = 0; tries < 6 && !joined().length; tries += 1) {
       await ask("very-easy");
-      expect(joined()).toHaveLength(outcome() === "success" ? 1 : 0);
+      expect(joined()).toHaveLength(outcome() === "failure" ? 0 : 1);
     }
     expect(joined()).toHaveLength(1);
     await game.app.close();
