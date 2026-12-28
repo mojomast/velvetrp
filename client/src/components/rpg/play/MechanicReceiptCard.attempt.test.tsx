@@ -76,4 +76,10 @@ describe("attempt receipt", () => {
     );
     expect(await screen.findByText("Attempt details could not be displayed.")).toBeTruthy();
   });
+
+  it("says what a narrow success is", async () => {
+    const narrow = { ...attempt, check: { ...attempt.check!, outcome: "partial" } };
+    render(<MechanicReceiptCard campaignId="campaign" links={links} api={apiReturning(narrow)} />);
+    expect(await screen.findByText(/success at a cost/)).toBeTruthy();
+  });
 });

@@ -90,7 +90,11 @@ export function receiptDetail(receipt: CampaignHistoryHttpPublicReceipt): string
   if (receipt.kind === "attempt")
     return [
       receipt.summary,
-      ...(receipt.check ? [`${receipt.check.skill ?? receipt.check.ability} check: ${receipt.check.outcome}.`] : []),
+      ...(receipt.check
+        ? [
+            `${receipt.check.skill ?? receipt.check.ability} check: ${receipt.check.outcome === "partial" ? "success at a cost" : receipt.check.outcome}.`,
+          ]
+        : []),
       ...receipt.effects,
     ].join(" ");
   if (receipt.kind === "travel") return `Travel completed to ${receipt.destination}.`;

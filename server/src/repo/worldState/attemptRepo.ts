@@ -47,7 +47,8 @@ export interface AttemptNarrationReceipt {
     difficulty: string;
     dc: number;
     total: number;
-    outcome: "success" | "failure";
+    /** `partial` is a narrow success that cost something. */
+    outcome: "success" | "partial" | "failure";
   } | null;
   /** Player-safe summaries of committed effects. */
   effects: string[];

@@ -74,6 +74,9 @@ export function isAttemptReceipt(value: unknown): value is AttemptReceipt {
   );
 }
 
+/** A narrow success is stored as `partial`; players read what it means. */
+export const attemptOutcomeLabel = (outcome: string): string => (outcome === "partial" ? "success at a cost" : outcome);
+
 type LoadIdentity = { campaignId: string; api: MechanicReceiptApi; commandId: string };
 type Load = LoadIdentity &
   ({ state: "loading" } | { state: "error" } | { state: "ready"; receipt: Receipt | AttemptReceipt });
@@ -199,7 +202,7 @@ function AttemptBody({ receipt }: { receipt: AttemptReceipt }) {
           <dt>Check</dt>
           <dd>
             {receipt.check.skill ?? receipt.check.ability} ({receipt.check.ability}) · total {receipt.check.total} vs DC{" "}
-            {receipt.check.dc} ({receipt.check.difficulty}) · {receipt.check.outcome}
+            {receipt.check.dc} ({receipt.check.difficulty}) · {attemptOutcomeLabel(receipt.check.outcome)}
           </dd>
         </div>
       )}
@@ -911,7 +914,7 @@ function combatOutcomeLine(outcome: CombatReceipt["outcome"]): string {
 function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
   if ((receipt as { kind?: unknown }).kind === "attempt" && !isAttemptReceipt(receipt)) return "Attempt unavailable.";
   if (isAttemptReceipt(receipt))
-    return `Attempt · ${receipt.summary}${receipt.check ? ` · ${receipt.check.skill ?? receipt.check.ability} DC ${receipt.check.dc} · ${receipt.check.outcome}` : ""}${receipt.effects.length ? ` · ${receipt.effects.join("; ")}` : ""}`;
+    return `Attempt · ${receipt.summary}${receipt.check ? ` · ${receipt.check.skill ?? receipt.check.ability} DC ${receipt.check.dc} · ${attemptOutcomeLabel(receipt.check.outcome)}` : ""}${receipt.effects.length ? ` · ${receipt.effects.join("; ")}` : ""}`;
   if (receipt.kind === "progression")
     return `Progression ${receipt.className} ${receipt.levelBefore}→${receipt.levelAfter}${receipt.features.length ? ` · ${receipt.features.join(", ")}` : ""}${receipt.resources.map((resource) => ` · ${resource.label} ${resource.before}→${resource.after}`).join("")}`;
   if (receipt.kind === "quest-lifecycle")

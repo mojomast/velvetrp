@@ -168,16 +168,35 @@ describe("names taken from a declaration", () => {
     ["I talk to the priest Alwin", "priest Alwin"],
     ["I greet Emily", "Emily"],
     ["I speak with Sister Emily", "Sister Emily"],
+    ["I approach a hooded stranger", "hooded stranger"],
+    ["I approach the surveyor and ask about the ground", "surveyor"],
+    ["I meet Elara by the gate", "Elara"],
+    ["I find the glassblower", "glassblower"],
+    ["I talk quietly to the innkeeper", "innkeeper"],
   ])("%s introduces %s", (text, name) => {
     expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: true, name });
   });
 
-  it.each(["I greet everyone", "I ask him about the road", "I greet the crowd by the gate"])(
-    "%s introduces nobody",
-    (text) => {
-      expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: false, reason: "no-npc-intent" });
-    },
-  );
+  it.each([
+    "I greet everyone",
+    "I ask him about the road",
+    "I greet the crowd by the gate",
+    "I raise my hands and try to talk my way out of this",
+    "I pocket a brass button I find on the floor",
+    "I find my way home",
+    "I find a good spot to hide",
+    "I find the courage to speak",
+    "I talk quietly to myself",
+    "I meet her gaze",
+    "I approach the door",
+    "I approach the old mill carefully",
+    "I ask a question",
+    "I tell a joke",
+    "I visit the market",
+    "I call out into the dark",
+  ])("%s introduces nobody", (text) => {
+    expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: false, reason: "no-npc-intent" });
+  });
 });
 
 describe("freeform npc materialization", () => {

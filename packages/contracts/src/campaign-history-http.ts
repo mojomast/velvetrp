@@ -472,7 +472,7 @@ export const campaignHistoryHttpPublicReceiptSchema = z.discriminatedUnion("kind
           difficulty: z.string().trim().min(1).max(40),
           dc: z.number().int().min(1).max(40),
           total: z.number().int().min(-20).max(60),
-          outcome: z.enum(["success", "failure"]),
+          outcome: z.enum(["success", "partial", "failure"]),
         })
         .strict()
         .nullable(),

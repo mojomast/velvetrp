@@ -28,11 +28,12 @@ import { executeActorTravelInTransaction } from "../world/actorTravelTransaction
 import { companionsOf, knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
 import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
-import { actorHealth, actorPurse } from "./actorPurse.js";
+import { SEVERITY_PERCENT, actorHealth, actorPurse } from "./actorPurse.js";
 import { regardFor, spreadNewsInTransaction, witnessDeedInTransaction, witnessesOf, type DeedInput } from "./deeds.js";
 import {
   EARNED_FIND_GOLD,
   FREE_FIND_GOLD,
+  isKeepsakeFact,
   isKeepsakeId,
   keepsakePredicate,
   keepsakeText,
@@ -237,13 +238,6 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "npc.join",
 ]);
 
-/** Share of maximum health, in percent, so a fall hurts a novice and a veteran alike. */
-const SEVERITY_PERCENT: Record<HarmSeverity, readonly [number, number]> = {
-  minor: [5, 15],
-  moderate: [15, 35],
-  serious: [35, 65],
-  deadly: [65, 120],
-};
 /** The longest a ruling may let time pass while the character is in a fight. */
 const FIGHT_MINUTES = 5;
 /** World minutes before a ruling can patch the same character up again. */
@@ -585,6 +579,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
   const { db, campaignId } = scope;
   switch (effect.kind) {
     case "fact.set": {
+      if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       return effect.visibility === "gm" || subject.hidden
@@ -592,6 +587,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         : `${subject.name}: ${effect.predicate.replaceAll("-", " ")} - ${effect.value}`;
     }
     case "fact.retract": {
+      if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
@@ -860,10 +856,18 @@ function changeHealth(scope: Scope, direction: "harm" | "heal", severity: HarmSe
   return `${name} ${direction === "harm" ? "loses" : "recovers"} ${amount} hit ${amount === 1 ? "point" : "points"} (${health.current + change} of ${health.max} left)`;
 }
 
-/** What the player said on the turn behind an attempt. */
+/** What the player said on the turn behind an attempt, with the words a "go ahead" refers back to. */
 const declarationOf = (db: DatabaseDriver.Database, turnId: string): string =>
-  (db.prepare("SELECT declaration FROM adventure_turns WHERE id=?").get(turnId) as { declaration: string } | undefined)
-    ?.declaration ?? "";
+  (
+    db
+      .prepare(
+        `SELECT declaration FROM adventure_turns WHERE id=@turnId OR id=(
+          SELECT json_extract(ruling_json,'$.accepts') FROM turn_attempt_executions WHERE turn_id=@turnId)`,
+      )
+      .all({ turnId }) as { declaration: string }[]
+  )
+    .map((row) => row.declaration)
+    .join(" ");
 
 /** A sum the player did not name, for a player attempt below `full`. */
 function unstatedPrice(scope: Scope, price: number): boolean {

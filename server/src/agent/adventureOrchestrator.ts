@@ -110,6 +110,7 @@ import {
   recordAttemptRuling,
   usablePlannerRuling,
   resolveAttempt,
+  settleAcceptedStakes,
   settleStoredAttempt,
   type AttemptOutcome,
 } from "../autonomy/attemptResolver.js";
@@ -1090,7 +1091,7 @@ function attemptResult(repository: Repository, turnId: string, outcome: AttemptO
     turn: privateTurn(repository, turnId),
     outcome: outcome.kind === "committed" ? "mechanics-committed" : "completed",
     limitations: ADVENTURE_TOOL_LIMITATIONS,
-    ...(outcome.kind === "impossible" || outcome.kind === "clarify"
+    ...(outcome.kind === "impossible" || outcome.kind === "clarify" || outcome.kind === "stakes"
       ? {
           hold: {
             reason: `attempt-${outcome.kind}` as const,
@@ -1754,6 +1755,7 @@ export interface AdventureHold {
     | "combat-waiting"
     | "attempt-impossible"
     | "attempt-clarify"
+    | "attempt-stakes"
     | "campaign-over-for-character";
   message: string;
   suggestedNextStep: string | null;
@@ -2809,6 +2811,11 @@ export async function orchestrateAdventureTurn(
   ) {
     const unknownPerson = resolveUnknownPersonDeclaration(repository, turn, autonomous);
     if (unknownPerson) return unknownPerson;
+  }
+  // "Go ahead" after a warning rolls the ruling already made; there is nothing left to plan.
+  if (autonomous) {
+    const accepted = settleAcceptedStakes(repository, turn);
+    if (accepted) return attemptResult(repository, turn.turnId, accepted);
   }
   let provider: ProviderSettings;
   let harness: HarnessSettings;

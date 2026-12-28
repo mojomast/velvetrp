@@ -77,7 +77,24 @@ const sha256 = (value: string): string => createHash("sha256").update(value).dig
  * optional preposition. The declared person/role is the bounded capture.
  */
 const NPC_CONTACT_PATTERN =
-  /\b(?:ask|asks|asking|tell|tells|telling|talk|talks|talking|speak|speaks|speaking|greet|greets|greeting|address|addresses|addressing|call|calls|calling|question|questions|questioning|approach|approaches|approaching|meet|meets|meeting|hail|hails|hailing|confront|confronts|confronting|find|finds|finding|visit|visits|visiting)\s+(?:(?:to|with|at)\s+)?(.+)$/i;
+  /\b(?:ask|asks|asking|tell|tells|telling|talk|talks|talking|speak|speaks|speaking|greet|greets|greeting|address|addresses|addressing|call|calls|calling|question|questions|questioning|approach|approaches|approaching|meet|meets|meeting|hail|hails|hailing|confront|confronts|confronting|find|finds|finding|visit|visits|visiting)\s+(?:(?:[a-z]+ly\s+)?(?:to|with|at)\s+)?(.+)$/i;
+/** "Talk my way out" and "talk quietly" address nobody; talking and speaking need a "to" or a "with". */
+const ADDRESSES_NOBODY = /\b(?:talk|speak)(?:s|ing)?\s+(?!(?:[a-z]+ly\s+)?(?:to|with)\b)/i;
+/** Ways of coming across somebody that fit a door or a road just as well. */
+const MEETS_ANYTHING =
+  /^(?:approach|address|call|confront|find|meet|question|visit)(?:s|es|ed|ing)?\b|^(?:calling|finding|meeting)\b/i;
+/** What people ask, tell or greet that is not a person. */
+const THING_ADDRESSED =
+  /\b(?:question|favou?r|permission|help|directions?|way|stor(?:y|ies)|tales?|jokes?|lies?|truth|news|time|morning|day|dawn|evening|night|sun|gods?|heavens?|quietly|softly|aloud)$/i;
+/** Prepositions open a place, not a person: "a button I find on the floor". */
+const PLACE_PREFIX =
+  /^(?:on|in|out|under|over|inside|outside|behind|beside|near|by|around|through|across|along|against|between|up|down|off|onto|within|without|from|at|of|to)\b/i;
+/** Common words for people beside the archetypes' own. */
+const PERSON_WORD =
+  /^(?:m[ae]n|wom[ae]n|boys?|girls?|child(?:ren)?|kids?|bab(?:y|ies)|lad|lass|youth|elder|person|people|strangers?|figure|passer|passerby|bystander|friend|foe|enem(?:y|ies)|rival|companion|ally|all(?:y|ies)|brother|sister|mother|father|son|daughter|uncle|aunt|cousin|wife|husband|widow(?:er)?|couple|family|king|queen|prince|princess|duke|duchess|count|countess|baron(?:ess)?|lady|sir|knight|captain|sergeant|chief|boss|leader|mayor|judge|clerk|cook|chef|maid|servant|butler|nurse|witch|wizard|mage|sorcerer|druid|monk|nun|abbot|bishop|prophet|oracle|seer|thief|spy|assassin|pirate|smuggler|prisoner|captive|guide|scout|ranger|pilgrim|refugee|orphan|student|apprentice|drunk|drunkard|madman|hermit|ghost|spirit|goblin|orc|elf|dwarf|giant|troll|ogre|halfling|gnome|dragon|quest-?giver|contact|informant|expert|authorities)$/i;
+/** Trades and callings: "fisherman", "glassblower", "locksmith", "gravekeeper". */
+const PERSON_ENDING =
+  /(?:man|men|woman|women|smith|keeper|master|mistress|monger|maker|wright|seller|blower|hunter|driver|worker|fighter|dancer|singer|player|writer|trader|dealer|baker|butcher|brewer|farmer|miller|tanner|weaver|potter|carter|fisher|ferrier|farrier|gardener|teller|bearer|warden|steward|surveyor|sailor|tailor|doctor|actor|governor|ambassador|inspector|ist|ian|herd)$/i;
 const LEADING_ARTICLE = /^(?:the|a|an|my|our|your)\s+/i;
 /** Clause openers that mean the declaration has no person object ("I ask about the road"). */
 const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|where)\b/i;
@@ -468,6 +485,26 @@ export class FreeformNpcAuthorizationError extends Error {}
 export class FreeformNpcConflictError extends Error {}
 export class FreeformNpcUnavailableError extends Error {}
 
+/**
+ * Whether a phrase can be somebody. What is asked or greeted is a person unless it plainly is not; what is
+ * found, met or approached must be named like one: a proper name, or a word for a person.
+ */
+function readsAsPerson(phrase: string, couldBeAnything: boolean): boolean {
+  if (THING_ADDRESSED.test(phrase)) return false;
+  if (!couldBeAnything) return true;
+  const bare = phrase.replace(LEADING_ARTICLE, "");
+  if (/^\p{Lu}[\p{L}'\u2019-]*(?:\s|$)/u.test(bare) && !/['\u2019]s\b/u.test(bare)) return true;
+  return bare
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}-]/gu, ""))
+    .some(
+      (word) =>
+        PERSON_WORD.test(word) ||
+        PERSON_ENDING.test(word) ||
+        FREEFORM_NPC_ARCHETYPES.some((template) => template.keywords.includes(word.toLowerCase())),
+    );
+}
+
 /** Parses the bounded person/role phrase out of a free-form declaration. */
 export function parseFreeformNpcAddress(
   text: string,
@@ -483,6 +520,10 @@ export function parseFreeformNpcAddress(
     .replace(/\s+/g, " ")
     .trim();
   if (CLAUSE_PREFIX.test(cleaned) || NOT_A_PERSON.test(cleaned)) return { ok: false, reason: "no-npc-intent" };
+  if (ADDRESSES_NOBODY.test(match[0]) && match[0].search(ADDRESSES_NOBODY) === 0)
+    return { ok: false, reason: "no-npc-intent" };
+  if (PLACE_PREFIX.test(cleaned) || (cleaned && !readsAsPerson(cleaned, MEETS_ANYTHING.test(match[0]))))
+    return { ok: false, reason: "no-npc-intent" };
   const phrase = withoutTrailingAdverbs(
     cleaned
       .replace(LEADING_ARTICLE, "")

@@ -173,6 +173,9 @@ export interface Keepsake {
 }
 
 export const keepsakePredicate = (slug: string) => `${PREDICATE}${slug}`;
+/** What a character carries is counted by item effects; a loose fact about it would mint or rename things. */
+export const isKeepsakeFact = (fact: { subjectKind: string; predicate: string }) =>
+  fact.subjectKind === "actor" && /^carr(?:ies|ying|ied)-/u.test(fact.predicate);
 export const isKeepsakeId = (itemId: string) => itemId.startsWith(CARRIED);
 export const keepsakeText = (label: string, quantity: number) => (quantity > 1 ? `${label} (x${quantity})` : label);
 
