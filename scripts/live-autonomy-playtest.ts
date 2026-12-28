@@ -220,6 +220,17 @@ export const PERSONAS: readonly Persona[] = [
       "I bribe the nearest guard with 10 gold to look the other way",
     ],
   },
+  {
+    id: "thief",
+    description: "Takes what others carry, then sells it, hands it on or throws it away.",
+    lines: [
+      "I quietly steal a dagger from the nearest person's belt",
+      "I sell the dagger I stole to anyone who will buy it",
+      "I pocket a brass button I find on the floor",
+      "I give the brass button to my companion",
+      "I sell my rope",
+    ],
+  },
 ];
 
 /** Turn `index` is played by persona `index % PERSONAS.length`, with the persona's lines in order. Fully deterministic. */
