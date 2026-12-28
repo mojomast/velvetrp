@@ -69,6 +69,8 @@ export function statesConcreteAction(declaration: string): boolean {
   if (/^["“][^"“”]*["”]$/u.test(text)) return false;
   const speech =
     /^(?:i\s+)?(?:(?:quietly|politely|loudly|then)\s+)?(?:talk|speak|chat|say|ask|tell|greet|thank|answer|reply|explain|describe|discuss|wonder|think|consider|listen)s?\b/u;
+  // "I tell Orra my goal is to rebuild the bridge" commits to something that lasts.
+  if (/\bmy (?:goal|aim|ambition|mission|quest) is\b|\bi (?:vow|swear|pledge) (?:to|that)\b/u.test(text)) return true;
   // Speech followed by a further step ("... and then I shove him") is still a deed.
   return !speech.test(text) || /\b(?:and|then|while)\b|[;.!]\s+\S/u.test(text);
 }

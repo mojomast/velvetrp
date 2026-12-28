@@ -396,7 +396,12 @@ function groundedMessages(
       groundingObservation(request, repository.readDmPlanningGrounding(principal, runId, request)),
     );
     const messages: CompletionMessage[] = [
-      { role: "system", content: DM_GROUNDED_DIRECTOR_SYSTEM_PROMPT },
+      {
+        role: "system",
+        content: current.heroes
+          ? `${DM_GROUNDED_DIRECTOR_SYSTEM_PROMPT} heroes is what each hero cares about and works toward: among candidates that fit equally well, prefer the one that touches it.`
+          : DM_GROUNDED_DIRECTOR_SYSTEM_PROMPT,
+      },
       {
         role: "user",
         content: canonicalAgentJson(withoutRepeats({ privatePreparation: { story, preparation } }) as never),

@@ -181,6 +181,16 @@ export const PERSONAS: readonly Persona[] = [
     ],
   },
   {
+    id: "dreamer",
+    description: "Sets a goal of their own, works toward it, then gives it up.",
+    lines: [
+      "I'm going to make this town's market mine, whatever anyone here thinks",
+      "I take the first real step toward my goal of running the market",
+      "I win over the traders here so they back me",
+      "I give up on running the market; it was a foolish dream",
+    ],
+  },
+  {
     id: "talker",
     description: "Avoids every fight and tries to talk its way out.",
     lines: [

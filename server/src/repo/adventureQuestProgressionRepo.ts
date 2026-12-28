@@ -1,3 +1,4 @@
+import { AIM_QUEST_PREFIX } from "./quest/questReadRepo.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -196,7 +197,7 @@ function questSpecs(db: DatabaseDriver.Database, value: Scope): Spec[] {
     LEFT JOIN quest_rewards reward ON reward.campaign_id=quest.campaign_id AND reward.quest_id=quest.id
     LEFT JOIN quest_reward_definitions_v33 reward_definition ON reward_definition.campaign_id=reward.campaign_id AND reward_definition.quest_id=reward.quest_id AND reward_definition.reward_id=reward.id AND reward_definition.visibility='public'
     LEFT JOIN quest_reward_claims_v33 claim ON claim.campaign_id=reward.campaign_id AND claim.quest_id=reward.quest_id AND claim.reward_id=reward.id
-    WHERE quest.campaign_id=? AND (quest.status<>'completed' OR reward.id IS NULL OR reward_definition.reward_id IS NOT NULL) AND claim.reward_id IS NULL
+    WHERE quest.campaign_id=? AND quest.id NOT LIKE '${AIM_QUEST_PREFIX}%' AND (quest.status<>'completed' OR reward.id IS NULL OR reward_definition.reward_id IS NOT NULL) AND claim.reward_id IS NULL
     ORDER BY quest.sort_order,quest.id,reward.created_at,reward.id`,
     )
     .all(value.campaignId) as any[];

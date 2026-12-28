@@ -179,7 +179,7 @@ describe("a deed done in front of people", () => {
       const outcome = query<{ outcome: string }>(
         "SELECT json_extract(result_json,'$.result.check.outcome') outcome FROM turn_attempt_executions ORDER BY rowid DESC LIMIT 1",
       )[0]!.outcome;
-      if (outcome === "success") {
+      if (outcome !== "failure") {
         unseen += 1;
         expect(g.trust(crane)).toBe(before);
       } else {

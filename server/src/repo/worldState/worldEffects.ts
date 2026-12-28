@@ -43,6 +43,7 @@ import {
   salePrice,
   worthOf,
 } from "./loot.js";
+import { giveUpAim, reachStep, takeOnAim, type GoalScope } from "./heroGoals.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export type WorldStateDependencies = WorldDependencies & {
@@ -236,6 +237,9 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "money.gain",
   "party.travel",
   "npc.join",
+  "goal.set",
+  "goal.step",
+  "goal.drop",
 ]);
 
 /** The longest a ruling may let time pass while the character is in a fight. */
@@ -251,6 +255,8 @@ interface Scope {
   travelled?: boolean;
   /** Gold the character may come by in goods for free with this command. */
   findGold: number;
+  /** Whether progress toward an aim still earns experience: a won roll does, once. */
+  aimPays: boolean;
   db: DatabaseDriver.Database;
   deps: WorldStateDependencies;
   campaignId: string;
@@ -665,6 +671,15 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return sell(scope, effect);
     case "item.gain":
       return gainItem(scope, effect.label, effect.quantity);
+    case "goal.set":
+      return takeOnAim(goalScope(scope), heroName(scope), effect.title, effect.steps);
+    case "goal.step": {
+      const told = reachStep(goalScope(scope), heroName(scope), effect.goalId, effect.stepId, scope.aimPays);
+      scope.aimPays = false;
+      return told;
+    }
+    case "goal.drop":
+      return giveUpAim(goalScope(scope), heroName(scope), effect.goalId);
     case "clock.create": {
       db.prepare("INSERT INTO world_clocks VALUES(?,?,?,?,0,?,?,0,?,'active',?,?)").run(
         newId(scope.deps),
@@ -911,6 +926,18 @@ function movePurse(scope: Scope, amount: number): string {
   );
   return `${name} ${amount < 0 ? "pays" : "receives"} ${Math.abs(amount)} ${purse.currency} (${purse.balance + amount} left)`;
 }
+
+const heroName = (scope: Scope): string => named(scope, "actor", requireActor(scope)).name;
+const goalScope = (scope: Scope): GoalScope => ({
+  db: scope.db,
+  deps: scope.deps,
+  campaignId: scope.campaignId,
+  actorId: requireActor(scope),
+  gm: gmPrincipal(scope),
+  at: scope.at,
+  newId: () => newId(scope.deps),
+  reject,
+});
 
 interface CarriedThing {
   itemId: string;
@@ -1315,6 +1342,7 @@ export function applyWorldEffectsInTransaction(
       at: nowOf(deps),
       // The game master's own gifts have no limit.
       findGold: origin !== "player-attempt" ? Infinity : input.earned ? EARNED_FIND_GOLD : FREE_FIND_GOLD,
+      aimPays: input.earned ?? false,
       extra: [],
     };
     const applied: AppliedWorldEffect[] = [];
@@ -1379,6 +1407,7 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
       sourceId,
       at: nowOf(deps),
       findGold: Infinity,
+      aimPays: false,
       extra: [],
     };
     const applied: AppliedWorldEffect[] = [];

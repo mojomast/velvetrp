@@ -2,6 +2,9 @@ import type DatabaseDriver from "better-sqlite3";
 
 type Database = DatabaseDriver.Database;
 
+/** Starts the id of a quest that is a hero's own aim. A ruling moves those, never an exact quest tool. */
+export const AIM_QUEST_PREFIX = "aim:";
+
 /** A campaign storyline used to group related quests. */
 export interface Storyline {
   id: string;

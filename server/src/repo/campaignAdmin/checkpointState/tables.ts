@@ -174,7 +174,15 @@ export const TABLE_DOMAINS: readonly TableDomain[] = [
     extra: "delete",
     touch: touchUpdated,
   },
-  { table: "quests", key: ["id"], state: ["status"], extra: "keep", touch: touchUpdated },
+  // A quest that did not exist yet cannot be taken back out of the journal, so it is given up.
+  {
+    table: "quests",
+    key: ["id"],
+    state: ["status"],
+    extra: () => ({ status: "failed" }),
+    neutral: (row) => row.status === "failed",
+    touch: touchUpdated,
+  },
   {
     table: "quest_objective_progress_v33",
     key: ["quest_id", "objective_id"],

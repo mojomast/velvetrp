@@ -1,3 +1,4 @@
+import { AIM_QUEST_PREFIX } from "./questReadRepo.js";
 import { createHash, randomUUID } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -677,6 +678,7 @@ export function createQuestDomainRepository(
       JOIN quest_objectives_v33 objective ON objective.campaign_id=quest.campaign_id AND objective.quest_id=quest.id
       JOIN quest_objective_progress_v33 progress USING(campaign_id,quest_id,objective_id)
       WHERE quest.campaign_id=? AND quest.status='active' AND quest_definition.visibility='public'
+        AND quest.id NOT LIKE '${AIM_QUEST_PREFIX}%'
         AND objective.visibility='public' AND progress.progress<objective.target_progress
         AND NOT EXISTS(SELECT 1 FROM quest_objective_dependencies_v33 dependency
           JOIN quest_objective_progress_v33 dependency_progress ON dependency_progress.campaign_id=dependency.campaign_id

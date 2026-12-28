@@ -3,6 +3,7 @@ import {
   attemptRulingSchema,
   canonicalAgentJson,
   worldEffectSchema,
+  MAX_WORLD_EFFECTS,
   type AttemptRuling,
   type PrivateAdventureTurn,
   type ScheduledWorldEffect,
@@ -216,10 +217,16 @@ const RULING_RULES = [
     '{"kind":"condition.clear","actorId","condition"} the condition is cured',
     '{"kind":"party.travel","destination":"place name"} the acting character and their companions go there now; it takes an hour. Use the exact name of a reachable location when one fits; otherwise give a short plain name and the server creates the place, so a place missing from the scene data is never a reason to stay',
     '{"kind":"money.pay","amount"} the acting character hands over whole coins',
+    '{"kind":"goal.set","title","steps":["2 or 3 short steps"]} the acting character takes on a lasting aim of their own',
+    '{"kind":"goal.step","goalId","stepId"} an open step of one of actor.aims is now truly achieved',
+    '{"kind":"goal.drop","goalId"} the player says the character gives that aim up',
     '{"kind":"money.gain","amount":1-50} the acting character receives coins; only in effectsOnSuccess of a check',
   ].join("\n"),
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
   "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
+  "actor.aims are goals the player set for the character. When the player commits to something bigger than this scene, such as taking over the docks, finding a lost sister or becoming guildmaster, that is never mere talk: rule automatic with goal.set, or add it to the ruling of what they do right now. Title it in a few words close to the player's. Give two or three concrete steps that can be seen to be done, that take real effort or risk and that could be done in more than one way; the last one achieves the aim. Never set an aim for a passing wish, for what this one act already settles or for one already in actor.aims.",
+  "When an act truly accomplishes an open step, add goal.step to effectsOnSuccess, even when it was done in a way nobody foresaw; getting closer is not enough. When the scene shows that a step was already achieved earlier, for example in a fight, add goal.step to this ruling too. Aims never limit the player, who may ignore them.",
+  "actor.background is who the character is. Where it fits the act, let the people, trouble and chances you bring in touch it or an aim. Never force it, and never decide what the character feels or does because of it.",
   "towardCharacter is how a present person regards the acting character and which of their deeds they remember. Let it decide what they will do: the distrustful and hostile refuse favours, trade and secrets or make the check hard, the friendly make it easier, and the afraid give way.",
   "Danger has a price: when an act can hurt the character, put actor.harm, a condition or both in effectsOnFailure, or in effectsOnSuccess when even success hurts. During a fight leave wounds to combat, and let nobody sleep, dine or pass more than a few minutes.",
   "Any deal, bribe, fee, gift or bet that costs money needs money.pay with the amount, in both lists if the money is gone either way. When the player says they pay an amount, that act includes handing it over: an ordinary purchase is automatic with money.pay, and a bribe is a check with money.pay in effectsOnSuccess. If the character cannot pay, none of the other effects happen.",
@@ -240,7 +247,7 @@ const PLANNER_AUTHORITY = [
   [
     "You are also the game master for this declaration, and the player may try anything. Choose exactly one:",
     "1. An advertised exact candidate or legal combat action does what the player is doing: call that tool. Exact tools always win over a ruling.",
-    "2. The declaration is only talk, a question or routine observation that changes nothing: call no tool. Anything the character does with their body, hands or money is choice 3.",
+    "2. The declaration is only talk, a question or routine observation that changes nothing: call no tool. Committing to a lasting aim, or giving one up, is choice 3. Anything the character does with their body, hands or money is choice 3.",
     "3. Anything else, including any physical act, payment or journey, even one tried before: call submit_attempt_ruling exactly once. Never answer a concrete action with prose or a silent hold, never state a roll nobody made, and never hand the decision back to the player; rule on its most likely meaning.",
     "The scene and private facts are already supplied, so do not call a read tool when they decide the matter.",
   ].join("\n"),
@@ -359,6 +366,7 @@ function playerTexts(effect: WorldEffect): string[] {
     return effect.visibility === "public" ? [effect.value, effect.predicate.replaceAll("-", " ")] : [];
   if (effect.kind === "item.gain") return [effect.label];
   if (effect.kind === "party.travel") return [effect.destination];
+  if (effect.kind === "goal.set") return [effect.title];
   if (effect.kind === "clock.create") return effect.visibility === "public" ? [effect.name, effect.onCompleteText] : [];
   if (effect.kind === "event.schedule") return effect.visibility === "public" ? [effect.summary] : [];
   return [];
@@ -374,6 +382,11 @@ function discreetEffects(
   succeededCheck: boolean,
 ): WorldEffect[] {
   return effects.flatMap((effect): WorldEffect[] => {
+    // One step that says too much does not cost the player their aim.
+    if (effect.kind === "goal.set") {
+      const steps = effect.steps.filter((step) => !revealed(step, secrets).length);
+      return steps.length && !revealed(effect.title, secrets).length ? [{ ...effect, steps }] : [];
+    }
     const leaked = playerTexts(effect).flatMap((text) => revealed(text, secrets));
     const discovery =
       succeededCheck &&
@@ -522,6 +535,14 @@ function withRecruit(
 /** Skills whose success means nobody noticed. */
 const UNSEEN = /^(?:stealth|sleight[\s_-]of[\s_-]hand)$/iu;
 
+/** An aim is the player's choice, whatever the dice say; a step is reached only by succeeding. */
+function aimEffects(ruling: AttemptRuling, chosen: readonly WorldEffect[], failed: boolean): WorldEffect[] {
+  if (!failed) return [...chosen];
+  const aims = ruling.effectsOnSuccess.filter((effect) => effect.kind === "goal.set" || effect.kind === "goal.drop");
+  const kept = chosen.filter((effect) => !effect.kind.startsWith("goal."));
+  return [...kept.slice(0, MAX_WORLD_EFFECTS - aims.length), ...aims];
+}
+
 /** What whoever is there makes of the act: a judged deed, or just the sight of somebody trying their luck. */
 function seenDeed(
   ruling: AttemptRuling,
@@ -531,8 +552,8 @@ function seenDeed(
   fighting: boolean,
 ): DeedInput | null {
   const succeeded = check?.outcome === "success" || check?.outcome === "partial";
-  // Only a clean success goes unnoticed.
-  if (check?.outcome === "success" && UNSEEN.test(ruling.check?.skill?.trim() ?? "")) return null;
+  // A narrow success is unnoticed too: its price is the one the player is told of.
+  if (succeeded && UNSEEN.test(ruling.check?.skill?.trim() ?? "")) return null;
   // The fight was judged when it began; blows and threats inside it are only more of the same.
   const deed = fighting && ["violence", "threat"].includes(ruling.deed?.kind ?? "") ? null : ruling.deed;
   // A kindness that comes to nothing moves nobody.
@@ -581,17 +602,18 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         const narrow = Boolean(rolled && !stored.combat && isNearMiss(ruling, rolled));
         const check = rolled && narrow ? { ...rolled, outcome: "partial" as const } : rolled;
         const chosen = narrow
-          ? narrowSuccessEffects(ruling, UNSEEN.test(ruling.check?.skill?.trim() ?? ""))
+          ? narrowSuccessEffects(ruling)
           : check?.outcome !== "failure"
             ? ruling.effectsOnSuccess
             : stored.combat
               ? ruling.effectsOnFailure
               : failureEffects(ruling);
         const succeeded = ruling.kind === "check" && check?.outcome !== "failure";
+        const own = aimEffects(ruling, chosen, check?.outcome === "failure");
         // The server pays for a sale itself, so the same ruling cannot be paid for it twice.
         const sale = chosen.some((effect) => effect.kind === "item.sell");
         const inScene = sceneEffects(
-          sale ? chosen.filter((effect) => effect.kind !== "money.gain") : chosen,
+          sale ? own.filter((effect) => effect.kind !== "money.gain") : own,
           turn.actorId,
           present,
         );
