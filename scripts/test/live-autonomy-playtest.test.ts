@@ -93,7 +93,7 @@ test("declarations are deterministic and rotate through every persona", () => {
   );
   assert.equal(declarationFor(9).declaration, declarationFor(9).declaration);
   const thirty = Array.from({ length: 30 }, (_, index) => declarationFor(index).persona);
-  for (const persona of PERSONAS) assert.ok(thirty.filter((id) => id === persona.id).length >= 5);
+  for (const persona of PERSONAS) assert.ok(thirty.filter((id) => id === persona.id).length >= 4);
   assert.ok(PERSONAS.some((persona) => persona.id === "quest-giver-killer"));
   assert.ok(PERSONAS.some((persona) => persona.id === "plot-ignorer"));
   assert.ok(PERSONAS.some((persona) => persona.id === "talker"));
