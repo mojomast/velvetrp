@@ -263,8 +263,18 @@ it("a companion standing there can be handed a thing", async () => {
   const given = await f.act("I hand both over", [
     { kind: "item.take", itemId: "carried:brass-button", quantity: 1, toActorId: friend!.id },
     { kind: "item.take", itemId: dagger, quantity: 1, toActorId: friend!.id },
+    // The model sometimes notes the gift down as well, which would rename or duplicate it.
+    {
+      kind: "fact.set",
+      subjectKind: "actor",
+      subjectId: friend!.id,
+      predicate: "carries-brass-button",
+      value: "brass button, given by Tessel",
+      visibility: "public",
+      significance: "minor",
+    },
   ]);
-  expect(given.refused).toEqual([]);
+  expect(given.refused).toEqual(["belongings change only through item effects"]);
   expect(f.keepsakes()).toEqual([]);
   expect(f.keepsakes(friend!.id)).toEqual(["brass button"]);
   expect(f.pack().some((entry) => entry.id === dagger)).toBe(false);

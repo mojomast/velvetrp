@@ -33,6 +33,7 @@ import { regardFor, spreadNewsInTransaction, witnessDeedInTransaction, witnesses
 import {
   EARNED_FIND_GOLD,
   FREE_FIND_GOLD,
+  isKeepsakeFact,
   isKeepsakeId,
   keepsakePredicate,
   keepsakeText,
@@ -585,6 +586,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
   const { db, campaignId } = scope;
   switch (effect.kind) {
     case "fact.set": {
+      if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       return effect.visibility === "gm" || subject.hidden
@@ -592,6 +594,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         : `${subject.name}: ${effect.predicate.replaceAll("-", " ")} - ${effect.value}`;
     }
     case "fact.retract": {
+      if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
