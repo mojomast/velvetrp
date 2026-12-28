@@ -90,14 +90,12 @@ describe("near misses", () => {
   });
   it("pays the named price, else a softened failure, else time", () => {
     const lost: WorldEffect = { kind: "time.advance", minutes: 30 };
-    expect(narrowSuccessEffects(ruling({ cost: [lost] }), false)).toEqual([mark, lost]);
-    expect(narrowSuccessEffects(ruling(), false)).toEqual([mark, harm("moderate")]);
-    expect(narrowSuccessEffects(ruling({ effectsOnFailure: [] }), false)).toEqual([
+    expect(narrowSuccessEffects(ruling({ cost: [lost] }))).toEqual([mark, lost]);
+    expect(narrowSuccessEffects(ruling())).toEqual([mark, harm("moderate")]);
+    expect(narrowSuccessEffects(ruling({ effectsOnFailure: [] }))).toEqual([
       mark,
       { kind: "time.advance", minutes: 10 },
     ]);
-    // Being seen is price enough for a stealthy act.
-    expect(narrowSuccessEffects(ruling({ effectsOnFailure: [] }), true)).toEqual([mark]);
   });
   it("makes an empty failure cost some time", () => {
     expect(failureEffects(ruling({ effectsOnFailure: [] }))).toEqual([{ kind: "time.advance", minutes: 10 }]);

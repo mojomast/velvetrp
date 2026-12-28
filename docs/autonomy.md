@@ -33,7 +33,7 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 
 ## Success, narrow success and failure
 
-- Missing the DC by 1 to 3 is a narrow success, stored as `partial`. Everything in the success list happens, plus one price: the ruling's own `cost`, else the first suitable failure effect with any wound softened, else ten minutes. For a stealthy act with no other price, being noticed is the price.
+- Missing the DC by 1 to 3 is a narrow success, stored as `partial`. Everything in the success list happens, plus one price: the ruling's own `cost`, else the first suitable failure effect with any wound softened, else ten minutes. A stealthy act that narrowly succeeds still goes unseen.
 - A roll that would kill or capture somebody, or start or end a fight, is won outright or lost. So is every roll made as a combat action.
 - A failure with no effects of its own takes ten minutes.
 - The ruling is given the campaign's session zero limits, whether the planner makes it or the fallback call does.

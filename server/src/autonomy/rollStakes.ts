@@ -112,16 +112,14 @@ const lostTime = (effects: readonly WorldEffect[]): WorldEffect[] =>
  * What a narrow success does: everything a success does, and one price for it. The game master names the price;
  * without one it is the first cost of failing, softened, and failing that some lost time.
  */
-export function narrowSuccessEffects(ruling: AttemptRuling, seenIsPrice: boolean): WorldEffect[] {
+export function narrowSuccessEffects(ruling: AttemptRuling): WorldEffect[] {
   const named = (ruling.cost ?? []).filter((effect) => PRICES.has(effect.kind)).slice(0, 2);
   const borrowed = ruling.effectsOnFailure.find((effect) => PRICES.has(effect.kind));
   const price = named.length
     ? named
     : borrowed
       ? [borrowed.kind === "actor.harm" ? { ...borrowed, severity: SOFTER[borrowed.severity] } : borrowed]
-      : seenIsPrice
-        ? []
-        : lostTime(ruling.effectsOnSuccess);
+      : lostTime(ruling.effectsOnSuccess);
   return [...ruling.effectsOnSuccess.slice(0, MAX_EFFECTS - price.length), ...price];
 }
 

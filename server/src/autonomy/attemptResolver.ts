@@ -531,8 +531,8 @@ function seenDeed(
   fighting: boolean,
 ): DeedInput | null {
   const succeeded = check?.outcome === "success" || check?.outcome === "partial";
-  // Only a clean success goes unnoticed.
-  if (check?.outcome === "success" && UNSEEN.test(ruling.check?.skill?.trim() ?? "")) return null;
+  // A narrow success is unnoticed too: its price is the one the player is told of.
+  if (succeeded && UNSEEN.test(ruling.check?.skill?.trim() ?? "")) return null;
   // The fight was judged when it began; blows and threats inside it are only more of the same.
   const deed = fighting && ["violence", "threat"].includes(ruling.deed?.kind ?? "") ? null : ruling.deed;
   // A kindness that comes to nothing moves nobody.
@@ -581,7 +581,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         const narrow = Boolean(rolled && !stored.combat && isNearMiss(ruling, rolled));
         const check = rolled && narrow ? { ...rolled, outcome: "partial" as const } : rolled;
         const chosen = narrow
-          ? narrowSuccessEffects(ruling, UNSEEN.test(ruling.check?.skill?.trim() ?? ""))
+          ? narrowSuccessEffects(ruling)
           : check?.outcome !== "failure"
             ? ruling.effectsOnSuccess
             : stored.combat
