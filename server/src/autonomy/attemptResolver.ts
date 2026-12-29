@@ -1,4 +1,5 @@
 import {
+  attemptClueSchema,
   attemptDeedSchema,
   attemptRulingSchema,
   canonicalAgentJson,
@@ -20,6 +21,7 @@ import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
 import { failureEffects, goesAhead, isNearMiss, narrowSuccessEffects, stakesWarning } from "./rollStakes.js";
+import { clueFact, clueOf, overdueClue, sameClue, type MissedClue, type OpenClue } from "../repo/worldState/clues.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import type { AttemptSecret } from "../repo/worldState/attemptRepo.js";
 import type { HarnessSettings, ProviderSettings } from "../types.js";
@@ -100,6 +102,14 @@ function tidyCheck(value: unknown): unknown {
   };
 }
 
+/** A clue may come with a missing or blank half. */
+function tidyClue(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { clueId, text } = value as Record<string, unknown>;
+  const said = (entry: unknown) => (typeof entry === "string" && entry.trim() ? entry.trim().slice(0, 300) : null);
+  return { clueId: said(clueId), text: said(text) };
+}
+
 export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRuling | null {
   const calls = result.message.toolCalls ?? [];
   if (calls.length !== 1 || calls[0]!.name !== TOOL) return null;
@@ -121,6 +131,8 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
     .nullable()
     .catch(null)
     .parse(withoutServerKeys(value.deed) ?? null);
+  const clue = attemptClueSchema.nullable().catch(null).parse(tidyClue(value.clue));
+  value.clue = clue && (clue.clueId || clue.text) ? clue : null;
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -153,6 +165,12 @@ const TOOL_PARAMETERS = {
     effectsOnSuccess: effectList,
     effectsOnFailure: effectList,
     cost: { ...effectList, maxItems: 2 },
+    clue: {
+      type: ["object", "null"],
+      properties: { clueId: { type: ["string", "null"] }, text: { type: ["string", "null"], maxLength: 280 } },
+      required: ["clueId", "text"],
+      additionalProperties: false,
+    },
     deed: {
       type: ["object", "null"],
       properties: {
@@ -224,6 +242,7 @@ const RULING_RULES = [
   ].join("\n"),
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
   "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
+  "clue is what there is to learn when the character searches, examines, follows, listens in, questions somebody or works something out; null for any other act, and null when there is truly nothing to learn. The server records it as found on success and keeps it for later when the roll fails, so never repeat it in an effect. When an entry of clues fits what they look into, give its clueId and text null: one clue can be reached by many roads, wherever its place says it lies. An entry with missed was failed before, so welcome a new approach to it, such as another person, place, skill or a price paid. Otherwise give clueId null and in text one concrete, useful sentence that agrees with the known facts and names nobody hidden. When nothing stands in the way of finding it, rule automatic. Never hint at a clue in summary or reason.",
   "actor.aims are goals the player set for the character. When the player commits to something bigger than this scene, such as taking over the docks, finding a lost sister or becoming guildmaster, that is never mere talk: rule automatic with goal.set, or add it to the ruling of what they do right now. Title it in a few words close to the player's. Give two or three concrete steps that can be seen to be done, that take real effort or risk and that could be done in more than one way; the last one achieves the aim. Never set an aim for a passing wish, for what this one act already settles or for one already in actor.aims.",
   "When an act truly accomplishes an open step, add goal.step to effectsOnSuccess, even when it was done in a way nobody foresaw; getting closer is not enough. When the scene shows that a step was already achieved earlier, for example in a fight, add goal.step to this ruling too. Aims never limit the player, who may ignore them.",
   "actor.background is who the character is. Where it fits the act, let the people, trouble and chances you bring in touch it or an aim. Never force it, and never decide what the character feels or does because of it.",
@@ -261,6 +280,7 @@ function sceneMessages(input: {
   publicState: WorldStateProjection;
   gmState: WorldStateProjection;
   combat: CombatSituation | null;
+  clues: readonly OpenClue[];
   /** The planner already carries the public world state, so it is not repeated there. */
   includePublicState: boolean;
   /** The planner already carries the safety agreement as well. */
@@ -294,6 +314,16 @@ function sceneMessages(input: {
         clocks: input.gmState.clocks,
         secretClocks,
         hiddenPresentNpcs,
+        ...(input.clues.length
+          ? {
+              clues: input.clues.map(({ clueId, text, place, missed }) => ({
+                clueId,
+                text,
+                ...(place ? { place } : {}),
+                ...(missed ? { missed: { whileTrying: missed.whileTrying, turnsAgo: missed.turnsAgo } } : {}),
+              })),
+            }
+          : {}),
       } as never)}`,
     },
   ];
@@ -568,6 +598,74 @@ function seenDeed(
   };
 }
 
+/** Skills that turn up what lies hidden. */
+const SEEKING = /^(?:investigation|perception|insight|survival)$/iu;
+
+/** What an attempt does to the clues: one it finds, one it misses, and one that turns up by itself. */
+function settleClue(input: {
+  ruling: AttemptRuling;
+  open: readonly OpenClue[];
+  secrets: readonly AttemptSecret[];
+  effects: readonly WorldEffect[];
+  outcome: string | null;
+  locationId: string | null;
+  fighting: boolean;
+}): { found: OpenClue | null; missed: MissedClue | null; late: OpenClue | null } {
+  const { ruling, open, outcome, locationId } = input;
+  const failed = outcome === "failure";
+  const won = outcome !== null && !failed;
+  // A ruling may write the clue as a fact instead of naming it.
+  const told = (failed ? ruling.effectsOnSuccess : input.effects).flatMap((effect) =>
+    effect.kind === "fact.set" ? open.filter((clue) => sameClue(clue.text, effect.value)) : [],
+  )[0];
+  const named = clueOf(ruling.clue, open) ?? told ?? null;
+  const leaks =
+    named?.clueId === "new"
+      ? revealed(named.text, input.secrets).filter((secret) => !(ruling.check && secret.match === "verbatim"))
+      : [];
+  // A won search where something was missed before finds it, even when the ruling forgot to say so.
+  const again =
+    won && !ruling.clue && SEEKING.test(ruling.check?.skill?.trim() ?? "")
+      ? (open.find((clue) => clue.missed && clue.missed.locationId === locationId) ?? null)
+      : null;
+  const clue = leaks.length ? null : (named ?? again);
+  // A fight, or an act that starts one, is no moment for old news.
+  const late =
+    input.fighting || input.effects.some((effect) => effect.kind === "encounter.start") ? null : overdueClue(open);
+  if (clue && !failed) return { found: clue, missed: null, late: null };
+  return {
+    found: null,
+    late,
+    missed:
+      clue && clue !== late && !clue.missed
+        ? { text: clue.text, storyClueId: clue.story ? clue.clueId : null, locationId }
+        : null,
+  };
+}
+
+/** Marks a prepared clue as found in the story itself, opening its scene, so nobody reveals it a second time. */
+function revealInStory(repository: Repository, turn: PrivateAdventureTurn, clue: OpenClue): void {
+  if (!clue.story) return;
+  const { storylineId, revision, opens } = clue.story;
+  const steps = [
+    ...opens.map((targetId) => ({ kind: "reveal-node" as const, targetId })),
+    { kind: "reveal-clue" as const, targetId: clue.clueId },
+  ];
+  try {
+    steps.forEach((step, index) =>
+      repository.executeStorylineCommand(OWNER, storylineId, {
+        ...step,
+        expectedRevision: revision + index,
+        idempotencyKey: `attempt-clue:${turn.turnId}:${index}`,
+        data: {},
+      }),
+    );
+  } catch (error) {
+    // The players know the clue either way; the story page just does not list it.
+    console.warn("[clue-not-revealed]", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+  }
+}
+
 /**
  * Continues a turn from its durable ruling without any provider call: rolls and commits a `ruled`
  * automatic or check ruling exactly once, and replays everything else. Null when there is no
@@ -589,6 +687,8 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
     const context = repository.getAttemptContext(OWNER, turn.turnId);
     if (!context) return null;
     const present = new Set([...context.presentNpcs, ...context.hiddenPresentNpcs].map((npc) => npc.id));
+    const open = repository.getOpenClues(OWNER, turn.turnId);
+    let told: { clue: OpenClue; fact: WorldEffect } | null = null;
     // The turn change shares the commit's transaction: both land or neither does.
     repository.commitTurnAttempt(
       turn.principalId,
@@ -621,18 +721,45 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
           succeeded ? withRecruit(repository, spoken, inScene, context.presentNpcs) : inScene,
           succeeded,
         );
+        const secrets = repository.getAttemptSecrets(OWNER, turn.turnId);
+        const clue = settleClue({
+          ruling,
+          open,
+          secrets,
+          effects: scoped,
+          outcome: check?.outcome ?? null,
+          locationId: context.currentLocation?.id ?? null,
+          fighting: Boolean(stored.combat),
+        });
+        const learned = clue.found ?? clue.late;
+        told = learned ? { clue: learned, fact: clueFact(turn.campaignId, learned.text, learned === clue.late) } : null;
+        // Said once: as a clue, never again as a fact.
+        const rest = scoped.filter(
+          (effect) => !(told && effect.kind === "fact.set" && sameClue(effect.value, told.clue.text)),
+        );
         return {
-          result: { summary: ruling.summary, ruling: ruling.kind, check },
+          result: {
+            summary: ruling.summary,
+            ruling: ruling.kind,
+            check,
+            ...(clue.missed ? { missed: clue.missed } : {}),
+          },
           earned: succeeded,
           deed: seenDeed(ruling, check, turn.actorId, present, Boolean(stored.combat)),
-          effects: fightEffects(
-            discreetEffects(scoped, repository.getAttemptSecrets(OWNER, turn.turnId), succeeded),
-            turn,
-            succeeded,
-          ),
+          effects: [
+            ...(told ? [told.fact] : []),
+            ...fightEffects(discreetEffects(rest, secrets, succeeded), turn, succeeded),
+          ],
         };
       },
       (effects) => {
+        const learned = told?.clue;
+        // Nothing was learned when the payment it depended on fell through.
+        if (
+          learned &&
+          effects.applied.some(({ effect }) => effect.kind === "fact.set" && sameClue(effect.value, learned.text))
+        )
+          revealInStory(repository, turn, learned);
         if (stored.combat && !effects.applied.some((entry) => entry.effect.kind === "encounter.end"))
           endRuledTurn(repository, turn, stored.combat.encounterId);
       },
@@ -687,6 +814,7 @@ export function attemptRulingRequest(
         publicState: state("player"),
         gmState: state("gm"),
         combat,
+        clues: repository.getOpenClues(OWNER, turn.turnId),
         includePublicState: lane === "resolver",
         safetyPolicy: lane === "resolver" ? repository.getSessionZeroSafetyPolicy(OWNER, turn.campaignId) : null,
       }),
@@ -768,7 +896,13 @@ export function recordAttemptRuling(
     actorId: turn.actorId,
     turnId: turn.turnId,
     ruling: {
-      ruling: discreetRuling(ruling, repository.getAttemptSecrets(OWNER, turn.turnId)),
+      ruling: discreetRuling(ruling, [
+        ...repository.getAttemptSecrets(OWNER, turn.turnId),
+        ...repository
+          .getOpenClues(OWNER, turn.turnId)
+          .map((clue): AttemptSecret => ({ text: clue.text, match: "verbatim", subject: null })),
+        ...(ruling.clue?.text ? [{ text: ruling.clue.text, match: "verbatim" as const, subject: null }] : []),
+      ]),
       ...(combat ? { combat: { encounterId: combat.encounterId } } : warningFor(repository, turn, ruling)),
       ...(usage ? { usage } : {}),
     },

@@ -70,6 +70,7 @@ import { FreeformSeekPanel, type FreeformSeekApi } from "./FreeformSeekPanel";
 import { CampaignReplay } from "./CampaignReplay";
 import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
+import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
 import { WorldStatePanel } from "./WorldStatePanel";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
@@ -109,6 +110,8 @@ export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicRecei
   dm: CampaignDmApi;
   /** Optional player-safe living world state for the Journal tool. */
   getCampaignWorldState?: (campaignId: string, sessionId: string) => Promise<WorldStateProjection>;
+  /** Optional recap for a returning player. */
+  getStorySoFar?: StorySoFarApi["getStorySoFar"];
   /** Optional campaign-history transport for the owner and GM Rewind tool. */
   campaignRewind?: CampaignRewindApi;
   getCampaignPlayBootstrap: (campaignId: string, sessionId: string) => Promise<CampaignPlayBootstrap>;
@@ -1776,6 +1779,18 @@ export function CampaignPlayPage({
         storyMode={surface === "story"}
         visible={surface !== "story" || tableView === "story"}
         directorHistory={surface === "story" ? dmHistory : undefined}
+        recap={
+          api.getStorySoFar && (
+            <StorySoFarCard
+              key={`${campaignId}:${sessionId}`}
+              campaignId={campaignId}
+              sessionId={sessionId}
+              getStorySoFar={api.getStorySoFar}
+              returning
+              playing={phase === "streaming"}
+            />
+          )
+        }
         emptyState={
           surface === "story" && actionable ? (
             <FirstTurnGuide disabled={!referenceReady} onSuggestion={prefill} onHelp={() => openTool("help")} />
@@ -2170,6 +2185,14 @@ export function CampaignPlayPage({
       >
         {visitedTools.includes("context") && (
           <>
+            {api.getStorySoFar && (
+              <StorySoFarCard
+                campaignId={campaignId}
+                sessionId={sessionId}
+                getStorySoFar={api.getStorySoFar}
+                refreshKey={`${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
+              />
+            )}
             {api.getCampaignWorldState && (
               <WorldStatePanel
                 campaignId={campaignId}

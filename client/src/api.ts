@@ -33,9 +33,11 @@ import {
   campaignAutonomySchema,
   setCampaignAutonomyRequestSchema,
   worldStateProjectionSchema,
+  storySoFarResponseSchema,
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
   type WorldStateProjection,
+  type StorySoFar,
 } from "@velvet/contracts";
 import {
   attunementCommandSchema,
@@ -125,6 +127,17 @@ export async function setCampaignAutonomy(
   if (value.campaignId !== campaignId || value.level !== body.level || value.maxBeatsPerTurn !== body.maxBeatsPerTurn)
     throw new Error("Autonomy response did not match the requested change");
   return value;
+}
+/** The recap for whoever comes back to a room; null when there is nothing to recap. */
+export async function getStorySoFar(campaignId: string, sessionId: string): Promise<StorySoFar | null> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const room = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(sessionId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/rooms/${room}/story-so-far`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "The story so far was not confirmed" },
+  );
+  return storySoFarResponseSchema.parse(response.body).story;
 }
 /** Player-safe living world state (facts, statuses, clocks) for one room. */
 export async function getCampaignWorldState(campaignId: string, sessionId: string): Promise<WorldStateProjection> {

@@ -5,6 +5,7 @@ import {
   worldStateProjectionSchema,
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
+  type StorySoFar,
   type WorldEffect,
   type WorldStateProjection,
   type WorldSubjectKind,
@@ -18,6 +19,8 @@ import {
 import { timelineLineage, visibleSummarySql, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.js";
 import type { DeedInput } from "./deeds.js";
+import { isClueFact } from "./clues.js";
+import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
   activeTimelineId,
@@ -109,6 +112,8 @@ export interface WorldStateRepository extends AttemptRepository {
   ): WorldStateProjection;
   /** Player-safe projection focused on the principal's own character in this room. */
   getRoomWorldState(principalId: string, campaignId: string, sessionId: string): WorldStateProjection;
+  /** A player-safe recap for whoever comes back to this room; null when there is nothing to recap. */
+  getStorySoFar(principalId: string, campaignId: string, sessionId: string): StorySoFar | null;
   isNpcAvailable(campaignId: string, npcId: string): boolean;
   recordTurnAttemptRuling(principalId: string, input: RecordTurnAttemptRulingInput): TurnAttempt;
   commitTurnAttempt(
@@ -319,7 +324,11 @@ export function createWorldStateRepository(
       if (state.facts.length >= MAX_FACTS) break;
       const subject = publicNameOf(db, campaignId, fact.kind, fact.id);
       if (!subject || (!all && subject.hidden)) continue;
-      push(state.facts, { subject: subject.name, predicate: fact.predicate, value: fact.value });
+      push(state.facts, {
+        subject: subject.name,
+        predicate: isClueFact(fact.predicate) ? "clue" : fact.predicate,
+        value: fact.value,
+      });
     }
     return worldStateProjectionSchema.parse(state);
   }
@@ -348,6 +357,12 @@ export function createWorldStateRepository(
       return db.transaction(() => applyWorldEffectsInTransaction(db, deps, principalId, input)).immediate();
     },
     getWorldStateForPrompt,
+    getStorySoFar(principalId, campaignId, sessionId) {
+      guard();
+      requireMember(principalId, campaignId);
+      requireSession(db, campaignId, sessionId);
+      return storySoFar(db, campaignId, sessionId, summaryRows(campaignId, sessionId, null, 200));
+    },
     getRoomWorldState(principalId, campaignId, sessionId) {
       guard();
       const focus = db
