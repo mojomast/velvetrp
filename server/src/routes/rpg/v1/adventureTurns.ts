@@ -1298,13 +1298,26 @@ const transactionWords = (text: string): string =>
     .toLocaleLowerCase("en-US")
     .replace(/[^a-z0-9-]+/g, " ")
     .trim();
+/** "You leave the carter to his mug" goes nowhere, and neither does somebody who says "before you walk". */
+const LEAVES_SOMEONE_TO_IT = /\b(?:leave|leaves|left)\s+(?:[a-z]+\s+){1,4}?to\s+(?:his|her|their|its|it)\b/;
+const claimsTravel = (text: string): boolean =>
+  withoutSpeech(text)
+    .split(/[.!?;:\n]+/)
+    .some((clause) => travelClaimPattern.test(normalizedNarration(clause).replace(LEAVES_SOMEONE_TO_IT, " ")));
+/** "Take the ladder-stair" is a way, not a thing. */
+const WAY_PATTERN = /-(?:stairs?|steps?|path|road|way|walk|track|street|lane|ladder|bridge|passage|tunnel|route)\b/;
+/** The bare form is the hero's ("cross over, take the lamp"); any other needs the hero or party before it. */
+const heroActs = (words: string, verb: RegExpMatchArray): boolean =>
+  /^(?:buy|pay|purchase|sell|take|lift|acquire|gain|receive|obtain)$/.test(verb[0]) ||
+  /\b(?:you|party|group)\b/.test(words.slice(0, verb.index));
 /** An item is acquired in the clause that names it; "in that half-breath" further on is not one. */
 const acquiresHyphenatedItem = (text: string): boolean =>
   text.split(/[,.!?;:—–\n]+/).some((clause) => {
     const words = transactionWords(clause);
-    return [...words.matchAll(transactionVerbPattern)].some((verb) =>
-      hyphenatedItemPattern.test(words.slice(verb.index, verb.index + 64)),
-    );
+    return [...words.matchAll(transactionVerbPattern)].some((verb) => {
+      const item = hyphenatedItemPattern.exec(words.slice(verb.index, verb.index + 64));
+      return item !== null && !WAY_PATTERN.test(item[0]) && heroActs(words, verb);
+    });
   });
 /** A die total stated as fact. Only the server rolls, so it needs a receipt. */
 const rollClaimPattern =
@@ -1390,10 +1403,13 @@ function withCheckReceiptProse(text: string, values: readonly NarrationReceipt[]
 function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean; dc: boolean; travel: boolean } {
   const attempts = values.filter((value) => value.kind === "attempt");
   return {
-    items: attempts.some((value) =>
-      value.effectKinds.some((kind) =>
-        ["item.take", "item.gain", "item.sell", "money.pay", "money.gain"].includes(kind),
-      ),
+    items: attempts.some(
+      (value) =>
+        value.effectKinds.some((kind) =>
+          ["item.take", "item.gain", "item.sell", "money.pay", "money.gain"].includes(kind),
+        ) ||
+        // News of other people's dealings, or a debt called in, has to be told in its own words.
+        value.effects.some((line) => assertsTransactionOrAcquisition(transactionWords(line))),
     ),
     dc: attempts.some((value) => value.check !== null),
     travel: attempts.some((value) => value.effectKinds.includes("party.travel")),
@@ -1482,10 +1498,7 @@ export function providerNarrationMatchesReceipts(
   )
     return false;
   const licensed = attemptLicenses(values);
-  const unsupportedTravel =
-    !licensed.travel &&
-    !hasKind("travel", "journey") &&
-    text.split(/[.!?;:\n]+/).some((clause) => travelClaimPattern.test(normalizedNarration(clause)));
+  const unsupportedTravel = !licensed.travel && !hasKind("travel", "journey") && claimsTravel(text);
   const unsupportedInventory =
     !licensed.items &&
     !hasKind("inventory", "commerce", "quest-lifecycle") &&
@@ -1783,10 +1796,7 @@ export function narrationGateFailure(
   if (damageClaims.some((amount) => !allowedDamage.includes(amount))) return "unsupported-damage";
   if (healingClaims.some((amount) => !allowedHealing.includes(amount))) return "unsupported-healing";
   const licensed = attemptLicenses(values);
-  const unsupportedTravel =
-    !licensed.travel &&
-    !hasKind("travel", "journey") &&
-    text.split(/[.!?;:\n]+/).some((clause) => travelClaimPattern.test(normalizedNarration(clause)));
+  const unsupportedTravel = !licensed.travel && !hasKind("travel", "journey") && claimsTravel(text);
   const unsupportedInventory =
     !licensed.items &&
     !hasKind("inventory", "commerce", "quest-lifecycle") &&
