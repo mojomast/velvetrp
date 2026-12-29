@@ -25,7 +25,7 @@ import { createNpcPresenceRepository } from "../world/npcPresenceRepo.js";
 import { createWorldWriteRepository, type WorldDependencies } from "../world/worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } from "../world/worldErrors.js";
 import { executeActorTravelInTransaction } from "../world/actorTravelTransaction.js";
-import { companionsOf, knownPlace, locationOfActor, travellingParty } from "./partyTravel.js";
+import { companionsOf, knownPlace, locationOfActor, travellingParty, wayTo, type KnownPlace } from "./partyTravel.js";
 import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
 import { SEVERITY_PERCENT, actorHealth, actorPurse } from "./actorPurse.js";
@@ -1352,6 +1352,32 @@ function introducePlace(scope: Scope, effect: Extract<WorldEffect, { kind: "plac
   return `${made.name} ${near ? "is close by" : "can be reached from here"}: ${effect.about}`;
 }
 
+/** "I go to Sosh" leads to where Sosh is, never to a new place called Sosh. */
+function whereaboutsOf(scope: Scope, destination: string): KnownPlace | null {
+  const { db, campaignId, sessionId } = scope;
+  const wanted = refSlug(destination);
+  // "Sosh, by the bins" is Sosh; "Miller Road" is a road.
+  const means = (name: string) =>
+    wanted === name ||
+    (wanted.startsWith(`${name}-`) &&
+      /^(?:by|at|in|near|beside|behind|under|on|outside|inside|who)-/.test(wanted.slice(name.length + 1)));
+  const people = db
+    .prepare("SELECT npc_id id,public_name name FROM campaign_npcs_v28 WHERE campaign_id=? ORDER BY npc_id")
+    .all(campaignId) as { id: string; name: string }[];
+  const person = people.find(({ id, name }) => means(refSlug(name)) && !named(scope, "npc", id).hidden);
+  if (!person) return null;
+  const at = db
+    .prepare(
+      `SELECT location_id id FROM campaign_npc_presence_v43 WHERE campaign_id=? AND session_id=? AND npc_id=?
+      AND state='present'`,
+    )
+    .get(campaignId, sessionId, person.id) as { id: string } | undefined;
+  const place = at && named(scope, "location", at.id);
+  if (!place || place.hidden)
+    return reject("that is a person nobody here can place", `Nobody here knows where ${person.name} is`);
+  return { id: at.id, name: place.name, hidden: false, connectionId: null };
+}
+
 function travel(scope: Scope, destination: string, near: boolean): string {
   const { db, deps, campaignId, sessionId } = scope;
   const actorId = requireActor(scope);
@@ -1362,7 +1388,7 @@ function travel(scope: Scope, destination: string, near: boolean): string {
   const from = locationOfActor(db, campaignId, sessionId, actorId);
   if (!from) return reject("the character has no location");
   const party = travellingParty(db, campaignId, sessionId, actorId);
-  const place = knownPlace(db, campaignId, from, destination);
+  const place = knownPlace(db, campaignId, from, destination) ?? whereaboutsOf(scope, destination);
   const here = named(scope, "location", from).name;
   const lost = `${name} finds no way there and is still at ${here}`;
   const followers = followersAt(db, campaignId, sessionId, from, party)
@@ -1371,17 +1397,24 @@ function travel(scope: Scope, destination: string, near: boolean): string {
   let arrived: string;
   if (place) {
     if (place.id === from) return reject("the party is already there", `${name} is already at ${here}`);
-    if (place.hidden || !place.connectionId) return reject("no open route leads there", lost);
-    const revision = db
-      .prepare("SELECT revision FROM world_mutation_revisions_v28 WHERE campaign_id=? AND session_id=?")
-      .get(campaignId, sessionId) as { revision: number } | undefined;
+    // A known place further off is reached over the roads in between.
+    const way = place.hidden ? null : place.connectionId ? [place.connectionId] : wayTo(db, campaignId, from, place.id);
+    if (!way) return reject("no open route leads there", lost);
+    const revision =
+      (
+        db
+          .prepare("SELECT revision FROM world_mutation_revisions_v28 WHERE campaign_id=? AND session_id=?")
+          .get(campaignId, sessionId) as { revision: number } | undefined
+      )?.revision ?? 0;
     try {
-      executeActorTravelInTransaction(db, deps, gmPrincipal(scope), sessionId, actorId, {
-        connectionId: place.connectionId,
-        partyActorIds: party,
-        expectedRevision: revision?.revision ?? 0,
-        idempotencyKey: `fx:${newId(deps)}`,
-      });
+      way.forEach((connectionId, leg) =>
+        executeActorTravelInTransaction(db, deps, gmPrincipal(scope), sessionId, actorId, {
+          connectionId,
+          partyActorIds: party,
+          expectedRevision: revision + leg,
+          idempotencyKey: `fx:${newId(deps)}`,
+        }),
+      );
     } catch (error) {
       if (error instanceof WorldUnavailableError) reject("the route is not passable", lost);
       throw error;

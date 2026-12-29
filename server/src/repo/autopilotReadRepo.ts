@@ -336,6 +336,9 @@ export type WorldChange = "time-advanced" | "clock-or-event" | "major-change" | 
  * The first kind of change recorded in the room since a moment, or null. The Director's own writes
  * are ignored so that one beat cannot trigger the next.
  */
+/** Finding clues is everyday play; the scene they lead to calls the game master, not each find. */
+const NOT_A_CLUE = "fact.predicate NOT LIKE 'clue-%' AND fact.predicate NOT LIKE 'found-late-%'";
+
 export function worldChangeSince(
   db: DatabaseDriver.Database,
   campaignId: string,
@@ -367,7 +370,7 @@ export function worldChangeSince(
   if (
     has(
       `SELECT 1 FROM world_facts fact JOIN world_effect_commands command ON command.command_id=fact.source_command_id
-        WHERE fact.campaign_id=? AND fact.significance='major' AND fact.created_at>=? AND command.origin<>'director'
+        WHERE fact.campaign_id=? AND fact.significance='major' AND ${NOT_A_CLUE} AND fact.created_at>=? AND command.origin<>'director'
       UNION ALL SELECT 1 FROM world_facts fact
         JOIN world_effect_commands command ON command.command_id=fact.superseded_by_command_id
         WHERE fact.campaign_id=? AND fact.significance='major' AND fact.superseded_at>=? AND command.origin<>'director'

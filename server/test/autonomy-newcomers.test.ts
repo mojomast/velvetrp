@@ -7,6 +7,9 @@ import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.j
 import { recordNarrationDetails } from "../src/autonomy/reconcileNarration.js";
 import { closeRepo, createRepository } from "../src/repo/index.js";
 import { newcomerName, parseFreeformNpcAddress } from "../src/repo/freeform/freeformNpcRepo.js";
+import { parseFreeformTravelDestination } from "../src/repo/freeform/freeformTravelRepo.js";
+import { worldChangeSince } from "../src/repo/autopilotReadRepo.js";
+import { getRepositoryDatabase } from "../src/repo/repoContext.js";
 import { refSlug } from "../src/repo/worldState/worldEffects.js";
 import { LongrunGame, OWNER, call, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
@@ -225,6 +228,50 @@ describe("the ruling's scene", () => {
     });
     for (const junk of [null, "mill", {}, { endsAt: null, people: "nobody" }]) expect(read(junk)).toBeNull();
   });
+});
+
+describe("getting about", () => {
+  it("walks to a known place over the roads between, and to where a person is", async () => {
+    const f = await start();
+    const home = f.context().currentLocation!.name;
+    await f.act("I greet the clerk", [meet("tally clerk")]);
+    await f.act("I go to the lane", [{ kind: "party.travel", destination: "gallery lane", near: true }]);
+    await f.act("I go on to the arch", [{ kind: "party.travel", destination: "old arch", near: true }]);
+    const before = f.minutes();
+    await f.act("I walk all the way back", [{ kind: "party.travel", destination: home }]);
+    expect(f.last().rejected).toEqual([]);
+    expect(f.context().currentLocation!.name).toBe(home);
+    expect(f.minutes() - before).toBe(20);
+    await f.act("I go to the arch again", [{ kind: "party.travel", destination: "old arch" }]);
+    await f.act("I go to the clerk", [{ kind: "party.travel", destination: "the tally clerk, by the bell" }]);
+    expect(f.context().currentLocation!.name).toBe(home);
+    expect(f.here()).toContain("tally clerk");
+    expect(query("SELECT 1 FROM campaign_locations_v28 WHERE public_name LIKE '%tally clerk%'")).toEqual([]);
+    await f.act("I go down the road", [{ kind: "party.travel", destination: "Tally Clerk Road" }]);
+    expect(f.context().currentLocation!.name).toBe("Tally Clerk Road");
+    await f.game.app.close();
+  }, 90_000);
+
+  it("leaves the next act out of a place's name", () => {
+    const named = (text: string) => {
+      const parsed = parseFreeformTravelDestination(text);
+      return parsed.ok ? parsed.name : null;
+    };
+    expect(named("I mean to walk to that bench and put this warm token in his hand")).toBe("bench");
+    expect(named("I head to the old mill, then ask the miller about it")).toBe("old mill");
+    expect(named("I go to the Sword and Shield")).toBe("Sword and Shield");
+  });
+
+  it("does not call the game master in for every clue", async () => {
+    const f = await start();
+    const session = f.game.sessionId;
+    const since = new Date(Date.now() + 1).toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await f.act("I search the desk", [], { clue: { clueId: null, text: "The ledger was signed twice in one hand" } });
+    expect(f.told()).toEqual(["Clue found: The ledger was signed twice in one hand"]);
+    expect(worldChangeSince(getRepositoryDatabase(), f.game.campaignId, session, since)).toBeNull();
+    await f.game.app.close();
+  }, 60_000);
 });
 
 it("keeps a fact about something unknown as a detail of the place, and never points at a hidden one", async () => {
