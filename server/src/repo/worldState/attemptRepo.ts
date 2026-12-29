@@ -15,6 +15,7 @@ import { followersOf } from "./partyFollowers.js";
 import { keepsakesOf } from "./loot.js";
 import { aimsOf, backgroundOf, tiesOf, type HeroAim, type HeroTies } from "./heroGoals.js";
 import { opinionOf, type NpcOpinion } from "./deeds.js";
+import { openClues, type OpenClue } from "./clues.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 type Named = { id: string; name: string };
@@ -78,6 +79,8 @@ export interface AttemptRepository {
   getAttemptSecrets(principalId: string, turnId: string): AttemptSecret[];
   getActorWorldState(principalId: string, campaignId: string, sessionId: string, actorId: string): WorldStateProjection;
   getAttemptContext(principalId: string, turnId: string): AttemptContext | null;
+  /** Server-side only: clues still to be found in the room of this turn, missed ones first. */
+  getOpenClues(principalId: string, turnId: string): OpenClue[];
   /** Applies fact.set effects only where no active fact exists; an existing fact is never superseded. */
   recordMinorFacts(
     principalId: string,
@@ -227,6 +230,15 @@ export function createAttemptRepository(
           )
           .all(campaignId) as AttemptContext["activeClocks"],
       };
+    },
+    getOpenClues(principalId, turnId) {
+      guard();
+      const turn = db
+        .prepare("SELECT campaign_id campaignId,session_id sessionId,actor_id actorId FROM adventure_turns WHERE id=?")
+        .get(turnId) as { campaignId: string; sessionId: string; actorId: string } | undefined;
+      if (!turn || !isMember(db, principalId, turn.campaignId)) return [];
+      const { campaignId, sessionId, actorId } = turn;
+      return openClues(db, campaignId, sessionId, locationOf(campaignId, sessionId, actorId));
     },
     getNpcOpinions(principalId, campaignId, actorId, npcs) {
       guard();

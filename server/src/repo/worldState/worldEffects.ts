@@ -44,6 +44,7 @@ import {
   worthOf,
 } from "./loot.js";
 import { giveUpAim, reachStep, takeOnAim, type GoalScope } from "./heroGoals.js";
+import { clueSummary, isClueFact } from "./clues.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export type WorldStateDependencies = WorldDependencies & {
@@ -588,6 +589,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
+      if (effect.visibility === "public" && effect.subjectKind === "campaign" && isClueFact(effect.predicate))
+        return clueSummary(effect.predicate, effect.value);
       return effect.visibility === "gm" || subject.hidden
         ? null
         : `${subject.name}: ${effect.predicate.replaceAll("-", " ")} - ${effect.value}`;

@@ -101,6 +101,12 @@ export const attemptDeedSchema = z
   })
   .strict();
 
+/** What there is to learn from an act that looks for something: a waiting clue by its id, or a new one in words. */
+export const attemptClueSchema = z
+  .object({ clueId: resourceIdSchema.nullable(), text: z.string().trim().min(1).max(300).nullable() })
+  .strict();
+export type AttemptClue = z.infer<typeof attemptClueSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -113,6 +119,7 @@ export const attemptRulingSchema = z
     /** What a narrow success costs, on top of effectsOnSuccess. */
     cost: worldEffectListSchema.optional(),
     deed: attemptDeedSchema.nullish(),
+    clue: attemptClueSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

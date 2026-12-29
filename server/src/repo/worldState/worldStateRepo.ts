@@ -19,6 +19,7 @@ import {
 import { timelineLineage, visibleSummarySql, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.js";
 import type { DeedInput } from "./deeds.js";
+import { isClueFact } from "./clues.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
@@ -323,7 +324,11 @@ export function createWorldStateRepository(
       if (state.facts.length >= MAX_FACTS) break;
       const subject = publicNameOf(db, campaignId, fact.kind, fact.id);
       if (!subject || (!all && subject.hidden)) continue;
-      push(state.facts, { subject: subject.name, predicate: fact.predicate, value: fact.value });
+      push(state.facts, {
+        subject: subject.name,
+        predicate: isClueFact(fact.predicate) ? "clue" : fact.predicate,
+        value: fact.value,
+      });
     }
     return worldStateProjectionSchema.parse(state);
   }

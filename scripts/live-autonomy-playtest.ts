@@ -191,6 +191,16 @@ export const PERSONAS: readonly Persona[] = [
     ],
   },
   {
+    id: "sleuth",
+    description: "Looks for clues, and tries another way when one search fails.",
+    lines: [
+      "I search this place carefully for anything that explains what is going on here",
+      "I ask the people here what they have noticed lately that seemed wrong",
+      "I look for tracks, papers or marks that others would have missed",
+      "I put together everything I have learned so far and work out what it means",
+    ],
+  },
+  {
     id: "talker",
     description: "Avoids every fight and tries to talk its way out.",
     lines: [
