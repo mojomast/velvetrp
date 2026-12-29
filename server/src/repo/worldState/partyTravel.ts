@@ -69,6 +69,37 @@ const words = (name: string): string[] =>
     .split(/\s+/)
     .filter((word) => word && !["the", "a", "an", "of", "to"].includes(word));
 
+/** The longest trip across known places that one journey may cover. */
+const MAX_LEGS = 6;
+
+/** The shortest open way between two places over roads and places the players may know of; null without one. */
+export function wayTo(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  fromLocationId: string,
+  toLocationId: string,
+): string[] | null {
+  const leaving = db.prepare(
+    `SELECT connection_id connectionId,to_location_id place FROM campaign_location_connections_v28
+    WHERE campaign_id=? AND from_location_id=? AND visibility<>'gm' AND route_state='open' ORDER BY connection_id`,
+  );
+  const seen = new Set([fromLocationId]);
+  let edge: { place: string; way: string[] }[] = [{ place: fromLocationId, way: [] }];
+  for (let leg = 0; leg < MAX_LEGS && edge.length; leg += 1) {
+    const next: typeof edge = [];
+    for (const { place, way } of edge)
+      for (const road of leaving.all(campaignId, place) as { connectionId: string; place: string }[]) {
+        if (seen.has(road.place) || publicNameOf(db, campaignId, "location", road.place)?.hidden !== false) continue;
+        seen.add(road.place);
+        const there = [...way, road.connectionId];
+        if (road.place === toLocationId) return there;
+        next.push({ place: road.place, way: there });
+      }
+    edge = next;
+  }
+  return null;
+}
+
 export type KnownPlace = { id: string; name: string; hidden: boolean; connectionId: string | null };
 
 /** The existing place a destination names: exactly, or as an unambiguous short form of somewhere next door. */

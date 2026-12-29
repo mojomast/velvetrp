@@ -71,7 +71,10 @@ const digestOf = (identity: string, normalized: string): string => sha256(`${ide
 /** A travel declaration names a destination after one of these verbs plus a preposition. */
 const TRAVEL_PATTERN =
   /\b(?:go|goes|going|head|heads|heading|walk|walks|walking|travel|travels|travelling|traveling|move|moves|moving|journey|ride|rides|run|runs|venture|ventures)\s+(?:to|towards?|into|for)\s+(.+)$/i;
-const LEADING_ARTICLE = /^(?:the|a|an|my|our|your)\s+/i;
+const LEADING_ARTICLE = /^(?:the|a|an|my|our|your|that|this)\s+/i;
+/** "The bench and put this token in his hand": a second act, not part of the name. "Sword and Shield" is one. */
+const NEXT_ACT =
+  /,?\s+(?:and|then|so|but)\s+(?:then\s+)?[a-z]+\s+(?:(?:up|down|for|at|to|with|into|out|over)\s+)?(?:the|a|an|my|his|her|their|its|this|that|it|him|them|me|who|what|where|if|whether)\b.*$/u;
 
 /** Fail-closed reasons a declaration does not produce a materialization candidate. */
 export type FreeformTravelNoneReason =
@@ -159,6 +162,7 @@ export function parseFreeformTravelDestination(text: string):
     .replace(/\s+/g, " ")
     .trim();
   const name = cleaned
+    .replace(NEXT_ACT, "")
     .replace(LEADING_ARTICLE, "")
     .replace(/[.,;:!?]+$/g, "")
     .trim();
