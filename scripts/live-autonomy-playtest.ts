@@ -834,7 +834,7 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
   /** A call of the playtest itself, kept out of the game's own figures. */
   const overhead = { calls: 0, tokens: 0 };
   const askAside = async (
-    input: Pick<ProviderCompletionInput, "messages" | "tools" | "toolChoice" | "promptVersion">,
+    input: Pick<ProviderCompletionInput, "messages" | "tools" | "toolChoice" | "promptVersion" | "bodyOverrides">,
   ) => {
     const before = { ...counters };
     const traced = trace.length;

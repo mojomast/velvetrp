@@ -1012,6 +1012,22 @@ export function settleAcceptedStakes(repository: Repository, turn: PrivateAdvent
   return settleStoredAttempt(repository, turn);
 }
 
+/** How long an accepted danger speaks for the next ones, in turns. */
+const ACCEPTANCE_LASTS = 10;
+
+function acceptedLately(turn: PrivateAdventureTurn): boolean {
+  return Boolean(
+    getRepositoryDatabase()
+      .prepare(
+        `SELECT 1 FROM (SELECT id FROM adventure_turns WHERE session_id=? AND actor_id=? AND timeline_id=?
+          AND mode='original' AND id<>? ORDER BY rowid DESC LIMIT ${ACCEPTANCE_LASTS}) recent
+        JOIN turn_attempt_executions attempt ON attempt.turn_id=recent.id
+        WHERE json_extract(attempt.ruling_json,'$.accepts') IS NOT NULL`,
+      )
+      .get(turn.sessionId, turn.actorId, turn.timelineId, turn.turnId),
+  );
+}
+
 /** The warning this ruling owes the player first; never in a fight, and never when nothing is to be asked. */
 function warningFor(
   repository: Repository,
@@ -1021,7 +1037,13 @@ function warningFor(
   if (repository.getCampaignAutonomy(OWNER, turn.campaignId).level === "full") return null;
   const context = repository.getAttemptContext(OWNER, turn.turnId);
   if (!context) return null;
-  const stakes = stakesWarning(ruling, turn.declaration, context.actor.health, context.presentNpcs);
+  const stakes = stakesWarning(
+    ruling,
+    turn.declaration,
+    context.actor.health,
+    context.presentNpcs,
+    acceptedLately(turn),
+  );
   return stakes ? { stakes, placeId: context.currentLocation?.id ?? null } : null;
 }
 

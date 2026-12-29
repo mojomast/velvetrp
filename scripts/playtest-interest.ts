@@ -8,6 +8,7 @@
  *    in, so the report can say how far to trust the marks. A judge ranks games better than it grades one: compare
  *    runs, not a number.
  */
+import { DIRECT_TOOL_BODY_OVERRIDES } from "../server/src/agent/directToolReasoning.js";
 import type { ProviderCompletionInput, ProviderCompletionResult } from "../server/src/provider/index.js";
 
 export interface InterestTurn {
@@ -20,9 +21,9 @@ export interface InterestTurn {
   receipts?: string[];
 }
 
-type Ask = (input: Pick<ProviderCompletionInput, "messages" | "tools" | "toolChoice" | "promptVersion">) => Promise<{
-  message: ProviderCompletionResult["message"];
-}>;
+type Ask = (
+  input: Pick<ProviderCompletionInput, "messages" | "tools" | "toolChoice" | "promptVersion" | "bodyOverrides">,
+) => Promise<Pick<ProviderCompletionResult, "message" | "provenance">>;
 
 const share = (count: number, of: number) => (of === 0 ? 0 : Number((count / of).toFixed(4)));
 
@@ -209,6 +210,8 @@ export interface JudgedQuestion {
 }
 export interface InterestJudgement {
   passes: number;
+  /** Why passes gave no usable answer. */
+  failures?: string[];
   /** Marks thrown away because their quote is not in that turn, or their earlier turn is not earlier. */
   rejectedMarks: number;
   acceptedMarks: number;
@@ -413,6 +416,7 @@ export async function judgeInterest(
 ): Promise<InterestJudgement | null> {
   if (turns.length === 0) return null;
   const done: Pass[] = [];
+  const failures: string[] = [];
   for (let pass = 0; pass <= passes && done.length < passes; pass += 1) {
     const slots = slotsFor(turns, pass);
     const order = rotate(QUESTIONS, (pass * 2) % QUESTIONS.length);
@@ -420,7 +424,7 @@ export async function judgeInterest(
       .map((slot, at) => `TURN ${at + 1}\nPLAYER: ${slot.declaration}\nREPLY: ${slot.narration || "(nothing)"}`)
       .join("\n\n");
     try {
-      const { message } = await ask({
+      const { message, provenance } = await ask({
         messages: [
           { role: "system", content: judgeRules(order) },
           { role: "user", content: log },
@@ -428,15 +432,20 @@ export async function judgeInterest(
         tools: [toolFor(order)],
         toolChoice: { name: TOOL },
         promptVersion: "playtest-judge-v1",
+        // Long reasoning can use up the room for the answer; after a failure the judge answers directly.
+        ...(failures.length ? { bodyOverrides: DIRECT_TOOL_BODY_OVERRIDES } : {}),
       });
       const call = message.toolCalls?.find((entry) => entry.name === TOOL);
       const read = readPass(call ? parse(call.arguments) : null, slots);
       if (read) done.push(read);
-    } catch {
+      else failures.push(`${call ? "unreadable marks" : "no marks"} (${provenance?.finishReason ?? "unknown"})`);
+    } catch (error) {
       // The game was played and measured either way.
+      failures.push(error instanceof Error ? error.name : "unknown error");
     }
   }
-  return combinePasses(done, turns);
+  const judged = combinePasses(done, turns);
+  return judged && failures.length ? { ...judged, failures } : judged;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -511,7 +520,7 @@ export function renderInterest(measures: InterestMeasures, judged: InterestJudge
     );
   if (!judged) return [...lines, "No model judged this game.", ""];
   lines.push(
-    `Marked by the model, ${judged.passes} passes. ${judged.trusted ? "The checks on the judge passed" : "DO NOT RELY ON THESE MARKS: the checks on the judge failed"}: it marked ${judged.decoyMarks} of ${judged.decoyChances} chances in empty decoy turns, found ${judged.payoffMarks} of ${judged.payoffChances} in a planted payoff, and ${judged.rejectedMarks} of ${judged.rejectedMarks + judged.acceptedMarks} marks had no valid quote.`,
+    `Marked by the model, ${judged.passes} passes${judged.failures?.length ? ` (failed: ${judged.failures.join(", ")})` : ""}. ${judged.trusted ? "The checks on the judge passed" : "DO NOT RELY ON THESE MARKS: the checks on the judge failed"}: it marked ${judged.decoyMarks} of ${judged.decoyChances} chances in empty decoy turns, found ${judged.payoffMarks} of ${judged.payoffChances} in a planted payoff, and ${judged.rejectedMarks} of ${judged.rejectedMarks + judged.acceptedMarks} marks had no valid quote.`,
     "",
     "| Question | Turns | Range over passes | Agreement | Example |",
     "| --- | --- | --- | --- | --- |",
