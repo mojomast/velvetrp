@@ -10,14 +10,16 @@
  *   - narration does not name an NPC the world state records as dead;
  *   - seeded world facts captured at setup are still in the player-safe world state.
  *
- * Declarations come from a deterministic script (no second model). Only the adventure's own model is
- * called, and only with `--live`. Dry-run mode uses a scripted provider and makes no network call and
+ * Declarations come from a deterministic script, or with `--player=story` from the model playing one curious
+ * character. A live game ends with a report on whether it was interesting (playtest-interest.ts). The model is
+ * called only with `--live`. Dry-run mode uses a scripted provider and makes no network call and
  * reads no credential.
  *
  * Usage:
  *   npx tsx scripts/live-autonomy-playtest.ts --dry-run [--turns=30] [--out=PATH]
  *   npx tsx scripts/live-autonomy-playtest.ts --live [--turns=30] [--out=PATH] \
- *     [--max-calls=120] [--max-tokens=800000] [--max-usd=2] [--max-minutes=30] [--keep-data]
+ *     [--max-calls=120] [--max-tokens=800000] [--max-usd=2] [--max-minutes=30] [--keep-data] \
+ *     [--player=script|story] [--no-judge]
  *
  * Writes `PATH.json` and `PATH.md` (default: a directory under the OS temp directory).
  *
@@ -38,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { buildApp } from "../server/src/app.js";
 import type { AdventureAgentDependencies } from "../server/src/agent/adventureOrchestrator.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../server/src/defaults.js";
+import { getPromptPreset } from "../server/src/presets.js";
 import { closeRepo, createRepository } from "../server/src/repo/index.js";
 import { narrationDebugFor } from "../server/src/routes/rpg/v1/adventureTurns.js";
 import { getRepositoryDatabase } from "../server/src/repo/repoContext.js";
@@ -48,6 +51,15 @@ import {
 } from "../server/src/provider/index.js";
 import type { ProviderSettings } from "../server/src/types.js";
 import { readProxyKey } from "./evaluate-live-director-grounding.js";
+import {
+  STORY_PLAYER,
+  judgeInterest,
+  measureInterest,
+  nextStoryLine,
+  renderInterest,
+  type InterestJudgement,
+  type InterestMeasures,
+} from "./playtest-interest.js";
 
 const OWNER = "local-owner";
 const PLAYTEST_OPTIONS_HELP = "run with --dry-run (no model) or --live (real model calls)";
@@ -89,6 +101,10 @@ export interface PlaytestCliOptions {
   out: string;
   limits: Limits;
   keepData: boolean;
+  /** Who writes the declarations: the fixed script, or the model playing one curious character. */
+  player: "script" | "story";
+  /** Whether the model marks the finished game. Never in a dry run. */
+  judge: boolean;
 }
 
 function positiveInteger(name: string, value: string, max: number): number {
@@ -119,6 +135,8 @@ export function parseCliArgs(argv: readonly string[], tempRoot: string = tmpdir(
     "dry-run",
     "live",
     "keep-data",
+    "no-judge",
+    "player",
     "turns",
     "out",
     "max-calls",
@@ -128,10 +146,14 @@ export function parseCliArgs(argv: readonly string[], tempRoot: string = tmpdir(
   ]);
   for (const name of [...switches, ...flags.keys()]) if (!known.has(name)) throw new Error(`unknown option --${name}`);
   for (const name of switches)
-    if (name !== "dry-run" && name !== "live" && name !== "keep-data") throw new Error(`--${name} needs a value`);
+    if (name !== "dry-run" && name !== "live" && name !== "keep-data" && name !== "no-judge")
+      throw new Error(`--${name} needs a value`);
   const dry = switches.has("dry-run");
   const live = switches.has("live");
   if (dry === live) throw new Error(`choose exactly one mode: ${PLAYTEST_OPTIONS_HELP}`);
+  const player = flags.get("player") ?? "script";
+  if (player !== "script" && player !== "story") throw new Error("--player must be script or story");
+  if (player === "story" && dry) throw new Error("--player=story needs --live");
   const turns = flags.has("turns") ? positiveInteger("turns", flags.get("turns")!, MAX_TURNS) : DEFAULT_TURNS;
   const limits: Limits = {
     maxCalls: flags.has("max-calls")
@@ -146,7 +168,15 @@ export function parseCliArgs(argv: readonly string[], tempRoot: string = tmpdir(
       : DEFAULT_LIMITS.maxMinutes,
   };
   const out = flags.get("out") ?? path.join(tempRoot, "velvet-autonomy-playtest", `report-${Date.now()}`);
-  return { mode: live ? "live" : "dry-run", turns, out, limits, keepData: switches.has("keep-data") };
+  return {
+    mode: live ? "live" : "dry-run",
+    turns,
+    out,
+    limits,
+    keepData: switches.has("keep-data"),
+    player,
+    judge: live && !switches.has("no-judge"),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,6 +430,9 @@ export interface RunReport {
   turnsPlayed: number;
   capHit: string | null;
   limits: Limits;
+  /** Calls the playtest made for itself, to write declarations and mark the game. Not part of the game's cost. */
+  overhead: { calls: number; tokens: number };
+  interest: { measures: InterestMeasures; judged: InterestJudgement | null };
   summary: {
     gmInterventions: number;
     gmInterventionsPer100Turns: number;
@@ -454,6 +487,8 @@ export function summarizeRun(input: {
     turnsPlayed: played,
     capHit: input.capHit,
     limits: input.limits,
+    overhead: { calls: 0, tokens: 0 },
+    interest: { measures: measureInterest(input.turns), judged: null },
     summary: {
       serverErrorLogLines: 0,
       gmInterventions,
@@ -515,6 +550,12 @@ export function renderMarkdown(report: RunReport): string {
     `| Turn latency ms (p50 / p90 / p99 / max) | ${s.latencyMs.p50} / ${s.latencyMs.p90} / ${s.latencyMs.p99} / ${s.latencyMs.max} |`,
     "",
   );
+  if (report.overhead.calls > 0)
+    lines.push(
+      `Playing and marking took another ${report.overhead.calls} calls and ${report.overhead.tokens} tokens, not counted above.`,
+      "",
+    );
+  lines.push(...renderInterest(report.interest.measures, report.interest.judged));
   const reasons = Object.entries(s.statedReasons);
   if (reasons.length > 0) {
     lines.push("## Stated reasons", "");
@@ -717,6 +758,8 @@ export interface RunOptions {
   turns: number;
   limits: Limits;
   keepData: boolean;
+  player?: PlaytestCliOptions["player"];
+  judge?: boolean;
   /** Test seam: inject a provider instead of the live one. Used by the dry run and its tests. */
   provider?: (input: ProviderCompletionInput) => Promise<ProviderCompletionResult>;
 }
@@ -786,6 +829,27 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
     for (const call of result.message.toolCalls ?? [])
       if (call.name === "submit_adventure_narration") drafts.push(call.arguments);
     return result;
+  };
+
+  /** A call of the playtest itself, kept out of the game's own figures. */
+  const overhead = { calls: 0, tokens: 0 };
+  const askAside = async (
+    input: Pick<ProviderCompletionInput, "messages" | "tools" | "toolChoice" | "promptVersion">,
+  ) => {
+    const before = { ...counters };
+    const traced = trace.length;
+    try {
+      return await complete({
+        ...input,
+        provider: { ...settings, requestTimeoutSeconds: 240, samplers: { ...settings.samplers, maxTokens: 12_000 } },
+        harness: defaultHarnessSettings(),
+        preset: getPromptPreset("default"),
+      });
+    } finally {
+      overhead.calls += counters.calls - before.calls;
+      overhead.tokens += counters.tokens - before.tokens;
+      trace.splice(traced);
+    }
   };
 
   const repository = createRepository({ dataDir: directory });
@@ -875,8 +939,10 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
       // A player warned of a danger accepts it, so the roll behind the warning is played as well.
       const previous = turns.at(-1);
       const warned = previous?.holdReason === "attempt-stakes" ? previous : null;
-      const persona = warned?.persona ?? planned.persona;
-      const declaration = warned ? "Go ahead" : planned.declaration;
+      // Without a line of its own the story player falls back on the script, and the report names the persona.
+      const own = options.player === "story" && !warned ? await nextStoryLine(turns, askAside).catch(() => null) : null;
+      const persona = warned?.persona ?? (own ? STORY_PLAYER : planned.persona);
+      const declaration = warned ? "Go ahead" : (own ?? planned.declaration);
       const callsBefore = counters.calls;
       const tokensBefore = counters.tokens;
       const boot = await app.inject({
@@ -1030,6 +1096,8 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
       turns,
     });
     report.summary.serverErrorLogLines = serverErrorLogLines;
+    if (options.judge) report.interest.judged = await judgeInterest(report.transcript, askAside);
+    report.overhead = overhead;
     return JSON.parse(redact(JSON.stringify(report), secret)) as RunReport;
   } finally {
     if (app) await app.close();
@@ -1052,7 +1120,7 @@ async function main(): Promise<void> {
     cli = parseCliArgs(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(
-      `${(error as Error).message}\nusage: --dry-run | --live [--turns=N] [--out=PATH] [--max-calls=N] [--max-tokens=N] [--max-usd=N] [--max-minutes=N] [--keep-data]\n`,
+      `${(error as Error).message}\nusage: --dry-run | --live [--turns=N] [--out=PATH] [--max-calls=N] [--max-tokens=N] [--max-usd=N] [--max-minutes=N] [--keep-data] [--player=script|story] [--no-judge]\n`,
     );
     process.exitCode = 2;
     return;
@@ -1062,6 +1130,8 @@ async function main(): Promise<void> {
     turns: cli.turns,
     limits: cli.limits,
     keepData: cli.keepData,
+    player: cli.player,
+    judge: cli.judge,
   });
   await mkdir(path.dirname(cli.out), { recursive: true });
   await writeFile(`${cli.out}.json`, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });

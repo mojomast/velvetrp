@@ -29,6 +29,7 @@
     "evaluate-system-one-production-path.ts",
     "hydrate-sintermark-campaign.ts",
     "live-autonomy-playtest.ts",
+    "playtest-interest.ts",
     "test/**/*.ts"
   ]
 }

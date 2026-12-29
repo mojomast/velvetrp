@@ -199,4 +199,19 @@ The full contract is in the [API reference](api.md).
 - Caps stop the run at the next call or turn boundary: `--max-calls` (default 120), `--max-tokens` (800000), `--max-usd` (2, estimated), `--max-minutes` (30), and `--turns` (default 30, at most 200).
 - Output is `PATH.md` and `PATH.json` (`--out=PATH`, default under the OS temp directory). They hold GM interventions per 100 turns, the share of declarations with a committed outcome, stated hold reasons, contradictions, invariant violations, the longest run with no state change, model calls and tokens per turn, latency percentiles, and the full transcript. `--keep-data` keeps the temporary database for inspection.
 
+### Is it interesting?
+
+Consistency, cost and speed do not say whether a game is worth playing, so the report also answers that, in two parts that are never blended into one score (`scripts/playtest-interest.ts`).
+
+- **Counted from the records**, with no model: turns that changed something lasting, turns that only wrote down a fact, kinds of change used, how rolls went, places visited, five-word phrases reused from earlier turns, the most common ending, and the phrases heard most.
+- **Marked by the model** (`--no-judge` turns it off): for each turn, yes or no to six questions. Did the reply dodge what the player tried? Did an earlier choice come back? Did the world act for itself? Was there something new and unexpected? Was there a specific thing to answer? Did it go over old ground?
+
+The marks are checked before they count. Each needs a quote that is really in that turn, and a turn that refers back must name an earlier one. Three passes see the questions in different orders, the majority decides, and the report shows the range and the agreement beyond chance (Fleiss' kappa; below 0.40 is called unsteady). Empty decoy turns are mixed in: a judge who finds interest in more than a tenth of the chances there, has more marks rejected than accepted, or completed only one pass is reported as not to be relied on.
+
+Read these as a comparison between runs, not as a grade. The judge is the same model that wrote the game, 30 turns are a small sample, and no player has confirmed the marks. The method follows [CheckEval](https://arxiv.org/abs/2403.18771) (yes/no questions agree better than scales), a [study of judge reliability](https://arxiv.org/abs/2606.19544) (repeat, and check agreement against chance), [work on question order](https://arxiv.org/abs/2602.02219), and a [survey](https://arxiv.org/abs/2602.15851) that found model ratings useful for ranking systems but weak on single stories.
+
+`--player=story` replaces the script with the model playing one curious character who reads the replies. The fixed script changes personality every turn and cannot follow a story, so use it to test limits and the story player to judge interest. Calls for playing and marking count toward the caps but are reported apart from the game's own cost.
+
+### What it checks
+
 Declarations come from nine personas (quest-giver killer, plot ignorer, dreamer, sleuth, talker, prankster, daredevil, traveller, thief) in a fixed order. When a turn ends with a warning of danger, the next one is "Go ahead". The script approves only the autopilot allow-list of player-authorized confirmations and never approves a GM-authorized one, which it counts as a GM intervention. The invariants are: the turn ends `done`; no pending confirmation outside the allow-list; no active fight waiting on a non-player combatant; no narration naming an NPC recorded as dead; and seeded facts captured at setup still present. The planted facts are the bundled world's first facts, read at setup, not facts the script writes. The dead-NPC check is a name match, so it can miss a reference that uses a pronoun or title.
