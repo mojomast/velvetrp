@@ -469,9 +469,16 @@ function notRestored(restore: Restore): string[] {
 
 function verify(restore: Restore): void {
   const restored = readState(restore.db, restore.campaignId);
-  for (const domain of TABLE_DOMAINS)
-    if (projected(domain, restored.get(domain.table)!) !== projected(domain, restore.snapshot.get(domain.table)!))
+  for (const domain of TABLE_DOMAINS) {
+    const before = restore.snapshot.get(domain.table)!;
+    const existed = new Set(before.map((row) => keyOf(row, domain.key)));
+    // What is kept although it came later, such as the road to a new place, has nothing to go back to.
+    const after = restored
+      .get(domain.table)!
+      .filter((row) => domain.extra !== "keep" || existed.has(keyOf(row, domain.key)));
+    if (projected(domain, after) !== projected(domain, before))
       throw new CheckpointRestoreError(`${domain.table} could not be restored`);
+  }
   for (const name of ["npc_presence", "wallets", "faction_reputation", "world_facts"]) {
     const strip = (rows: Row[]) => canonical(rows.map(({ created_at: _createdAt, ...row }) => row));
     if (strip(restored.get(name)!) !== strip(restore.snapshot.get(name)!))

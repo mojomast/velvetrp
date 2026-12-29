@@ -3268,7 +3268,8 @@ async function stream(
           });
           narrationSettledHere = true;
           // Autonomous campaigns keep the details the accepted provider response listed with its prose.
-          if (narrated.details !== undefined) recordNarrationDetails(repo as Repo & Repository, turn, narrated.details);
+          if (narrated.details !== undefined)
+            recordNarrationDetails(repo as Repo & Repository, turn, narrated.details, narration);
         } catch (error) {
           if (!(error instanceof AdventureTurnConflictError || error instanceof AdventureTurnStaleError)) throw error;
           turn = requirePrivate(repo.getAdventureTurn(principalId, turn.turnId));

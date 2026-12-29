@@ -81,10 +81,19 @@ export interface AttemptRepository {
   getAttemptContext(principalId: string, turnId: string): AttemptContext | null;
   /** Server-side only: clues still to be found in the room of this turn, missed ones first. */
   getOpenClues(principalId: string, turnId: string): OpenClue[];
-  /** Applies fact.set effects only where no active fact exists; an existing fact is never superseded. */
+  /**
+   * Applies fact.set effects only where no active fact exists; an existing fact is never superseded. One person and
+   * one place may be introduced along with them.
+   */
   recordMinorFacts(
     principalId: string,
-    input: { campaignId: string; sessionId: string; turnId: string; effects: readonly WorldEffect[] },
+    input: {
+      campaignId: string;
+      sessionId: string;
+      turnId: string;
+      actorId?: string;
+      effects: readonly WorldEffect[];
+    },
   ): ApplyWorldEffectsResult | null;
   /** What these people think of a hero, for whoever voices them; empty in an assisted campaign. */
   getNpcOpinions(
@@ -307,6 +316,11 @@ export function createAttemptRepository(
           );
           const seen = new Set<string>();
           const effects = input.effects.slice(0, 4).filter((effect) => {
+            if (effect.kind === "npc.introduce" || effect.kind === "place.introduce") {
+              if (!input.actorId || seen.has(effect.kind)) return false;
+              seen.add(effect.kind);
+              return true;
+            }
             if (effect.kind !== "fact.set") return false;
             const identity = `${effect.subjectKind}\0${effect.subjectId}\0${effect.predicate}`;
             if (seen.has(identity)) return false;
@@ -317,7 +331,7 @@ export function createAttemptRepository(
           return applyWorldEffectsInTransaction(db, deps, principalId, {
             campaignId: input.campaignId,
             sessionId: input.sessionId,
-            actorId: null,
+            actorId: input.actorId ?? null,
             origin: "reconcile",
             sourceId: input.turnId,
             idempotencyKey: key,

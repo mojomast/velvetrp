@@ -45,15 +45,31 @@ import {
 } from "./loot.js";
 import { giveUpAim, reachStep, takeOnAim, type GoalScope } from "./heroGoals.js";
 import { clueSummary, isClueFact } from "./clues.js";
+import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { publicNameOf } from "./worldStateNames.js";
 
+export interface SceneOf {
+  campaignId: string;
+  sessionId: string;
+  actorId: string;
+}
 export type WorldStateDependencies = WorldDependencies & {
   rng?: RandomNumberGenerator;
   /** Creates a place next to the actor and takes the party there, with a way back. Null when it cannot. */
   travelToNewPlace?: (
     principalId: string,
-    input: { campaignId: string; sessionId: string; actorId: string; partyActorIds: string[]; destination: string },
+    input: SceneOf & { partyActorIds: string[]; destination: string; near: boolean },
   ) => { name: string } | null;
+  /** Creates a public place next to the actor without moving anyone. Null when it cannot. */
+  introducePlace?: (
+    principalId: string,
+    input: SceneOf & { name: string; about: string; near: boolean },
+  ) => { locationId: string; name: string } | null;
+  /** Creates a public person where the actor stands. Null when it cannot. */
+  introduceNpc?: (
+    principalId: string,
+    input: SceneOf & { name: string; about: string },
+  ) => { npcId: string; name: string } | null;
 };
 export type WorldEffectOrigin = "player-attempt" | "director" | "combat" | "world-tick" | "reconcile" | "gm";
 
@@ -149,6 +165,18 @@ export const worldSlug = (text: string, max: number): string => {
   return slug || sha(text).slice(0, 12);
 };
 
+/** How a name or a made-up id is compared: "the Yard Foreman", "yard-foreman" and "npc-yard-foreman" are one. */
+export const refSlug = (reference: string): string =>
+  reference
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/^(?:(?:npc|person|location|place|faction|new)-)+(?=.)/, "")
+    .replace(/^(?:the|a|an)-(?=.)/, "");
+
 export const elapsedMinutes = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): number =>
   (
     db
@@ -241,6 +269,8 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "goal.set",
   "goal.step",
   "goal.drop",
+  "npc.introduce",
+  "place.introduce",
 ]);
 
 /** The longest a ruling may let time pass while the character is in a fight. */
@@ -581,6 +611,77 @@ const encounters = (scope: Scope) =>
     () => {},
   );
 
+const REFERENCED = { npc: "campaign_npcs_v28", location: "campaign_locations_v28", faction: "campaign_factions_v28" };
+type Referenced = keyof typeof REFERENCED;
+
+/** Finds somebody or something by the name a ruling uses for it. */
+function findByName(
+  scope: Scope,
+  kind: Referenced,
+  reference: string,
+): { id: string; name: string; hidden: boolean; improvised: boolean } | null {
+  const wanted = refSlug(reference);
+  if (!wanted) return null;
+  const rows = scope.db
+    .prepare(
+      `SELECT entry.${kind}_id id,entry.public_name name,EXISTS(SELECT 1 FROM campaign_generation_accepted_artifacts_v52 made
+        WHERE made.campaign_id=entry.campaign_id AND made.server_resource_id=entry.${kind}_id
+          AND made.artifact_key LIKE 'ff-npc-%') improvised
+      FROM ${REFERENCED[kind]} entry WHERE entry.campaign_id=? ORDER BY entry.${kind}_id`,
+    )
+    .all(scope.campaignId) as { id: string; name: string; improvised: number }[];
+  const found = rows.find((row) => refSlug(row.name) === wanted);
+  return found
+    ? {
+        id: found.id,
+        name: found.name,
+        hidden: publicNameOf(scope.db, scope.campaignId, kind, found.id)?.hidden ?? false,
+        improvised: Boolean(found.improvised),
+      }
+    : null;
+}
+
+/**
+ * Replaces names by ids, so one ruling can introduce somebody and act on them. A fact about something the campaign
+ * does not know is kept as a detail of the place, with the unknown thing in its predicate, instead of being lost.
+ */
+function withKnownIds(scope: Scope, effect: WorldEffect): WorldEffect {
+  const resolve = (kind: string, id: string): string => {
+    if (!(kind in REFERENCED) || publicNameOf(scope.db, scope.campaignId, kind as Referenced, id)) return id;
+    const found = findByName(scope, kind as Referenced, id);
+    if (found?.hidden) return reject(`${kind} does not exist in this campaign`);
+    return found?.id ?? id;
+  };
+  if (effect.kind === "fact.set" || effect.kind === "fact.retract") {
+    const known = { ...effect, subjectId: resolve(effect.subjectKind, effect.subjectId) };
+    if (
+      known.kind !== "fact.set" ||
+      !["player-attempt", "reconcile"].includes(scope.origin) ||
+      publicNameOf(scope.db, scope.campaignId, known.subjectKind, known.subjectId)
+    )
+      return known;
+    const here = scope.actorId ? actorLocation(scope, scope.actorId) : null;
+    const about = known.subjectKind === "campaign" ? "" : refSlug(known.subjectId);
+    return {
+      ...known,
+      ...(here && known.subjectKind !== "campaign"
+        ? { subjectKind: "location" as const, subjectId: here }
+        : { subjectKind: "campaign" as const, subjectId: scope.campaignId }),
+      // An identifier the model made up says nothing; a plain name does.
+      predicate: worldSlug(/^[a-z][a-z-]{2,30}$/.test(about) ? `${about}-${known.predicate}` : known.predicate, 60),
+    };
+  }
+  if (effect.kind === "entity.status") return { ...effect, entityId: resolve(effect.entityKind, effect.entityId) };
+  if (effect.kind === "npc.move")
+    return {
+      ...effect,
+      npcId: resolve("npc", effect.npcId),
+      locationId: effect.locationId && resolve("location", effect.locationId),
+    };
+  if ("npcId" in effect && effect.npcId) return { ...effect, npcId: resolve("npc", effect.npcId) };
+  return effect;
+}
+
 /** Validates one effect against this campaign, writes it and returns its player-safe summary. */
 function applyEffect(scope: Scope, effect: WorldEffect): string | null {
   const { db, campaignId } = scope;
@@ -781,7 +882,11 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return `${actor.name} is no longer ${ACTOR_CONDITIONS[effect.condition].label}`;
     }
     case "party.travel":
-      return travel(scope, effect.destination);
+      return travel(scope, effect.destination, effect.near ?? false);
+    case "npc.introduce":
+      return introduceNpc(scope, effect);
+    case "place.introduce":
+      return introducePlace(scope, effect);
     case "money.pay":
       return movePurse(scope, -effect.amount);
     case "money.gain":
@@ -1156,7 +1261,98 @@ function gainItem(scope: Scope, label: string, asked: number): string {
 }
 
 /** Takes the party to a place next door, or to one the server creates there. One journey per command. */
-function travel(scope: Scope, destination: string): string {
+/** The most people a scene holds before the story may not add another, and the most ways out of a place. */
+const MAX_PRESENT = 12;
+const MAX_WAYS = 16;
+const WHO = "who-they-are";
+
+/**
+ * Makes somebody the story brought in real, where the character stands. A person the story made before is fetched;
+ * one the campaign prepared is not, or naming the quest giver would summon them.
+ */
+function introduceNpc(scope: Scope, effect: Extract<WorldEffect, { kind: "npc.introduce" }>): string | null {
+  const { db, campaignId, sessionId } = scope;
+  const actorId = requireActor(scope);
+  const here = actorLocation(scope, actorId);
+  const name = newcomerName(effect.name);
+  if (!name || !here) return reject("that is not somebody who can be introduced");
+  const slug = refSlug(name);
+  if (
+    [actorId, ...companionsOf(db, campaignId, sessionId, actorId).map(({ id }) => id)].some(
+      (id) => refSlug(named(scope, "actor", id).name) === slug,
+    )
+  )
+    return reject("that is a hero, not somebody new");
+  const known = findByName(scope, "npc", name);
+  if (known) {
+    if (known.hidden || !isNpcAlive(db, campaignId, known.id)) return reject("that person cannot appear here");
+    if (isPresentAt(scope, known.id, here)) return reject("that person is already here");
+    if (!known.improvised) return reject("that person is somewhere else");
+    movePresence(scope, sessionId, known.id, here);
+    return `${known.name} is here`;
+  }
+  const { present } = db
+    .prepare(
+      `SELECT count(*) present FROM campaign_npc_presence_v43 WHERE campaign_id=? AND session_id=? AND state='present'
+      AND location_id=?`,
+    )
+    .get(campaignId, sessionId, here) as { present: number };
+  if (present >= MAX_PRESENT) return reject("the scene is crowded enough");
+  const made = scope.deps.introduceNpc?.(gmPrincipal(scope), {
+    campaignId,
+    sessionId,
+    actorId,
+    name,
+    about: effect.about,
+  });
+  if (!made) return reject("nobody new can be introduced here");
+  if (!isPresentAt(scope, made.npcId, here)) movePresence(scope, sessionId, made.npcId, here);
+  writeFact(scope, {
+    subjectKind: "npc",
+    subjectId: made.npcId,
+    predicate: WHO,
+    value: effect.about,
+    visibility: "public",
+    significance: "minor",
+  });
+  return `${made.name} is here: ${effect.about}`;
+}
+
+/** Puts a place the story brought up on the map, next to where the character stands. */
+function introducePlace(scope: Scope, effect: Extract<WorldEffect, { kind: "place.introduce" }>): string | null {
+  const { db, campaignId, sessionId } = scope;
+  const actorId = requireActor(scope);
+  const here = actorLocation(scope, actorId);
+  if (!here) return reject("the character has no location");
+  const name = effect.name.replace(/[.!?;:]+/g, " ").trim();
+  if (!name || findByName(scope, "location", name) || knownPlace(db, campaignId, here, name))
+    return reject("that place is already on the map");
+  const { ways } = db
+    .prepare("SELECT count(*) ways FROM campaign_location_connections_v28 WHERE campaign_id=? AND from_location_id=?")
+    .get(campaignId, here) as { ways: number };
+  if (ways >= MAX_WAYS) return reject("enough ways lead out of here already");
+  const near = effect.near ?? true;
+  const made = scope.deps.introducePlace?.(gmPrincipal(scope), {
+    campaignId,
+    sessionId,
+    actorId,
+    name,
+    about: effect.about,
+    near,
+  });
+  if (!made) return reject("no new place can be reached from here");
+  writeFact(scope, {
+    subjectKind: "location",
+    subjectId: made.locationId,
+    predicate: "what-it-is",
+    value: effect.about,
+    visibility: "public",
+    significance: "minor",
+  });
+  return `${made.name} ${near ? "is close by" : "can be reached from here"}: ${effect.about}`;
+}
+
+function travel(scope: Scope, destination: string, near: boolean): string {
   const { db, deps, campaignId, sessionId } = scope;
   const actorId = requireActor(scope);
   const { name } = named(scope, "actor", actorId);
@@ -1198,6 +1394,7 @@ function travel(scope: Scope, destination: string): string {
       actorId,
       partyActorIds: party,
       destination: destination.replace(/[.!?;:]+/g, " "),
+      near,
     });
     if (!created) return reject("no such place can be reached from here", lost);
     arrived = created.name;
@@ -1229,14 +1426,16 @@ function applyEach(
       continue;
     }
     const mark = scope.extra.length;
+    let effect = parsed.data;
     try {
-      const summary = scope.db.transaction(() => applyEffect(scope, parsed.data))();
-      applied.push({ effect: parsed.data, summary }, ...scope.extra.splice(mark));
+      effect = withKnownIds(scope, effect);
+      const summary = scope.db.transaction(() => applyEffect(scope, effect))();
+      applied.push({ effect, summary }, ...scope.extra.splice(mark));
     } catch (error) {
       scope.extra.length = mark;
       if (isFatal(error)) throw error;
       rejected.push({
-        effect: parsed.data,
+        effect,
         reason: error instanceof Error && error.name !== "ZodError" ? error.message : "effect could not be applied",
         ...(error instanceof EffectRejected && error.playerNotice ? { playerNotice: error.playerNotice } : {}),
       });
@@ -1296,6 +1495,25 @@ function judge(
       summary,
     });
   applied.push(...scope.extra.splice(0));
+}
+
+/**
+ * Whoever joins does so before the party sets off, and people met on a journey are met where it ends. Places are
+ * put on the map first, so a journey can lead there.
+ */
+function inOrder(effects: readonly WorldEffect[]): WorldEffect[] {
+  const joining = new Set(effects.flatMap((effect) => (effect.kind === "npc.join" ? [refSlug(effect.npcId)] : [])));
+  const newcomers = effects.some((effect) => effect.kind === "npc.introduce");
+  const rank = (effect: WorldEffect): number => {
+    if (effect.kind === "npc.introduce") return joining.has(refSlug(effect.name)) ? 0 : 4;
+    if (effect.kind === "npc.join") return 1;
+    if (effect.kind === "place.introduce") return 2;
+    return effect.kind === "party.travel" && newcomers ? 3 : 5;
+  };
+  return effects
+    .map((effect, index) => ({ effect, index }))
+    .sort((a, b) => rank(a.effect) - rank(b.effect) || a.index - b.index)
+    .map(({ effect }) => effect);
 }
 
 /** Commits effects atomically; safe to call inside an outer transaction. */
@@ -1359,11 +1577,7 @@ export function applyWorldEffectsInTransaction(
     if (price > 0) applyEach(scope, [{ kind: "money.pay", amount: price }], applied, rejected);
     // What is paid for is not a find.
     if (!rejected.length) scope.findGold += price;
-    // Whoever joins does so before the party sets off, or they would be left behind.
-    const rest = [
-      ...input.effects.filter((effect) => effect.kind === "npc.join"),
-      ...input.effects.filter((effect) => effect.kind !== "money.pay" && effect.kind !== "npc.join"),
-    ];
+    const rest = inOrder(input.effects.filter((effect) => effect.kind !== "money.pay"));
     if (rejected.length) rejected.push(...rest.map((effect) => ({ effect, reason: "the payment was not made" })));
     else {
       applyEach(scope, rest, applied, rejected);

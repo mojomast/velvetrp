@@ -97,7 +97,7 @@ const PERSON_ENDING =
   /(?:man|men|woman|women|smith|keeper|master|mistress|monger|maker|wright|seller|blower|hunter|driver|worker|fighter|dancer|singer|player|writer|trader|dealer|baker|butcher|brewer|farmer|miller|tanner|weaver|potter|carter|fisher|ferrier|farrier|gardener|teller|bearer|warden|steward|surveyor|sailor|tailor|doctor|actor|governor|ambassador|inspector|ist|ian|herd)$/i;
 const LEADING_ARTICLE = /^(?:the|a|an|my|our|your)\s+/i;
 /** Clause openers that mean the declaration has no person object ("I ask about the road"). */
-const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|where)\b/i;
+const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|where|who|whom|whose|what|which)\b/i;
 /** Everything from a clause connective on is a request, not part of the person phrase. */
 const CLAUSE_SPLIT =
   /\s+(?:about|regarding|concerning|for|that|whether|if|on|to|who|whom|whose|what|which|where|when|why|how|his|her|their|its|and|but|or|so|then|because|while|before|after|again|please|at|in|by|near|beside|behind|from|over|as)\b/i;
@@ -574,6 +574,8 @@ export function classifyFreeformNpc(input: {
   parsed?: ReturnType<typeof parseFreeformNpcAddress>;
   currentLocation: FreeformNpcLocationContext | null;
   knownNpcs: ReadonlyArray<string>;
+  /** Who they are, in the game master's words; the template speaks when absent. */
+  about?: string;
 }): FreeformNpcClassification {
   const parsed = input.parsed ?? parseFreeformNpcAddress(input.text);
   if (!parsed.ok) return { intent: "none", reason: parsed.reason };
@@ -597,11 +599,13 @@ export function classifyFreeformNpc(input: {
     factionKeys: [...(input.currentLocation.factionKeys ?? [])],
     name,
     archetype: template.label,
-    description: appendSentences(
-      template.description.replaceAll("{location}", input.currentLocation.name),
-      pickVariation(`${digest}:npc-detail`, FREEFORM_NPC_DETAILS),
-      pickVariation(`${digest}:npc-mood`, FREEFORM_NPC_MOODS),
-    ),
+    description:
+      input.about ??
+      appendSentences(
+        template.description.replaceAll("{location}", input.currentLocation.name),
+        pickVariation(`${digest}:npc-detail`, FREEFORM_NPC_DETAILS),
+        pickVariation(`${digest}:npc-mood`, FREEFORM_NPC_MOODS),
+      ),
     gmGoals: appendSentences(template.gmGoals, pickVariation(`${digest}:npc-angle`, FREEFORM_NPC_PRIVATE_ANGLES)),
     visibility: "public",
   };
@@ -620,6 +624,23 @@ export interface FreeformNpcPorts {
   ): PrivateGenerationDraft;
 }
 
+/** A person the game master names outright, so no declaration has to be read for the name. */
+export interface NamedNewcomer {
+  name: string;
+  about: string;
+}
+
+/** The name without its article, or null when it is a pronoun, a crowd or nothing at all. */
+export function newcomerName(raw: string): string | null {
+  const name = raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(LEADING_ARTICLE, "")
+    .replace(/^["'`“‘]+|["'`”’.,;:!?]+$/g, "")
+    .trim();
+  return /\p{L}/u.test(name) && !NOT_A_PERSON.test(name) ? name : null;
+}
+
 export interface FreeformNpcRepository {
   /** Classifies one declaration; throws only for unauthorized principals. */
   classifyFreeformNpcIntent(
@@ -636,7 +657,7 @@ export interface FreeformNpcRepository {
     sessionId: string,
     actorId: string,
     text: string,
-    options?: { candidateId?: string },
+    options?: { candidateId?: string; named?: NamedNewcomer },
   ): FreeformNpcMaterialization;
 }
 
@@ -768,17 +789,24 @@ export function createFreeformNpcRepository(
     return { ok: true as const, name, normalized: normalizeNpcName(name) };
   }
 
+  function parseNamed(named: NamedNewcomer): ReturnType<typeof parseFreeformNpcAddress> {
+    const name = newcomerName(named.name);
+    return name ? { ok: true, name, normalized: normalizeNpcName(name) } : { ok: false, reason: "empty-name" };
+  }
+
   function classifyWithContext(
     identity: string,
     campaignId: string,
     sessionId: string,
     actorId: string,
     text: string,
+    named?: NamedNewcomer,
   ): FreeformNpcClassification {
     return classifyFreeformNpc({
       identity,
       text,
-      parsed: parseHere(campaignId, sessionId, actorId, text),
+      parsed: named ? parseNamed(named) : parseHere(campaignId, sessionId, actorId, text),
+      ...(named ? { about: named.about } : {}),
       currentLocation: readCurrentLocation(campaignId, sessionId, actorId),
       knownNpcs: readKnownNpcNames(campaignId),
     });
@@ -853,7 +881,7 @@ export function createFreeformNpcRepository(
       resourceIdSchema.parse(actorId);
       authorize(principalId, campaignId, actorId);
 
-      const parsed = parseHere(campaignId, sessionId, actorId, text);
+      const parsed = options?.named ? parseNamed(options.named) : parseHere(campaignId, sessionId, actorId, text);
       if (!parsed.ok) return { status: "declined" as const, reason: parsed.reason };
       const identity = `${campaignId}:${sessionId}:${actorId}`;
       const digest = sha256(`${identity}:${parsed.normalized}`);
@@ -873,7 +901,7 @@ export function createFreeformNpcRepository(
           }
 
           // Freshness re-check: only materialize a person the classifier still authorizes.
-          const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text);
+          const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text, options?.named);
           if (classification.intent === "none") return { status: "declined" as const, reason: classification.reason };
           const candidate = classification.candidates.find((value) => value.candidateId === candidateId);
           if (!candidate) throw new FreeformNpcConflictError("the chosen candidate is no longer available");

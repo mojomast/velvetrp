@@ -167,7 +167,20 @@ const conditionClear = z
 /** Whole units of the campaign's main currency. */
 const moneyPay = z.object({ kind: z.literal("money.pay"), amount: z.number().int().min(1).max(100_000) }).strict();
 /** The acting character and their companions go somewhere else; the server resolves or creates the place. */
-const partyTravel = z.object({ kind: z.literal("party.travel"), destination: text(80) }).strict();
+const partyTravel = z
+  .object({
+    kind: z.literal("party.travel"),
+    destination: text(80),
+    /** For a place that does not exist yet: a few minutes away instead of an hour. */
+    near: z.boolean().nullish(),
+  })
+  .strict();
+/** Somebody the story brings in who is here now. The server creates them, or fetches them if it did before. */
+const npcIntroduce = z.object({ kind: z.literal("npc.introduce"), name: text(80), about: text(200) }).strict();
+/** A place the story brings up that one could go to from here. Nobody goes there yet. */
+const placeIntroduce = z
+  .object({ kind: z.literal("place.introduce"), name: text(80), about: text(200), near: z.boolean().nullish() })
+  .strict();
 const moneyGain = z.object({ kind: z.literal("money.gain"), amount: z.number().int().min(1).max(50) }).strict();
 
 /** The player takes on a lasting aim. The steps are the game master's proposal; the server stores and pays them. */
@@ -204,7 +217,7 @@ const immediateEffects = [
   partyTravel,
 ] as const;
 
-/** Effects a scheduled event may carry: everything except scheduling another event and a hero's own aims. */
+/** Effects a scheduled event may carry: everything except scheduling another event, newcomers and a hero's own aims. */
 export const scheduledWorldEffectSchema = z.discriminatedUnion("kind", immediateEffects);
 export type ScheduledWorldEffect = z.infer<typeof scheduledWorldEffectSchema>;
 
@@ -223,6 +236,8 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   goalSet,
   goalStep,
   goalDrop,
+  npcIntroduce,
+  placeIntroduce,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;
