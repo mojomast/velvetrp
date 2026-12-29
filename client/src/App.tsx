@@ -121,6 +121,7 @@ import {
   getCampaignContextInspectionReferences,
   getCampaignContextInspection,
   getCampaignWorldState,
+  getStorySoFar,
   generateSceneImage,
   getSceneImageGallery,
   getSceneImageJob,
@@ -351,6 +352,7 @@ const campaignExportApi: CampaignExportApi = { export: getCampaignExport };
 const campaignPlayApi: CampaignPlayApi = {
   dm: { ...campaignDmApi, getCampaignContextInspectionReferences, getCampaignContextInspection },
   getCampaignWorldState,
+  getStorySoFar,
   campaignRewind: {
     getAdministration: getCampaignAdministration,
     listTimelines: listCampaignTimelines,

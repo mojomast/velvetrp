@@ -907,7 +907,8 @@ function assertAutonomyRepository(
   if (
     typeof repository.getCampaignAutonomy !== "function" ||
     typeof repository.setCampaignAutonomy !== "function" ||
-    typeof repository.getRoomWorldState !== "function"
+    typeof repository.getRoomWorldState !== "function" ||
+    typeof repository.getStorySoFar !== "function"
   )
     throw new UnsupportedCampaignRepositoryError();
 }

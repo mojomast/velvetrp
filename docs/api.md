@@ -39,7 +39,7 @@ Campaign administration and transfer require the campaign feature. Mechanics, ac
 
 ## Autonomy and living world state
 
-These routes require the campaign and mechanics features, reject queries and return `no-store`. `GET /rpg/v1/campaigns/:campaignId/autonomy` returns `{ campaignId, level, maxBeatsPerTurn, revision, updatedAt }`; a campaign that never set it reports `assisted`, `1`, revision `0` and `updatedAt: null`. `PUT` accepts exactly `{ level, maxBeatsPerTurn, expectedRevision }` (`level` is `assisted`, `autopilot` or `full`; `maxBeatsPerTurn` is 0 to 5), requires owner or GM authority and answers `409 RPG_AUTONOMY_STALE` on a stale revision. `GET /rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection `{ facts, statuses, clocks, recentSummaries }` using public names only; GM-visibility rows are never included, and the response is bounded to 40 facts and 6,000 bytes.
+These routes require the campaign and mechanics features, reject queries and return `no-store`. `GET /rpg/v1/campaigns/:campaignId/autonomy` returns `{ campaignId, level, maxBeatsPerTurn, revision, updatedAt }`; a campaign that never set it reports `assisted`, `1`, revision `0` and `updatedAt: null`. `PUT` accepts exactly `{ level, maxBeatsPerTurn, expectedRevision }` (`level` is `assisted`, `autopilot` or `full`; `maxBeatsPerTurn` is 0 to 5), requires owner or GM authority and answers `409 RPG_AUTONOMY_STALE` on a stale revision. `GET /rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection `{ facts, statuses, clocks, recentSummaries }` using public names only; GM-visibility rows are never included, and the response is bounded to 40 facts and 6,000 bytes. `GET /rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far` returns `{ story }`, a player-safe recap `{ lastPlayedAt, chapters, latest, heroes, companions, clocks }`, or `null` in an assisted campaign and before the first completed turn.
 
 ## RPG operation inventory
 
@@ -175,6 +175,7 @@ These routes require the campaign and mechanics features, reject queries and ret
 | `POST` | `/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/npcs/:npcId/presence-commands` | operation |
 | `GET` | `/api/rpg/v1/campaigns/:campaignId/autonomy` | operation |
 | `PUT` | `/api/rpg/v1/campaigns/:campaignId/autonomy` | operation |
+| `GET` | `/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far` | operation |
 | `GET` | `/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` | operation |
 | `POST` | `/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/participant-commands` | operation |
 | `POST` | `/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/ready-check/commands` | operation |

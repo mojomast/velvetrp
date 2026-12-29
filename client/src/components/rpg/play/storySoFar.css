@@ -1,0 +1,29 @@
+.story-so-far {
+  padding: 0.7rem 1rem;
+  border-left: 2px solid var(--accent);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.story-so-far header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+.story-so-far :is(h3, h4, p, ul) {
+  margin: 0;
+}
+.story-so-far :is(h4, p, details) {
+  margin-top: 0.5rem;
+}
+.story-so-far p {
+  max-width: 70ch;
+  white-space: pre-line;
+}
+.story-so-far ul {
+  padding-left: 1.1rem;
+}
+.story-so-far small,
+.story-so-far-away {
+  color: var(--muted);
+}

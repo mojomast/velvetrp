@@ -46,6 +46,10 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 - The goal, ideal, bond and flaw on the hero's character page, and their aims, are given to the ruling, the narrator and the Director. They are told to let the world touch them where it fits, and never to decide what the hero feels or does because of them.
 - Rewinding past the moment an aim was taken on gives it up.
 
+## The story so far
+
+A player who opens a room two hours or more after its last turn is shown a recap, headed "Previously", at the end of the conversation: the latest summary, the last few turns and what they changed, where the heroes are and with whom, their open aims, and clocks still running. "Carry on" or the next turn puts it away. The same recap is always available in the Journal tool. It is read from what is already recorded, so opening a campaign makes no model call, and it holds only what players were already told. A rewind takes the abandoned turns and summaries out of it. Summaries are written every 12 turns; before the first one the recap has the last few turns alone.
+
 ## Effects and guardrails
 
 A ruling may carry these effects:
@@ -149,6 +153,7 @@ Every 12 completed turns the server writes a scene summary, and every eight scen
 - `GET /api/rpg/v1/campaigns/:campaignId/autonomy` returns the level, beats per turn and revision.
 - `PUT /api/rpg/v1/campaigns/:campaignId/autonomy` takes `{ level, maxBeatsPerTurn, expectedRevision }`. A stale revision returns `409 RPG_AUTONOMY_STALE`.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection.
+- `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far` returns the recap, or `null` when there is none.
 - `GET /api/rpg/v1/campaigns/:campaignId/commands/:commandId/receipt` returns a public receipt. For an attempt, it returns the summary, ruling, check and public effect summaries.
 
 The full contract is in the [API reference](api.md).

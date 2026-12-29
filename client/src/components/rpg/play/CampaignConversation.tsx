@@ -22,6 +22,8 @@ export interface CampaignConversationProps {
   /** Public Director narration joins the main story; private proposals never enter this feed. */
   directorHistory?: CampaignDmHistory | null;
   emptyState?: ReactNode;
+  /** Shown once after the history, for a player who comes back. */
+  recap?: ReactNode;
   storyMode?: boolean;
   visible?: boolean;
 }
@@ -41,6 +43,7 @@ export function CampaignConversation({
   canPrefill,
   directorHistory,
   emptyState,
+  recap,
   storyMode = false,
   visible = true,
 }: CampaignConversationProps) {
@@ -183,6 +186,8 @@ export function CampaignConversation({
             {entry.content}
           </div>
         ))}
+        {/* After the history, where a returning player is reading, and only once the history is there. */}
+        {(transcriptState === "ready" || transcript.length > 0) && recap}
         {transcriptState === "ready" &&
           transcript.length === 0 &&
           legacyMessages.length === 0 &&

@@ -47,6 +47,35 @@ export const worldStateProjectionSchema = z
   .strict();
 export type WorldStateProjection = z.infer<typeof worldStateProjectionSchema>;
 
+/** What a returning player needs to pick the story up again. Everything in it was already told to players. */
+export const storySoFarSchema = z
+  .object({
+    lastPlayedAt: utcIsoTimestampSchema,
+    /** Written summaries, oldest first. Empty until enough turns have been played. */
+    chapters: z.array(z.object({ text: z.string(), createdAt: utcIsoTimestampSchema }).strict()).max(11),
+    /** The last few turns, oldest first, with what each one changed. */
+    latest: z
+      .array(z.object({ hero: z.string(), declaration: z.string(), changes: z.array(z.string()) }).strict())
+      .min(1)
+      .max(4),
+    heroes: z.array(
+      z
+        .object({
+          name: z.string(),
+          place: z.string().nullable(),
+          /** Aims still open, with the steps left to do. */
+          aims: z.array(z.object({ title: z.string(), open: z.array(z.string()) }).strict()),
+        })
+        .strict(),
+    ),
+    companions: z.array(z.string()),
+    clocks: z.array(z.object({ name: z.string(), segments: z.number().int(), filled: z.number().int() }).strict()),
+  })
+  .strict();
+export type StorySoFar = z.infer<typeof storySoFarSchema>;
+/** Null in an assisted campaign and before the first turn is over. */
+export const storySoFarResponseSchema = z.object({ story: storySoFarSchema.nullable() }).strict();
+
 export const attemptRulingKindSchema = z.enum(["conversation", "automatic", "check", "impossible", "clarify"]);
 export type AttemptRulingKind = z.infer<typeof attemptRulingKindSchema>;
 

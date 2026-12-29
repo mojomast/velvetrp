@@ -3,6 +3,7 @@ import {
   campaignSessionAttachmentSchema,
   resourceIdSchema,
   setCampaignAutonomyRequestSchema,
+  storySoFarResponseSchema,
   worldStateProjectionSchema,
 } from "@velvet/contracts";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
@@ -20,10 +21,11 @@ const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+
 const sessionIdSchema = campaignSessionAttachmentSchema.shape.sessionId;
 const AUTONOMY = "/api/rpg/v1/campaigns/:campaignId/autonomy";
 const WORLD_STATE = "/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state";
+const STORY = "/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far";
 
 export type AutonomyHttpRepository = Pick<
   WorldRepository,
-  "getCampaignAutonomy" | "setCampaignAutonomy" | "getRoomWorldState"
+  "getCampaignAutonomy" | "setCampaignAutonomy" | "getRoomWorldState" | "getStorySoFar"
 >;
 export interface AutonomyHttpOptions {
   autonomyRepositoryAccessor: () => AutonomyHttpRepository;
@@ -114,6 +116,22 @@ export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async
         return reply.code(200).send(worldStateProjectionSchema.parse(result));
       } catch (error) {
         return failure(request, reply, error, WORLD_STATE);
+      }
+    },
+  );
+
+  app.get<{ Params: { campaignId: string; sessionId: string } }>(
+    "/campaigns/:campaignId/rooms/:sessionId/story-so-far",
+    { exposeHeadRoute: false, onRequest: guardRequest(STORY) },
+    async (request, reply) => {
+      const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
+      const sessionId = sessionIdSchema.safeParse(request.params.sessionId);
+      if (!campaignId.success || !sessionId.success) return invalid(request, reply, STORY);
+      try {
+        const result = options.autonomyRepositoryAccessor().getStorySoFar(LOCAL_OWNER, campaignId.data, sessionId.data);
+        return reply.code(200).send(storySoFarResponseSchema.parse({ story: result }));
+      } catch (error) {
+        return failure(request, reply, error, STORY);
       }
     },
   );

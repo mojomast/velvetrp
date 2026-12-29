@@ -43,6 +43,10 @@ describe("autonomy routes", () => {
       });
       expect(state.statusCode).toBe(200);
       expect(state.json()).toEqual({ facts: [], statuses: [], clocks: [], recentSummaries: [] });
+      const story = (campaign: string) =>
+        app.inject({ method: "GET", url: `/api/rpg/v1/campaigns/${campaign}/rooms/${f.session.id}/story-so-far` });
+      expect((await story(f.campaign.id)).json()).toEqual({ story: null });
+      expect((await story("nope")).statusCode).toBe(404);
       expect((await app.inject({ method: "GET", url: "/api/rpg/v1/campaigns/nope/autonomy" })).statusCode).toBe(404);
 
       delete process.env.FEATURE_RPG_MECHANICS;
