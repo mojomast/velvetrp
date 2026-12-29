@@ -39,11 +39,13 @@ export function stakesWarning(
   declaration: string,
   health: Health | null,
   visible: readonly { id: string; name: string }[],
+  /** The player lately went ahead with a danger, so only a wound that is grave for anybody is worth another stop. */
+  alreadyAccepted = false,
 ): string | null {
   if ((ruling.kind !== "check" && ruling.kind !== "automatic") || UNDETERRED.test(declaration)) return null;
   const effects = ruling.kind === "check" ? ruling.effectsOnFailure : ruling.effectsOnSuccess;
   const wound = effects.find((effect) => effect.kind === "actor.harm");
-  if (!wound || !grave(wound.severity, health)) return null;
+  if (!wound || !grave(wound.severity, alreadyAccepted ? null : health)) return null;
   const price = effects.flatMap((effect): string[] => {
     if (effect === wound) return [WOUND[wound.severity]];
     if (effect.kind === "condition.set")

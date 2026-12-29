@@ -56,6 +56,9 @@ describe("what is at stake", () => {
     const scrape = ruling({ effectsOnFailure: [harm("moderate")] });
     expect(stakesWarning(scrape, "I vault the fence", healthy, [])).toBeNull();
     expect(stakesWarning(scrape, "I vault the fence", { current: 3, max: 15 }, [])).not.toBeNull();
+    // Somebody badly hurt who has just gone ahead is not stopped at every step, only before something grave.
+    expect(stakesWarning(scrape, "I vault the fence", { current: 3, max: 15 }, [], true)).toBeNull();
+    expect(stakesWarning(ruling(), "I leap off the tower", { current: 3, max: 15 }, [], true)).not.toBeNull();
   });
   it("respects a player who has already made up their mind", () => {
     expect(stakesWarning(ruling(), "I leap off the tower no matter the cost", healthy, [])).toBeNull();

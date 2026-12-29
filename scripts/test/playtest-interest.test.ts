@@ -174,7 +174,7 @@ test("one failed pass is made up for", async () => {
     if (calls === 1) throw new Error("busy");
     return answer({ hook: [] });
   });
-  assert.deepEqual([calls, judged!.passes], [4, 3]);
+  assert.deepEqual([calls, judged!.passes, judged!.failures], [4, 3, ["Error"]]);
 });
 
 test("a failing judge costs passes, never the report", async () => {
