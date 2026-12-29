@@ -5,6 +5,7 @@ import type { AttemptClue, WorldEffect } from "@velvet/contracts";
 import { parseAttemptRuling } from "../src/autonomy/attemptResolver.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { closeRepo, createRepository } from "../src/repo/index.js";
+import { retells } from "../src/repo/worldState/clues.js";
 import { LongrunGame, OWNER, call, execute, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
 
@@ -193,4 +194,14 @@ it("reads a clue from a careless ruling without losing the ruling", () => {
   expect(read({ text: " A torn sleeve " })!.clue).toEqual({ clueId: null, text: "A torn sleeve" });
   for (const junk of [null, "a sleeve", {}, { clueId: "", text: " " }, { clueId: "not an id!", text: null }])
     expect(read(junk)!.clue).toBeNull();
+});
+
+it("knows a reworded clue from a different one", () => {
+  const clue =
+    "The dish's rim has cracked fresh and the warm draught from the grate now runs crosswise toward the deep galleries — the beetles climbed up along that new pull.";
+  const again =
+    "Fresh cracks ring the subsidence dish and the grate's warm draught now runs crosswise, pulling toward the deep galleries — the beetles came up along that new pull";
+  expect(retells(clue, again)).toBe(true);
+  expect(retells(clue, "The clerk by the grate keeps two ledgers and hides the second one")).toBe(false);
+  expect(retells("A torn sleeve", "A torn letter")).toBe(false);
 });

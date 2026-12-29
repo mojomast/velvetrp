@@ -67,6 +67,12 @@ test("CLI requires exactly one explicit mode and bounds its caps", () => {
   assert.ok(live.out.startsWith(tmpdir()), "default report lands in the OS temp directory");
 
   assert.equal(parseCliArgs(["--dry-run", "--turns=200"]).turns, 200);
+  assert.deepEqual([live.player, live.judge], ["script", true]);
+  assert.equal(parseCliArgs(["--live", "--no-judge"]).judge, false);
+  assert.equal(parseCliArgs(["--dry-run"]).judge, false);
+  assert.equal(parseCliArgs(["--live", "--player=story"]).player, "story");
+  assert.throws(() => parseCliArgs(["--live", "--player=me"]), /script or story/);
+  assert.throws(() => parseCliArgs(["--dry-run", "--player=story"]), /needs --live/);
   assert.throws(() => parseCliArgs(["--dry-run", "--turns=201"]), /integer 1..200/);
   assert.throws(() => parseCliArgs(["--dry-run", "--turns=0"]), /integer 1..200/);
   assert.throws(() => parseCliArgs(["--dry-run", "--turns=abc"]), /integer 1..200/);
@@ -299,4 +305,38 @@ test("dry run stops at the provider-call cap and records it", async () => {
   assert.equal(report.capHit, "max-calls");
   assert.ok(report.turnsPlayed < 4);
   assert.ok(report.turnsPlayed >= 1);
+});
+
+test("a story player's lines are played, and playing and marking stay out of the game's own cost", async () => {
+  const scripted = scriptedProvider();
+  const report = await runAutonomyPlaytest({
+    mode: "dry-run",
+    turns: 3,
+    limits: { ...DEFAULT_LIMITS },
+    keepData: false,
+    player: "story",
+    judge: true,
+    provider: async (input) => {
+      const reply = (message: Awaited<ReturnType<typeof scripted>>["message"]) => ({
+        message,
+        usage: { promptTokens: 500, completionTokens: 500, totalTokens: 1000 },
+        model: { requestedModel: "x", responseModel: "x" },
+      });
+      if (input.promptVersion === "playtest-player-v1")
+        return reply({ role: "assistant", content: "I wave at the nearest stranger", toolCalls: [] });
+      if (input.promptVersion === "playtest-judge-v1")
+        return reply({
+          role: "assistant",
+          content: null,
+          toolCalls: [{ id: "j", name: "submit_interest_marks", arguments: JSON.stringify({ hook: [] }) }],
+        });
+      return scripted(input);
+    },
+  });
+  assert.equal(report.transcript[1]!.declaration, "I wave at the nearest stranger");
+  assert.equal(report.transcript[1]!.persona, "story-player");
+  assert.equal(report.interest.judged!.passes, 3);
+  assert.deepEqual(report.overhead, { calls: 5, tokens: 5000 });
+  assert.ok(report.summary.tokens.total < 1000);
+  assert.match(renderMarkdown(report), /Is it interesting\?/);
 });
