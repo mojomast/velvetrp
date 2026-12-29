@@ -1298,12 +1298,20 @@ const transactionWords = (text: string): string =>
     .toLocaleLowerCase("en-US")
     .replace(/[^a-z0-9-]+/g, " ")
     .trim();
-/** "You leave the carter to his mug" goes nowhere, and neither does somebody who says "before you walk". */
-const LEAVES_SOMEONE_TO_IT = /\b(?:leave|leaves|left)\s+(?:[a-z]+\s+){1,4}?to\s+(?:his|her|their|its|it)\b/;
+/**
+ * Leaving something or somebody be goes nowhere: "you leave the carter to his mug", "you leave the brace lying on the
+ * bench", "you leave the name alone", "where you left it".
+ */
+const LEAVES_BE =
+  /\b(?:leave|leaves|left)\s+(?:(?:it|him|her|them|that|this)\b|(?:(?!(?:by|for|through|in|at|on|with|from|and|via|behind|before|after)\b)[a-z]+\s+){1,5}?(?:to\s+(?:his|her|their|its|it)|alone|be|lying|standing|sitting|hanging|resting|leaning|open|shut|closed|unsaid|unspoken|unanswered|untouched|where|as\s+(?:it|they|he|she))\b)/g;
+/** Nor is it a journey when nobody watches it, or when it has yet to happen. */
+const NOT_YET_OR_SEEN = /\b(?:watch(?:es|ed)?|sees?|saw|notic(?:es?|ed)|before|until|unless|if)\s+you\s+[a-z]+/g;
 const claimsTravel = (text: string): boolean =>
   withoutSpeech(text)
     .split(/[.!?;:\n]+/)
-    .some((clause) => travelClaimPattern.test(normalizedNarration(clause).replace(LEAVES_SOMEONE_TO_IT, " ")));
+    .some((clause) =>
+      travelClaimPattern.test(normalizedNarration(clause).replace(LEAVES_BE, " ").replace(NOT_YET_OR_SEEN, " ")),
+    );
 /** "Take the ladder-stair" is a way, not a thing. */
 const WAY_PATTERN = /-(?:stairs?|steps?|path|road|way|walk|track|street|lane|ladder|bridge|passage|tunnel|route)\b/;
 /** The bare form is the hero's ("cross over, take the lamp"); any other needs the hero or party before it. */
