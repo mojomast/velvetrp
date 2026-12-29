@@ -49,6 +49,14 @@ const clip = (text: string) => {
 export const sameClue = (left: string, right: string) =>
   clip(left).toLocaleLowerCase("en-US") === clip(right).toLocaleLowerCase("en-US");
 
+const wordsOf = (text: string) => new Set(text.toLocaleLowerCase("en-US").match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** Whether two sentences say the same thing in slightly different words. */
+export function retells(left: string, right: string): boolean {
+  if (sameClue(left, right)) return true;
+  const [short, long] = [wordsOf(left), wordsOf(right)].sort((a, b) => a.size - b.size) as [Set<string>, Set<string>];
+  return short.size >= 5 && [...short].filter((word) => long.has(word)).length / short.size >= 0.6;
+}
+
 export const isClueFact = (predicate: string) => predicate.startsWith(CLUE) || predicate.startsWith(LATE_CLUE);
 /** How a found clue is told to the players. */
 export const clueSummary = (predicate: string, text: string): string =>

@@ -21,7 +21,15 @@ import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
 import { failureEffects, goesAhead, isNearMiss, narrowSuccessEffects, stakesWarning } from "./rollStakes.js";
-import { clueFact, clueOf, overdueClue, sameClue, type MissedClue, type OpenClue } from "../repo/worldState/clues.js";
+import {
+  clueFact,
+  clueOf,
+  overdueClue,
+  retells,
+  sameClue,
+  type MissedClue,
+  type OpenClue,
+} from "../repo/worldState/clues.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import type { AttemptSecret } from "../repo/worldState/attemptRepo.js";
 import type { HarnessSettings, ProviderSettings } from "../types.js";
@@ -735,7 +743,13 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         told = learned ? { clue: learned, fact: clueFact(turn.campaignId, learned.text, learned === clue.late) } : null;
         // Said once: as a clue, never again as a fact.
         const rest = scoped.filter(
-          (effect) => !(told && effect.kind === "fact.set" && sameClue(effect.value, told.clue.text)),
+          (effect) =>
+            !(
+              told &&
+              effect.kind === "fact.set" &&
+              effect.visibility === "public" &&
+              retells(effect.value, told.clue.text)
+            ),
         );
         return {
           result: {
