@@ -107,6 +107,20 @@ export const attemptClueSchema = z
   .strict();
 export type AttemptClue = z.infer<typeof attemptClueSchema>;
 
+/** Where the act leaves the character, and who takes part in it whom the campaign does not know yet. */
+export const attemptSceneSchema = z
+  .object({
+    endsAt: z
+      .object({ name: z.string().trim().min(1).max(80), near: z.boolean() })
+      .strict()
+      .nullable(),
+    people: z
+      .array(z.object({ name: z.string().trim().min(1).max(80), about: z.string().trim().min(1).max(200) }).strict())
+      .max(3),
+  })
+  .strict();
+export type AttemptScene = z.infer<typeof attemptSceneSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -120,6 +134,7 @@ export const attemptRulingSchema = z
     cost: worldEffectListSchema.optional(),
     deed: attemptDeedSchema.nullish(),
     clue: attemptClueSchema.nullish(),
+    scene: attemptSceneSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

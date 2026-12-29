@@ -48,6 +48,7 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 
 ## People and places from the story
 
+- Every ruling answers two questions in its `scene`: where the act leaves the character (`endsAt`), and which single people take part whom the campaign does not know yet (`people`). The server turns the answers into the effects below. The people are met whatever the dice say; the party moves only when the act works, and never out of a fight.
 - `npc.introduce` creates a public person where the hero stands, with the game master's one-sentence description. `place.introduce` creates a public place with a way there and back, and moves nobody. Other effects in the same ruling may use the new name wherever an id is asked for; the server introduces first and then fills in the id. A person who joins sets off with the party, and one met on a journey is met where it ends.
 - Names are compared without articles, case or punctuation, so "the Yard Foreman" and "yard-foreman" are one person. Somebody already there is not made twice. A person the story made earlier can turn up again elsewhere. A person the campaign prepared cannot be summoned this way, and neither can the dead, the captured or anyone hidden.
 - The narrator's own newcomers count too: a `person-...` detail becomes a person and a `place-...` detail a place close by, one of each per turn, and only when the narration really uses that name. `heard-of-...` stays a plain detail about somebody only spoken of.
