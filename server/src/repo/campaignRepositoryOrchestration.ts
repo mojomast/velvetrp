@@ -101,6 +101,7 @@ import {
 } from "./observations/agentObservationRepo.js";
 import { createAgentObservationReadRepository } from "./observations/agentObservationReadRepo.js";
 import { createCampaignGenerationRepository } from "./campaignGenerationRepo.js";
+import type { SceneOf } from "./worldState/worldEffects.js";
 import { createFreeformTravelRepository } from "./freeform/freeformTravelRepo.js";
 import { createFreeformNpcRepository } from "./freeform/freeformNpcRepo.js";
 import { createFreeformLoreRepository } from "./freeform/freeformLoreRepo.js";
@@ -907,7 +908,14 @@ function createRepositoryComposition<T>(
     // Resolved when a ruling travels, long after the freeform repository below exists.
     travelToNewPlace: (
       principalId: string,
-      input: { campaignId: string; sessionId: string; actorId: string; partyActorIds: string[]; destination: string },
+      input: {
+        campaignId: string;
+        sessionId: string;
+        actorId: string;
+        partyActorIds: string[];
+        destination: string;
+        near: boolean;
+      },
     ) => {
       const made = freeformTravelRepository.materializeFreeformTravel(
         principalId,
@@ -915,9 +923,22 @@ function createRepositoryComposition<T>(
         input.sessionId,
         input.actorId,
         `go to ${input.destination}`,
-        { partyActorIds: input.partyActorIds },
+        { partyActorIds: input.partyActorIds, near: input.near },
       );
       return made.status === "materialized" ? { name: made.candidate.name } : null;
+    },
+    introducePlace: (
+      principalId: string,
+      { campaignId, sessionId, actorId, ...place }: SceneOf & { name: string; about: string; near: boolean },
+    ) => freeformTravelRepository.introduceFreeformPlace(principalId, campaignId, sessionId, actorId, place),
+    introduceNpc: (
+      principalId: string,
+      { campaignId, sessionId, actorId, ...named }: SceneOf & { name: string; about: string },
+    ) => {
+      const made = freeformNpcRepository.materializeFreeformNpc(principalId, campaignId, sessionId, actorId, "", {
+        named,
+      });
+      return made.status === "materialized" ? { npcId: made.npcId, name: made.candidate.name } : null;
     },
   };
   const worldRepository = createWorldRepository(db, worldDependencies, () => {

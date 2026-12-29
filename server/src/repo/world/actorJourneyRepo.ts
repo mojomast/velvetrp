@@ -5,7 +5,7 @@ import { resourceIdSchema } from "@velvet/contracts";
 import { systemRuntime, type RandomNumberGenerator } from "../../runtime.js";
 import { resolveActorJourneyPath } from "./actorJourneyPath.js";
 import { resolveActorTravelAuthority } from "./actorTravelPolicy.js";
-import { executeActorTravelInTransaction } from "./actorTravelTransaction.js";
+import { executeActorTravelInTransaction, travelMinutes } from "./actorTravelTransaction.js";
 import {
   eligibleTravelEvents,
   selectTravelInterruption,
@@ -120,6 +120,8 @@ export function createActorJourneyRepository(
     });
     if (!authority.allowed) throw new WorldAuthorizationError("journey authority is required");
   };
+  const minutesOf = (campaignId: string, legs: ActorJourneyResult["path"]): number =>
+    legs.reduce((sum, leg) => sum + travelMinutes(db, campaignId, leg.connectionId), 0);
   const verify = (row: Execution): ActorJourneyResult => {
     if (sha(row.request_json) !== row.request_digest || sha(row.result_json) !== row.result_digest)
       throw new WorldConflictError("journey evidence is invalid");
@@ -179,7 +181,7 @@ export function createActorJourneyRepository(
     if (
       at !== result.currentLocationId ||
       result.revisionAfter !== result.revisionBefore + result.path.length ||
-      result.elapsedMinutes !== result.path.length * 60
+      result.elapsedMinutes !== minutesOf(row.campaign_id, result.path)
     )
       throw new WorldConflictError("journey progress is invalid");
     return result;
@@ -335,7 +337,7 @@ export function createActorJourneyRepository(
               ? { environment: profileRow.environment, risk: profileRow.risk, chancePercent: profileRow.chance_percent }
               : { environment: "urban", risk: "safe", chancePercent: 0 };
             const situation = {
-              elapsedMinutes: elapsedBefore + legs.length * 60,
+              elapsedMinutes: elapsedBefore + minutesOf(turn.campaign_id, legs),
               partyInjured,
               activeEncounter: false,
               journeyInterruptionCount: continuing ? 1 : 0,
@@ -405,7 +407,7 @@ export function createActorJourneyRepository(
             destination: label(destinationLocationId),
             currentLocation: label(currentLocationId),
             path: legs,
-            elapsedMinutes: legs.length * 60,
+            elapsedMinutes: minutesOf(turn.campaign_id, legs),
             interruption,
             eventChecks,
             revisionBefore,

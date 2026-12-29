@@ -3,6 +3,7 @@ import {
   attemptDeedSchema,
   attemptRulingSchema,
   canonicalAgentJson,
+  resourceIdSchema,
   worldEffectSchema,
   MAX_WORLD_EFFECTS,
   type AttemptRuling,
@@ -30,6 +31,7 @@ import {
   type MissedClue,
   type OpenClue,
 } from "../repo/worldState/clues.js";
+import { refSlug } from "../repo/worldState/worldEffects.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import type { AttemptSecret } from "../repo/worldState/attemptRepo.js";
 import type { HarnessSettings, ProviderSettings } from "../types.js";
@@ -79,12 +81,26 @@ function withoutServerKeys(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([name]) => !SERVER_OWNED_KEYS.includes(name)));
 }
 
+const REFERENCES = ["npcId", "subjectId", "entityId", "locationId"];
+/** A newcomer is referred to by name, which may hold spaces an identifier cannot. */
+function tidyReferences(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const effect = { ...(value as Record<string, unknown>) };
+  for (const key of REFERENCES) {
+    const reference = effect[key];
+    if (typeof reference === "string" && !resourceIdSchema.safeParse(reference).success)
+      effect[key] = refSlug(reference);
+  }
+  if (Array.isArray(effect.effects)) effect.effects = effect.effects.map(tidyReferences);
+  return effect;
+}
+
 /** One malformed effect must not discard the whole ruling; only well-formed effects survive. */
 function usableEffects(value: unknown): WorldEffect[] {
   if (!Array.isArray(value)) return [];
   return value
     .flatMap((entry) => {
-      const parsed = worldEffectSchema.safeParse(entry);
+      const parsed = worldEffectSchema.safeParse(tidyReferences(entry));
       return parsed.success ? [parsed.data] : [];
     })
     .slice(0, 6);
@@ -241,13 +257,16 @@ const RULING_RULES = [
     '{"kind":"actor.heal","amount":"minor|moderate"} the acting character\'s wounds are tended; only in effectsOnSuccess of a check',
     '{"kind":"condition.set","actorId","condition":"poisoned|exhausted|frightened|blinded|injured-arm|injured-leg","minutes":number|null} makes related checks harder until it is cured or the time passes',
     '{"kind":"condition.clear","actorId","condition"} the condition is cured',
-    '{"kind":"party.travel","destination":"place name"} the acting character and their companions go there now; it takes an hour. Use the exact name of a reachable location when one fits; otherwise give a short plain name and the server creates the place, so a place missing from the scene data is never a reason to stay',
+    '{"kind":"npc.introduce","name","about"} somebody with a part to play is here now and missing from presentNpcs, such as the foreman the character walks up to or a witness who speaks up. name is what people call them, such as Halloway or yard foreman; about says who they are in one sentence. Not for passers-by nobody will deal with again, for somebody only spoken of, for anyone in presentNpcs under another name, or for a particular person who is elsewhere',
+    '{"kind":"place.introduce","name","about","near":true|false} a place the story brings up, missing from reachableLocations, where the character could go next. near means a few minutes away. Nobody goes there yet',
+    '{"kind":"party.travel","destination":"place name","near":true|false} the acting character and their companions go there now; it takes an hour, or a few minutes when near. Use the exact name of a reachable location when one fits; otherwise give a short plain name and the server creates the place, so a place missing from the scene data is never a reason to stay',
     '{"kind":"money.pay","amount"} the acting character hands over whole coins',
     '{"kind":"goal.set","title","steps":["2 or 3 short steps"]} the acting character takes on a lasting aim of their own',
     '{"kind":"goal.step","goalId","stepId"} an open step of one of actor.aims is now truly achieved',
     '{"kind":"goal.drop","goalId"} the player says the character gives that aim up',
     '{"kind":"money.gain","amount":1-50} the acting character receives coins; only in effectsOnSuccess of a check',
   ].join("\n"),
+  "People and places exist in later scenes only when they are recorded. Before setting facts about somebody or somewhere without an id, add npc.introduce or place.introduce to the same list, then use that exact name wherever an id is asked for. Walking through a gate, a door or down the street into another place is party.travel with near true, even two doors away: otherwise the whole story happens in one spot.",
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
   "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
   "clue is what there is to learn when the character searches, examines, follows, listens in, questions somebody or works something out; null for any other act, and null when there is truly nothing to learn. The server records it as found on success and keeps it for later when the roll fails, so never repeat it in an effect. When an entry of clues fits what they look into, give its clueId and text null: one clue can be reached by many roads, wherever its place says it lies. An entry with missed was failed before, so welcome a new approach to it, such as another person, place, skill or a price paid. Otherwise give clueId null and in text one concrete, useful sentence that agrees with the known facts and names nobody hidden. When nothing stands in the way of finding it, rule automatic. Never hint at a clue in summary or reason.",
@@ -404,6 +423,7 @@ function playerTexts(effect: WorldEffect): string[] {
     return effect.visibility === "public" ? [effect.value, effect.predicate.replaceAll("-", " ")] : [];
   if (effect.kind === "item.gain") return [effect.label];
   if (effect.kind === "party.travel") return [effect.destination];
+  if (effect.kind === "npc.introduce" || effect.kind === "place.introduce") return [effect.name, effect.about];
   if (effect.kind === "goal.set") return [effect.title];
   if (effect.kind === "clock.create") return effect.visibility === "public" ? [effect.name, effect.onCompleteText] : [];
   if (effect.kind === "event.schedule") return effect.visibility === "public" ? [effect.summary] : [];
@@ -536,6 +556,20 @@ function sceneEffects(
     if (effect.kind === "entity.status" && effect.entityKind === "npc")
       return presentNpcIds.has(effect.entityId) ? [effect] : [];
     return [effect];
+  });
+}
+
+/** Writes the ids of people who are here in place of their names, so every later limit recognises them. */
+function withPresentIds(effects: readonly WorldEffect[], here: readonly { id: string; name: string }[]): WorldEffect[] {
+  const ids = new Set(here.map((npc) => npc.id));
+  const byName = new Map(here.map((npc) => [refSlug(npc.name), npc.id]));
+  const known = (id: string) => (ids.has(id) ? id : (byName.get(refSlug(id)) ?? id));
+  return effects.map((effect): WorldEffect => {
+    if (effect.kind === "event.schedule")
+      return { ...effect, effects: withPresentIds(effect.effects, here) as ScheduledWorldEffect[] };
+    if (effect.kind === "entity.status")
+      return effect.entityKind === "npc" ? { ...effect, entityId: known(effect.entityId) } : effect;
+    return "npcId" in effect && effect.npcId ? ({ ...effect, npcId: known(effect.npcId) } as WorldEffect) : effect;
   });
 }
 
@@ -720,10 +754,15 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
         const own = aimEffects(ruling, chosen, check?.outcome === "failure");
         // The server pays for a sale itself, so the same ruling cannot be paid for it twice.
         const sale = chosen.some((effect) => effect.kind === "item.sell");
+        // Newcomers are present too: they are introduced before anything is done with them.
+        const newcomers = own.flatMap((effect) => (effect.kind === "npc.introduce" ? [effect.name] : []));
         const inScene = sceneEffects(
-          sale ? own.filter((effect) => effect.kind !== "money.gain") : own,
+          withPresentIds(sale ? own.filter((effect) => effect.kind !== "money.gain") : own, [
+            ...context.presentNpcs,
+            ...newcomers.map((name) => ({ id: refSlug(name), name })),
+          ]),
           turn.actorId,
-          present,
+          new Set([...present, ...newcomers.map(refSlug)]),
         );
         const scoped = fateEffects(
           succeeded ? withRecruit(repository, spoken, inScene, context.presentNpcs) : inScene,

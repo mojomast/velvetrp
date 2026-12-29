@@ -134,7 +134,8 @@ export function executeTravelInTransaction<Result>(
   const expedition = db
     .prepare("SELECT elapsed_minutes FROM world_expeditions_v60 WHERE campaign_id=? AND session_id=?")
     .get(command.campaignId, sessionId) as { elapsed_minutes: number } | undefined;
-  const elapsedAfter = (expedition?.elapsed_minutes ?? 0) + 60;
+  const minutes = travelMinutes(db, command.campaignId, command.locationConnectionId);
+  const elapsedAfter = (expedition?.elapsed_minutes ?? 0) + minutes;
   const discoveries = policy.positions.map((position) => {
     const existing = db
       .prepare(
@@ -239,12 +240,14 @@ export function executeTravelInTransaction<Result>(
         .run(command.campaignId, sessionId, elapsedAfter),
       "expedition state was not created",
     );
-  requireOne(
-    db
-      .prepare("INSERT INTO world_travel_elapsed_v60 VALUES(?,?,?,?,?)")
-      .run(command.campaignId, sessionId, commandId, 60, elapsedAfter),
-    "travel elapsed evidence was not recorded",
-  );
+  // This evidence is defined for hour-long legs; a short walk is timed by the expedition alone.
+  if (minutes === HOUR)
+    requireOne(
+      db
+        .prepare("INSERT INTO world_travel_elapsed_v60 VALUES(?,?,?,?,?)")
+        .run(command.campaignId, sessionId, commandId, minutes, elapsedAfter),
+      "travel elapsed evidence was not recorded",
+    );
   for (const position of policy.positions) {
     requireOne(
       db
@@ -303,6 +306,22 @@ export function executeLegacyTravelInTransaction(
       receipt,
     }),
   );
+}
+
+/** Routes the server made to a place close by carry this prefix in their artifact key. */
+export const NEAR_ROUTE_PREFIX = "ff-near-";
+const NEAR_MINUTES = 10;
+const HOUR = 60;
+
+/** How long one leg takes: an hour, or a few minutes to a place close by. */
+export function travelMinutes(db: DatabaseDriver.Database, campaignId: string, connectionId: string): number {
+  const near = db
+    .prepare(
+      `SELECT 1 FROM campaign_generation_accepted_artifacts_v52 WHERE campaign_id=? AND server_resource_id=?
+      AND artifact_kind='connection' AND substr(artifact_key,1,${NEAR_ROUTE_PREFIX.length})=?`,
+    )
+    .get(campaignId, connectionId, NEAR_ROUTE_PREFIX);
+  return near ? NEAR_MINUTES : HOUR;
 }
 
 export function executeActorTravelInTransaction(

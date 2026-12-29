@@ -46,6 +46,15 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 - The goal, ideal, bond and flaw on the hero's character page, and their aims, are given to the ruling, the narrator and the Director. They are told to let the world touch them where it fits, and never to decide what the hero feels or does because of them.
 - Rewinding past the moment an aim was taken on gives it up.
 
+## People and places from the story
+
+- `npc.introduce` creates a public person where the hero stands, with the game master's one-sentence description. `place.introduce` creates a public place with a way there and back, and moves nobody. Other effects in the same ruling may use the new name wherever an id is asked for; the server introduces first and then fills in the id. A person who joins sets off with the party, and one met on a journey is met where it ends.
+- Names are compared without articles, case or punctuation, so "the Yard Foreman" and "yard-foreman" are one person. Somebody already there is not made twice. A person the story made earlier can turn up again elsewhere. A person the campaign prepared cannot be summoned this way, and neither can the dead, the captured or anyone hidden.
+- The narrator's own newcomers count too: a `person-...` detail becomes a person and a `place-...` detail a place close by, one of each per turn, and only when the narration really uses that name. `heard-of-...` stays a plain detail about somebody only spoken of.
+- A fact about something the campaign does not know is kept as a detail of the current place, with the unknown name in front of its predicate, instead of being refused.
+- A scene holds at most 12 people before the story may not add another, and a place at most 16 ways out.
+- People and places stay in the campaign after a rewind, but the people are no longer present.
+
 ## Clues and second chances
 
 - A ruling on an act that looks for something (searching, asking around, following tracks, working something out) names one `clue`: a waiting one by its `clueId`, or a new one in words. The server records it as a public campaign fact when the act succeeds ("Clue found: ...").
@@ -76,6 +85,7 @@ A ruling may carry these effects:
 - `condition.set` and `condition.clear` for poisoned, exhausted, frightened, blinded, an injured arm or an injured leg
 - `money.pay` and `money.gain` for whole coins of the character's main currency
 - `party.travel` for going somewhere else, including places nobody prepared
+- `npc.introduce` for somebody the story brings in who is here now, and `place.introduce` for a place one could go to next
 
 The guardrails are these:
 
@@ -91,7 +101,7 @@ The guardrails are these:
 - Healing and gaining money need the success effects of a check. Healing works once per 60 world minutes, and a gain is at most 50.
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It does not yet change combat rolls or the exact SRD check tool.
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
-- `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey, it takes an hour, and nobody can leave during a fight. A name that matches a hidden place is refused without saying so.
+- `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey and nobody can leave during a fight. It takes an hour, or 10 minutes to a place the server made close by (`near`). A name that matches a hidden place is refused without saying so.
 - An NPC who has joined comes along on every trip, in the same commit as the journey. They refuse to join once their view of the hero is -20 or lower (see Witnesses and reputation), they leave once their own trust is that low, and they leave if they die, are captured, flee or fight the party. A party holds at most six. If the player asks someone who is there to come along and the roll succeeds, the server records it even when the ruling leaves it out. Followers standing with the party fight beside it (see below).
 - Companions come along on ordinary trips too. "I go to the market", which the server resolves without planning, and a route the model picks both move the whole party in one journey. On a direct trip the hero goes alone if a companion may not take that road.
 - During a fight a ruling can pass at most 5 minutes. Longer rests, meals and waits are refused with a reason.
