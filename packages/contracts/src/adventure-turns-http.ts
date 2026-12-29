@@ -208,6 +208,8 @@ export const adventureTurnTranscriptEntrySchema = z
     sheetContext: sheetContextSchema.optional(),
     narration: z.string().trim().min(1).max(8_000),
     completedAt: utcIsoTimestampSchema,
+    /** What the turn changed, in words players may read. */
+    changes: z.array(z.string().trim().min(1).max(600)).max(24).optional(),
   })
   .strict();
 /** Oldest-to-newest bounded room transcript with coordination internals structurally absent. */

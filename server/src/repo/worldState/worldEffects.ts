@@ -45,6 +45,17 @@ import {
 } from "./loot.js";
 import { giveUpAim, reachStep, takeOnAim, type GoalScope } from "./heroGoals.js";
 import { clueSummary, isClueFact } from "./clues.js";
+import { comebackSummary, isComebackFact } from "./earlierChoices.js";
+import {
+  activePlans,
+  isPlanFact,
+  MAX_PLANS,
+  PLAN_PACE,
+  planIdOf,
+  SETBACKS_TO_STOP,
+  type ActivePlan,
+  type PlanProgress,
+} from "./plans.js";
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { publicNameOf } from "./worldStateNames.js";
 
@@ -325,6 +336,100 @@ interface FactValue {
   visibility: WorldVisibility;
   significance: "minor" | "major";
 }
+/** People act on their plans only while they are free to: not beside a hero, and not as part of the party. */
+function moveOwner(scope: Scope, npcId: string, locationId: string): string | null {
+  const { db, campaignId, sessionId } = scope;
+  const place = publicNameOf(db, campaignId, "location", locationId);
+  if (!place || followersOf(db, campaignId).some((npc) => npc.id === npcId)) return null;
+  const heroes = (
+    db
+      .prepare("SELECT location_id id FROM campaign_actor_locations_v28 WHERE campaign_id=? AND session_id=?")
+      .all(campaignId, sessionId) as { id: string }[]
+  ).map((row) => row.id);
+  if (heroes.some((here) => isPresentAt(scope, npcId, here))) return null;
+  try {
+    db.transaction(() => movePresence(scope, sessionId, npcId, locationId))();
+  } catch (error) {
+    if (isFatal(error)) throw error;
+    return null;
+  }
+  const npc = named(scope, "npc", npcId);
+  return heroes.includes(locationId) && !npc.hidden && !place.hidden ? `${npc.name} comes to ${place.name}` : null;
+}
+
+function recordPlan(scope: Scope, planId: string, progress: PlanProgress): void {
+  writeFact(scope, {
+    subjectKind: "campaign",
+    subjectId: scope.campaignId,
+    predicate: planId,
+    value: JSON.stringify(progress),
+    visibility: "gm",
+    significance: "minor",
+  });
+}
+const endPlan = (scope: Scope, plan: ActivePlan) =>
+  supersede(scope, activeFact(scope, "campaign", scope.campaignId, plan.planId)!.factId);
+
+function createPlan(scope: Scope, effect: Extract<WorldEffect, { kind: "plan.create" }>): null {
+  if (scope.origin !== "director" && scope.origin !== "gm") reject("plans are not made this way");
+  named(scope, "npc", effect.npcId);
+  if (!isNpcAlive(scope.db, scope.campaignId, effect.npcId)) reject("NPC is not available");
+  const plans = activePlans(scope.db, scope.campaignId);
+  if (plans.length >= MAX_PLANS) reject("enough plans are under way");
+  if (plans.some((plan) => plan.text.npcId === effect.npcId)) reject("the NPC already has a plan");
+  for (const step of effect.steps) if (step.locationId) named(scope, "location", step.locationId);
+  recordPlan(scope, planIdOf(scope.commandId, effect), {
+    commandId: scope.commandId,
+    done: 0,
+    turnId: scope.sourceId,
+    minutes: elapsedMinutes(scope.db, scope.campaignId, scope.sessionId),
+    delay: 0,
+    setbacks: 0,
+  });
+  return null;
+}
+
+/** Takes a plan's next step, or lets a hero get in its way. Returns only what the heroes can notice. */
+function changePlan(scope: Scope, effect: Extract<WorldEffect, { kind: "plan.change" }>): string {
+  const plan =
+    activePlans(scope.db, scope.campaignId).find((value) => value.planId === effect.planId) ??
+    reject("there is no such plan");
+  const { planId, text, ...progress } = plan;
+  const owner = named(scope, "npc", text.npcId);
+  // Until something of it was seen, nobody can tell whose plans they are.
+  const whose = plan.done > 0 && !owner.hidden ? `${owner.name}'s plans` : "Somebody's plans";
+  const now = {
+    turnId: scope.sourceId,
+    minutes: elapsedMinutes(scope.db, scope.campaignId, scope.sessionId),
+  };
+  if (effect.change === "stop" || (effect.change === "setback" && plan.setbacks + 1 >= SETBACKS_TO_STOP)) {
+    endPlan(scope, plan);
+    return `${whose} come to nothing`;
+  }
+  if (effect.change === "setback") {
+    recordPlan(scope, planId, { ...progress, ...now, delay: PLAN_PACE, setbacks: plan.setbacks + 1 });
+    return `${whose} suffer a setback`;
+  }
+  const step = text.steps[plan.done]!;
+  const last = plan.done + 1 === text.steps.length;
+  const tell = (predicate: string, value: string, visibility: WorldVisibility) =>
+    writeFact(scope, {
+      subjectKind: visibility === "gm" ? "npc" : "campaign",
+      subjectId: visibility === "gm" ? text.npcId : scope.campaignId,
+      predicate: `${predicate}-${worldSlug(value, 44)}`,
+      value,
+      visibility,
+      // How it ends is something the whole story should take notice of.
+      significance: last && visibility === "public" ? "major" : "minor",
+    });
+  tell("has-done", step.does, "gm");
+  tell("news", step.sign, "public");
+  if (last) endPlan(scope, plan);
+  else recordPlan(scope, planId, { ...progress, ...now, done: plan.done + 1, delay: 0 });
+  const arrival = step.locationId ? moveOwner(scope, text.npcId, step.locationId) : null;
+  return [`Meanwhile: ${step.sign}`, ...(arrival ? [arrival] : [])].join(" ");
+}
+
 const activeFact = (scope: Scope, kind: string, id: string, predicate: string) =>
   scope.db
     .prepare(
@@ -443,6 +548,18 @@ const narrativeRevision = (scope: Scope): number =>
   )?.revision ?? 0;
 
 /** Changes how an NPC feels about a hero. One who followed that hero and has had enough walks away. */
+/** The change players would notice first, and fear when it moved as well. */
+function feelingShift({ affinity, trust, fear }: { affinity: number; trust: number; fear: number }, hero: string) {
+  const words = [
+    { by: trust, verb: "trusts" },
+    { by: affinity, verb: "likes" },
+  ].sort((a, b) => Math.abs(b.by) - Math.abs(a.by))[0]!;
+  const said = [...(words.by ? [words] : []), ...(fear ? [{ by: fear, verb: "fears" }] : [])];
+  return said
+    .map(({ by, verb }, index) => `${verb} ${index ? "them" : hero} ${by > 0 ? "more" : "less"}`)
+    .join(" and ");
+}
+
 function shiftAttitude(
   scope: Scope,
   effect: Omit<Extract<WorldEffect, { kind: "npc.attitude" }>, "kind">,
@@ -552,6 +669,14 @@ function evacuate(scope: Scope, locationId: string): void {
 function cascadeNpcStatus(scope: Scope, npcId: string, name: string, hidden: boolean, status: string): void {
   if (status !== "alive") {
     partWays(scope, npcId);
+    if (status !== "fled")
+      for (const plan of activePlans(scope.db, scope.campaignId).filter((value) => value.text.npcId === npcId)) {
+        endPlan(scope, plan);
+        scope.extra.push({
+          effect: { kind: "plan.change", planId: plan.planId, change: "stop" },
+          summary: plan.done > 0 && !hidden ? `${name}'s plans come to nothing` : null,
+        });
+      }
     const sessions = scope.db
       .prepare(
         "SELECT session_id id FROM campaign_npc_presence_v43 WHERE campaign_id=? AND npc_id=? AND state='present'",
@@ -688,16 +813,20 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
   switch (effect.kind) {
     case "fact.set": {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
+      if (isPlanFact(effect)) reject("plans change only through plan effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       if (effect.visibility === "public" && effect.subjectKind === "campaign" && isClueFact(effect.predicate))
         return clueSummary(effect.predicate, effect.value);
+      if (effect.visibility === "public" && effect.subjectKind === "campaign" && isComebackFact(effect.predicate))
+        return comebackSummary(effect.value);
       return effect.visibility === "gm" || subject.hidden
         ? null
         : `${subject.name}: ${effect.predicate.replaceAll("-", " ")} - ${effect.value}`;
     }
     case "fact.retract": {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
+      if (isPlanFact(effect)) reject("plans change only through plan effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
@@ -731,7 +860,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
       if (effect.affinity === 0 && effect.trust === 0 && effect.fear === 0) reject("attitude does not change");
       shiftAttitude(scope, effect);
-      return npc.hidden ? null : `${npc.name}'s attitude toward ${actor.name} shifts`;
+      return npc.hidden ? null : `${npc.name} ${feelingShift(effect, actor.name)}`;
     }
     case "npc.move": {
       const npc = named(scope, "npc", effect.npcId);
@@ -784,6 +913,10 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     }
     case "goal.drop":
       return giveUpAim(goalScope(scope), heroName(scope), effect.goalId);
+    case "plan.create":
+      return createPlan(scope, effect);
+    case "plan.change":
+      return changePlan(scope, effect);
     case "clock.create": {
       db.prepare("INSERT INTO world_clocks VALUES(?,?,?,?,0,?,?,0,?,'active',?,?)").run(
         newId(scope.deps),
@@ -1442,7 +1575,7 @@ const isFatal = (error: unknown) =>
   !(error instanceof Error) ||
   ["TypeError", "ReferenceError", "SyntaxError", "SqliteError"].includes(error.constructor.name);
 
-const SERVER_ADDITIONS = 6;
+const SERVER_ADDITIONS = 9;
 
 /** Applies each effect in its own savepoint so a rejected one leaves nothing behind. */
 function applyEach(
@@ -1451,7 +1584,8 @@ function applyEach(
   applied: AppliedWorldEffect[],
   rejected: RejectedWorldEffect[],
 ): void {
-  // A ruling's own list is cut to size when it is read; the server then adds its people, its journey and a clue.
+  // A ruling's own list is cut to size when it is read; the server then adds its people, its journey, a clue
+  // and what the world does of its own accord.
   const limit = MAX_WORLD_EFFECTS + (scope.origin === "player-attempt" ? SERVER_ADDITIONS : 0);
   for (const [index, raw] of effects.entries()) {
     const parsed = worldEffectSchema.safeParse(raw);

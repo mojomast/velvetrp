@@ -2,6 +2,7 @@ import {
   attemptClueSchema,
   attemptSceneSchema,
   attemptDeedSchema,
+  attemptPlanSchema,
   attemptRulingSchema,
   canonicalAgentJson,
   resourceIdSchema,
@@ -35,7 +36,8 @@ import {
 } from "../repo/worldState/clues.js";
 import { refSlug } from "../repo/worldState/worldEffects.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
-import type { AttemptSecret } from "../repo/worldState/attemptRepo.js";
+import { comebackFact, type EarlierChoice } from "../repo/worldState/earlierChoices.js";
+import type { AttemptSecret, WorldMoves } from "../repo/worldState/attemptRepo.js";
 import type { HarnessSettings, ProviderSettings } from "../types.js";
 
 /** The server-side GM principal that may read private context. */
@@ -103,7 +105,8 @@ function usableEffects(value: unknown): WorldEffect[] {
   return value
     .flatMap((entry) => {
       const parsed = worldEffectSchema.safeParse(tidyReferences(entry));
-      return parsed.success ? [parsed.data] : [];
+      // Other people's plans are the server's to make and move.
+      return parsed.success && !parsed.data.kind.startsWith("plan.") ? [parsed.data] : [];
     })
     .slice(0, 6);
 }
@@ -182,6 +185,14 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
   const clue = attemptClueSchema.nullable().catch(null).parse(tidyClue(value.clue));
   value.clue = clue && (clue.clueId || clue.text) ? clue : null;
   value.scene = tidyScene(value.scene);
+  for (const key of ["mark", "comeback"]) {
+    const said = value[key];
+    value[key] = typeof said === "string" && said.trim() ? said.trim().slice(0, 280).trim() : null;
+  }
+  value.plan = attemptPlanSchema
+    .nullable()
+    .catch(null)
+    .parse(value.plan ?? null);
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -243,6 +254,14 @@ const TOOL_PARAMETERS = {
       required: ["endsAt", "people"],
       additionalProperties: false,
     },
+    mark: { type: ["string", "null"], maxLength: 200 },
+    comeback: { type: ["string", "null"], maxLength: 280 },
+    plan: {
+      type: ["object", "null"],
+      properties: { planId: { type: "string" }, change: { type: "string", enum: ["setback", "stop", "help"] } },
+      required: ["planId", "change"],
+      additionalProperties: false,
+    },
     deed: {
       type: ["object", "null"],
       properties: {
@@ -253,7 +272,19 @@ const TOOL_PARAMETERS = {
       additionalProperties: false,
     },
   },
-  required: ["kind", "summary", "reason", "check", "effectsOnSuccess", "effectsOnFailure", "deed", "scene"],
+  required: [
+    "kind",
+    "summary",
+    "reason",
+    "check",
+    "effectsOnSuccess",
+    "effectsOnFailure",
+    "deed",
+    "scene",
+    "mark",
+    "comeback",
+    "plan",
+  ],
   additionalProperties: false,
 };
 
@@ -318,6 +349,9 @@ const RULING_RULES = [
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
   "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
   "clue is what there is to learn when the character searches, examines, follows, listens in, questions somebody or works something out; null for any other act, and null when there is truly nothing to learn. The server records it as found on success and keeps it for later when the roll fails, so never repeat it in an effect. When an entry of clues fits what they look into, give its clueId and text null: one clue can be reached by many roads, wherever its place says it lies. An entry with missed was failed before, so welcome a new approach to it, such as another person, place, skill or a price paid. Otherwise give clueId null and in text one concrete, useful sentence that agrees with the known facts and names nobody hidden. When nothing stands in the way of finding it, rule automatic. Never hint at a clue in summary or reason.",
+  "mark is what this act leaves behind that somebody could bring up again much later: a promise or a deal, a debt or favour, something stolen, broken, faked or left behind, somebody helped, spared, shamed or crossed. Write it as one short sentence that names who and what, such as: You promised Mara half the reward. Use null for searching, travelling, looking about and everything else that is over once it is done.",
+  "comeback is for earlierChoice, something the player did turns ago whose time has come. When earlierChoice is supplied, say in one or two sentences how it returns right now, whatever else this act is about: somebody turns up over it, a favour is repaid, word of it has travelled, the broken thing fails, the promise is called in. Make it happen in front of the character, as something they can answer, and let it follow from what they did, for better or worse. Never say what the character feels or answers. A person who comes because of it belongs in scene.people. Use null only when no earlierChoice is supplied or the moment truly cannot bear it, such as on a fall or in hiding.",
+  "plans are what others are secretly working on; next is the step under way. They go on without the character. plan is null unless this very act truly touches one: setback when it gets in the way, stop when it leaves the plan beyond saving, help when it serves it, knowingly or not. It counts only when the act works. Let people who have a plan act like it, and never reveal a plan in summary or reason.",
   "actor.aims are goals the player set for the character. When the player commits to something bigger than this scene, such as taking over the docks, finding a lost sister or becoming guildmaster, that is never mere talk: rule automatic with goal.set, or add it to the ruling of what they do right now. Title it in a few words close to the player's. Give two or three concrete steps that can be seen to be done, that take real effort or risk and that could be done in more than one way; the last one achieves the aim. Never set an aim for a passing wish, for what this one act already settles or for one already in actor.aims.",
   "When an act truly accomplishes an open step, add goal.step to effectsOnSuccess, even when it was done in a way nobody foresaw; getting closer is not enough. When the scene shows that a step was already achieved earlier, for example in a fight, add goal.step to this ruling too. Aims never limit the player, who may ignore them.",
   "actor.background is who the character is. Where it fits the act, let the people, trouble and chances you bring in touch it or an aim. Never force it, and never decide what the character feels or does because of it.",
@@ -341,7 +375,7 @@ const PLANNER_AUTHORITY = [
   [
     "You are also the game master for this declaration, and the player may try anything. Choose exactly one:",
     "1. An advertised exact candidate or legal combat action does what the player is doing: call that tool. Exact tools always win over a ruling.",
-    "2. The declaration is only talk, a question or routine observation that changes nothing: call no tool. Committing to a lasting aim, or giving one up, is choice 3. Anything the character does with their body, hands or money is choice 3.",
+    "2. The declaration is only talk, a question or routine observation that changes nothing: call no tool. Committing to a lasting aim, giving one up, or giving somebody one's word is choice 3. Anything the character does with their body, hands or money is choice 3.",
     "3. Anything else, including any physical act, payment or journey, even one tried before: call submit_attempt_ruling exactly once. Never answer a concrete action with prose or a silent hold, never state a roll nobody made, and never hand the decision back to the player; rule on its most likely meaning.",
     "The scene and private facts are already supplied, so do not call a read tool when they decide the matter.",
   ].join("\n"),
@@ -356,6 +390,7 @@ function sceneMessages(input: {
   gmState: WorldStateProjection;
   combat: CombatSituation | null;
   clues: readonly OpenClue[];
+  moves: WorldMoves;
   /** The planner already carries the public world state, so it is not repeated there. */
   includePublicState: boolean;
   /** The planner already carries the safety agreement as well. */
@@ -389,6 +424,11 @@ function sceneMessages(input: {
         clocks: input.gmState.clocks,
         secretClocks,
         hiddenPresentNpcs,
+        ...(input.moves.plans.length ? { plans: input.moves.plans } : {}),
+        // In a fight nobody comes to call.
+        ...(input.moves.choice && !input.combat
+          ? { earlierChoice: { text: input.moves.choice.text, turnsAgo: input.moves.choice.turnsAgo } }
+          : {}),
         ...(input.clues.length
           ? {
               clues: input.clues.map(({ clueId, text, place, missed }) => ({
@@ -454,7 +494,7 @@ function fateEffects(effects: readonly WorldEffect[], succeededCheck: boolean): 
 const folded = (text: string) => text.normalize("NFKC").toLocaleLowerCase("en-US").replace(/\s+/gu, " ").trim();
 
 /** Names match as whole words; a secret fact value matches verbatim. */
-function revealed(text: string, secrets: readonly AttemptSecret[]): AttemptSecret[] {
+export function revealed(text: string, secrets: readonly AttemptSecret[]): AttemptSecret[] {
   const haystack = folded(text);
   return secrets.filter((secret) => {
     const needle = folded(secret.text);
@@ -717,6 +757,34 @@ function seenDeed(
   };
 }
 
+const startsFight = (effects: readonly WorldEffect[]) => effects.some((effect) => effect.kind === "encounter.start");
+
+/** What the act leaves behind for later: the ruling's own words, or the deed itself when it forgot to say. */
+function markOf(ruling: AttemptRuling, failed: boolean): string | null {
+  if (failed) return ruling.deed && ruling.deed.kind !== "kindness" ? (ruling.mark ?? ruling.summary) : null;
+  return ruling.mark ?? (ruling.deed ? ruling.summary : null);
+}
+
+/** The earlier choice that returns with this ruling, unless the telling of it would give a secret away. */
+const comebackOf = (
+  ruling: AttemptRuling,
+  choice: EarlierChoice | null,
+  effects: readonly WorldEffect[],
+  secrets: readonly AttemptSecret[],
+  fighting: boolean,
+) =>
+  choice && ruling.comeback && !fighting && !startsFight(effects) && !revealed(ruling.comeback, secrets).length
+    ? { answers: choice.turnId, text: ruling.comeback }
+    : null;
+
+/** How the act touches somebody's plan. Only a won roll ends one outright. */
+function meddling(ruling: AttemptRuling, moves: WorldMoves, failed: boolean, won: boolean): WorldEffect[] {
+  const { plan } = ruling;
+  if (!plan || failed || !moves.plans.some((known) => known.planId === plan.planId)) return [];
+  const change = plan.change === "help" ? "advance" : plan.change === "stop" && won ? "stop" : "setback";
+  return [{ kind: "plan.change", planId: plan.planId, change }];
+}
+
 /** Skills that turn up what lies hidden. */
 const SEEKING = /^(?:investigation|perception|insight|survival)$/iu;
 
@@ -728,7 +796,8 @@ function settleClue(input: {
   effects: readonly WorldEffect[];
   outcome: string | null;
   locationId: string | null;
-  fighting: boolean;
+  /** Nothing turns up by itself now: there is a fight, or something else already did. */
+  busy: boolean;
 }): { found: OpenClue | null; missed: MissedClue | null; late: OpenClue | null } {
   const { ruling, open, outcome, locationId } = input;
   const failed = outcome === "failure";
@@ -749,8 +818,7 @@ function settleClue(input: {
       : null;
   const clue = leaks.length ? null : (named ?? again);
   // A fight, or an act that starts one, is no moment for old news.
-  const late =
-    input.fighting || input.effects.some((effect) => effect.kind === "encounter.start") ? null : overdueClue(open);
+  const late = input.busy || startsFight(input.effects) ? null : overdueClue(open);
   if (clue && !failed) return { found: clue, missed: null, late: null };
   return {
     found: null,
@@ -807,6 +875,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
     if (!context) return null;
     const present = new Set([...context.presentNpcs, ...context.hiddenPresentNpcs].map((npc) => npc.id));
     const open = repository.getOpenClues(OWNER, turn.turnId);
+    const moves = repository.getWorldMoves(OWNER, turn.turnId);
     let told: { clue: OpenClue; fact: WorldEffect } | null = null;
     // The turn change shares the commit's transaction: both land or neither does.
     repository.commitTurnAttempt(
@@ -860,6 +929,9 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
           succeeded,
         );
         const secrets = repository.getAttemptSecrets(OWNER, turn.turnId);
+        const fighting = Boolean(stored.combat);
+        // One thing at a time comes to the hero unasked: an old choice, an old clue, or somebody else's plan.
+        const comeback = comebackOf(ruling, moves.choice, scoped, secrets, fighting);
         const clue = settleClue({
           ruling,
           open,
@@ -867,8 +939,14 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
           effects: scoped,
           outcome: check?.outcome ?? null,
           locationId: context.currentLocation?.id ?? null,
-          fighting: Boolean(stored.combat),
+          busy: fighting || comeback !== null,
         });
+        const meddled = meddling(ruling, moves, failed, succeeded);
+        const others: WorldEffect[] =
+          meddled.length || !moves.duePlanId || comeback || clue.late || fighting || startsFight(scoped)
+            ? meddled
+            : [{ kind: "plan.change", planId: moves.duePlanId, change: "advance" }];
+        const mark = markOf(ruling, failed);
         const learned = clue.found ?? clue.late;
         told = learned ? { clue: learned, fact: clueFact(turn.campaignId, learned.text, learned === clue.late) } : null;
         // Said once: as a clue, never again as a fact.
@@ -887,11 +965,15 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ruling: ruling.kind,
             check,
             ...(clue.missed ? { missed: clue.missed } : {}),
+            ...(mark ? { mark } : {}),
+            ...(comeback ? { answers: comeback.answers } : {}),
           },
           earned: succeeded,
           deed: seenDeed(ruling, check, turn.actorId, present, Boolean(stored.combat)),
           effects: [
             ...(told ? [told.fact] : []),
+            ...(comeback ? [comebackFact(turn.campaignId, comeback.text)] : []),
+            ...others,
             ...fightEffects(discreetEffects(rest, secrets, succeeded), turn, succeeded),
           ],
         };
@@ -959,6 +1041,7 @@ export function attemptRulingRequest(
         gmState: state("gm"),
         combat,
         clues: repository.getOpenClues(OWNER, turn.turnId),
+        moves: repository.getWorldMoves(OWNER, turn.turnId),
         includePublicState: lane === "resolver",
         safetyPolicy: lane === "resolver" ? repository.getSessionZeroSafetyPolicy(OWNER, turn.campaignId) : null,
       }),

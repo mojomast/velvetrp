@@ -192,6 +192,29 @@ const goalStep = z
   .strict();
 const goalDrop = z.object({ kind: z.literal("goal.drop"), goalId: resourceIdSchema }).strict();
 
+/**
+ * What somebody who is not a hero is up to. The server writes these and moves them along; no ruling may propose one.
+ * `does` is the truth, for the game master; `sign` is what the heroes can notice or hear of.
+ */
+const planCreate = z
+  .object({
+    kind: z.literal("plan.create"),
+    npcId: resourceIdSchema,
+    aim: text(160),
+    steps: z
+      .array(z.object({ does: text(200), sign: text(200), locationId: resourceIdSchema.nullable() }).strict())
+      .min(2)
+      .max(4),
+  })
+  .strict();
+const planChange = z
+  .object({
+    kind: z.literal("plan.change"),
+    planId: resourceIdSchema,
+    change: z.enum(["advance", "setback", "stop"]),
+  })
+  .strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -217,7 +240,7 @@ const immediateEffects = [
   partyTravel,
 ] as const;
 
-/** Effects a scheduled event may carry: everything except scheduling another event, newcomers and a hero's own aims. */
+/** Effects a scheduled event may carry: everything except scheduling another event, newcomers, plans and a hero's own aims. */
 export const scheduledWorldEffectSchema = z.discriminatedUnion("kind", immediateEffects);
 export type ScheduledWorldEffect = z.infer<typeof scheduledWorldEffectSchema>;
 
@@ -238,6 +261,8 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   goalDrop,
   npcIntroduce,
   placeIntroduce,
+  planCreate,
+  planChange,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

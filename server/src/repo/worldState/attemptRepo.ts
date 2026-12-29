@@ -16,6 +16,8 @@ import { keepsakesOf } from "./loot.js";
 import { aimsOf, backgroundOf, tiesOf, type HeroAim, type HeroTies } from "./heroGoals.js";
 import { opinionOf, type NpcOpinion } from "./deeds.js";
 import { openClues, type OpenClue } from "./clues.js";
+import { dueChoice, type EarlierChoice } from "./earlierChoices.js";
+import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type PlanningMaterial } from "./plans.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 type Named = { id: string; name: string };
@@ -74,6 +76,13 @@ export interface AttemptSecret {
 /** Shorter GM-only fact values are ordinary words that would match innocent prose. */
 const MIN_SECRET_VALUE_LENGTH = 12;
 
+/** What the world does of its own accord around one turn. */
+export interface WorldMoves {
+  plans: PlanBrief[];
+  duePlanId: string | null;
+  choice: EarlierChoice | null;
+}
+
 export interface AttemptRepository {
   /** Server-side only: hidden NPC and location names, GM-only clock names and fact values. */
   getAttemptSecrets(principalId: string, turnId: string): AttemptSecret[];
@@ -81,6 +90,10 @@ export interface AttemptRepository {
   getAttemptContext(principalId: string, turnId: string): AttemptContext | null;
   /** Server-side only: clues still to be found in the room of this turn, missed ones first. */
   getOpenClues(principalId: string, turnId: string): OpenClue[];
+  /** Server-side only: what others are up to, and the earlier choice and the plan whose time has come. */
+  getWorldMoves(principalId: string, turnId: string): WorldMoves;
+  /** Server-side only: what is needed to think up new plans for the people of this campaign. */
+  getPlanningMaterial(principalId: string, campaignId: string, sessionId: string): PlanningMaterial | null;
   /**
    * Applies fact.set effects only where no active fact exists; an existing fact is never superseded. One person and
    * one place may be introduced along with them.
@@ -249,6 +262,25 @@ export function createAttemptRepository(
       const { campaignId, sessionId, actorId } = turn;
       return openClues(db, campaignId, sessionId, locationOf(campaignId, sessionId, actorId));
     },
+    getWorldMoves(principalId, turnId) {
+      guard();
+      const turn = db
+        .prepare("SELECT campaign_id campaignId,session_id sessionId FROM adventure_turns WHERE id=?")
+        .get(turnId) as { campaignId: string; sessionId: string } | undefined;
+      if (!turn || !isMember(db, principalId, turn.campaignId)) return { plans: [], duePlanId: null, choice: null };
+      const { campaignId, sessionId } = turn;
+      return {
+        plans: planBriefs(db, campaignId),
+        duePlanId: duePlan(db, campaignId, sessionId)?.planId ?? null,
+        choice: dueChoice(db, campaignId, sessionId),
+      };
+    },
+    getPlanningMaterial(principalId, campaignId, sessionId) {
+      guard();
+      return isMember(db, principalId, campaignId) && isAutonomousCampaign(db, campaignId)
+        ? planningMaterial(db, campaignId, sessionId)
+        : null;
+    },
     getNpcOpinions(principalId, campaignId, actorId, npcs) {
       guard();
       if (!isMember(db, principalId, campaignId) || !isAutonomousCampaign(db, campaignId)) return [];
@@ -282,16 +314,20 @@ export function createAttemptRepository(
         .all(campaignId) as { name: string }[];
       const facts = db
         .prepare(
-          `SELECT value_text value,subject_kind kind,subject_id id FROM world_facts
+          `SELECT value_text value,subject_kind kind,subject_id id,predicate FROM world_facts
           WHERE campaign_id=? AND visibility='gm' AND superseded_at IS NULL`,
         )
-        .all(campaignId) as { value: string; kind: WorldSubjectKind; id: string }[];
+        .all(campaignId) as { value: string; kind: WorldSubjectKind; id: string; predicate: string }[];
       return [
         ...hiddenNames("npc", "SELECT npc_id id FROM campaign_npcs_v28 WHERE campaign_id=?"),
         ...hiddenNames("location", "SELECT location_id id FROM campaign_locations_v28 WHERE campaign_id=?"),
         ...clocks.map((clock): AttemptSecret => ({ text: clock.name, match: "name", subject: null })),
         ...facts
-          .filter((fact) => fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH)
+          .filter(
+            (fact) =>
+              fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH &&
+              !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }),
+          )
           .map((fact): AttemptSecret => ({
             text: fact.value,
             match: "verbatim",
