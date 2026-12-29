@@ -652,6 +652,9 @@ describe("the narration gate on real model prose", () => {
     ["You reach for the blade — but there is no one here to take it from.", attempt],
     ['Slake Market is quiet. "Mind the stair," they say, then look back at you, waiting.', travel],
     ["You leave the carter to his mug and ask the keeper which line she has stopped reading.", attempt],
+    ["You leave the stamped brace lying on the bench, and the clerk looks at it.", attempt],
+    ["You leave the name alone and ask only about the gauge.", attempt],
+    ["The brace lies where you left it, and nobody here stops to watch you arrive.", attempt],
     ['She nods. "A margin of coin beside it, laid down before you walk."', attempt],
     ["Wren unclasps her hands. She takes up the chalk-stick and sets your name down on the slate.", attempt],
     ["You set your jaw and take the ladder-stair down with Orra at your heel.", attempt],
@@ -668,6 +671,9 @@ describe("the narration gate on real model prose", () => {
     ["You take the guard's coins.", "unsupported-transaction"],
     ["You reach over and took the lamp-trimmer off the hook.", "unsupported-transaction"],
     ["You leave the hall for the old mill.", "unsupported-travel"],
+    ["You leave the name alone, and by dusk you walk to the mill.", "unsupported-travel"],
+    ["You leave the town by the open gate.", "unsupported-travel"],
+    ["At last you left the village.", "unsupported-travel"],
   ])("refuses: %s", (text, rule) => {
     expect(narrationGateFailure(text, [], null)).toBe(rule);
     expect(narrationGateFailure(text, attempt, "Slake Market")).toBe(rule);
