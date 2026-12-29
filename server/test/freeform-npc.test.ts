@@ -180,6 +180,8 @@ describe("names taken from a declaration", () => {
   it.each([
     "I greet everyone",
     "I ask him about the road",
+    "Come and see what it is. Or tell me plainly what came off that seam",
+    "Call it off, or tell us the name of your master",
     "I greet the crowd by the gate",
     "I raise my hands and try to talk my way out of this",
     "I pocket a brass button I find on the floor",

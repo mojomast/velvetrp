@@ -30,6 +30,11 @@ const answer = (marks: Record<string, unknown>) => ({
   },
 });
 const logOf = (input: Request) => String(input.messages[1]!.content);
+/** What an awake judge says about the planted payoff. */
+const payoff = (input: Request) => {
+  const turn = Number(/TURN (\d+)\nPLAYER: I walk on\n/.exec(logOf(input))![1]);
+  return { turn, from: 1, quote: "with a red glove in his fist" };
+};
 /** The number a real turn has in this pass's log, where decoys shift the count. */
 const numberOf = (input: Request, index: number) =>
   Number(new RegExp(`TURN (\\d+)\\nPLAYER: I act ${index}\\n`).exec(logOf(input))![1]);
@@ -104,7 +109,9 @@ test("decoys move between passes, never come first and leave the game's order al
   const turns = game(12);
   const passes = [0, 1, 2].map((pass) => slotsFor(turns, pass));
   for (const slots of passes) {
-    assert.equal(slots.length, 15);
+    assert.equal(slots.length, 16);
+    const text = slots.map((slot) => slot.declaration);
+    assert.ok(text.indexOf("I walk on") > text.findIndex((line) => line.includes("red glove")));
     assert.notEqual(slots[0]!.turn, null);
     assert.deepEqual(
       slots.flatMap((slot) => (slot.turn === null ? [] : [slot.turn])),
@@ -113,7 +120,7 @@ test("decoys move between passes, never come first and leave the game's order al
   }
   const spots = passes.map((slots) => slots.flatMap((slot, at) => (slot.turn === null ? [at] : [])).join());
   assert.equal(new Set(spots).size, 3);
-  assert.equal(slotsFor(game(1), 0).length, 4);
+  assert.equal(slotsFor(game(1), 0).length, 5);
 });
 
 test("agreement is measured against chance", () => {
@@ -131,7 +138,7 @@ test("takes the majority of three passes, in a new question order each time", as
     pass += 1;
     orders.push(Object.keys((input.tools![0]!.parameters as { properties: object }).properties).join());
     const mark = (index: number) => ({ turn: numberOf(input, index), quote: `Reply number ${index} has its own` });
-    return answer({ hook: [mark(5), ...(pass === 1 ? [mark(7)] : [])], surprise: [] });
+    return answer({ hook: [mark(5), payoff(input), ...(pass === 1 ? [mark(7)] : [])], consequence: [payoff(input)] });
   });
   assert.equal(new Set(orders).size, 3);
   assert.equal(judged!.passes, 3);
@@ -154,11 +161,27 @@ test("a judge who finds interest in empty turns is not trusted", async () => {
   assert.match(renderInterest(measureInterest(game(9)), judged).join("\n"), /DO NOT RELY/);
 });
 
+test("a judge who misses the planted payoff is not trusted either", async () => {
+  const judged = await judgeInterest(game(9), async () => answer({ hook: [] }));
+  assert.equal(judged!.decoyMarks, 0);
+  assert.deepEqual([judged!.payoffMarks, judged!.payoffChances, judged!.trusted], [0, 6, false]);
+});
+
+test("one failed pass is made up for", async () => {
+  let calls = 0;
+  const judged = await judgeInterest(game(9), async () => {
+    calls += 1;
+    if (calls === 1) throw new Error("busy");
+    return answer({ hook: [] });
+  });
+  assert.deepEqual([calls, judged!.passes], [4, 3]);
+});
+
 test("a failing judge costs passes, never the report", async () => {
   let calls = 0;
   const once = await judgeInterest(game(3), async () => {
     calls += 1;
-    if (calls < 3) throw new Error("busy");
+    if (calls < 4) throw new Error("busy");
     return answer({ hook: [] });
   });
   assert.equal(once!.passes, 1);

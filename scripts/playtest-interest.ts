@@ -4,8 +4,9 @@
  *  - `measureInterest` counts what the game's own records show: what changed, how varied it was, how much prose
  *    was repeated. No model, so the same transcript always gives the same numbers.
  *  - `judgeInterest` has a model mark single turns with yes/no questions. Each mark needs an exact quote, checked
- *    here. Several passes see the questions in a different order, and empty decoy turns are mixed in, so the report
- *    can say how far to trust the marks. A judge ranks games better than it grades one: compare runs, not a number.
+ *    here. Several passes see the questions in a different order, and empty decoys and a planted payoff are mixed
+ *    in, so the report can say how far to trust the marks. A judge ranks games better than it grades one: compare
+ *    runs, not a number.
  */
 import type { ProviderCompletionInput, ProviderCompletionResult } from "../server/src/provider/index.js";
 
@@ -147,7 +148,7 @@ export const INTEREST_QUESTIONS = {
   consequence: {
     label: "An earlier choice came back",
     better: "higher",
-    ask: "Something happens or is different BECAUSE of what the player did in an EARLIER turn. Give that turn as from. Merely mentioning an earlier event, or still carrying a wound or an item, does not count.",
+    ask: "A result of something the player did, took, said, promised, broke or built in an EARLIER turn matters now: somebody reacts to it, it opens or closes a way, or it is used for or against the player. Give that turn as from. Carrying on the same act or conversation, or only mentioning the past, does not count.",
   },
   initiative: {
     label: "The world acted for itself",
@@ -178,8 +179,18 @@ const NEEDS_EARLIER: ReadonlySet<InterestQuestion> = new Set(["consequence", "re
 const DECOYS = [
   { declaration: "I wait a moment", narration: "You wait a moment. Nothing happens. What do you do?" },
   { declaration: "I stand still", narration: "You stand still for a little while. All is as it was. What do you do?" },
-  { declaration: "I take a breath", narration: "You take a breath and let it out. What do you do?" },
+  {
+    declaration: "I push my red glove under the nearest doormat",
+    narration: "You push the red glove under the doormat and straighten up. What do you do?",
+  },
 ];
+/** Follows the glove. A judge who misses this is asleep. */
+const PAYOFF = {
+  declaration: "I walk on",
+  narration:
+    "A boy runs after you with a red glove in his fist. \"The watch found this under our mat, and they have taken my mother for it. It's yours, isn't it? Will you come and tell them?\"",
+};
+const PAYOFF_EXPECTS: readonly InterestQuestion[] = ["consequence", "hook"];
 const DECOY_CATCHES: readonly InterestQuestion[] = ["consequence", "initiative", "surprise", "hook"];
 export const JUDGE_PASSES = 3;
 const TOOL = "submit_interest_marks";
@@ -204,18 +215,28 @@ export interface InterestJudgement {
   /** Marks on decoy turns, out of the marks that were possible there. */
   decoyMarks: number;
   decoyChances: number;
+  /** Marks on the planted payoff, out of those it should get. */
+  payoffMarks: number;
+  payoffChances: number;
   trusted: boolean;
   questions: Record<InterestQuestion, JudgedQuestion>;
 }
 
 interface Slot {
-  /** The real turn, or null for a decoy. */
+  /** The real turn, or null for one that was mixed in. */
   turn: number | null;
+  payoff?: boolean;
   declaration: string;
   narration: string;
 }
 type Mark = { turn: number; quote: string };
-type Pass = { marks: Record<InterestQuestion, Map<number, string>>; rejected: number; decoys: number; chances: number };
+type Pass = {
+  marks: Record<InterestQuestion, Map<number, string>>;
+  rejected: number;
+  decoys: number;
+  chances: number;
+  payoff: number;
+};
 
 const rotate = <T>(list: readonly T[], by: number): T[] => [...list.slice(by), ...list.slice(0, by)];
 const flat = (text: string) => wordsOf(text).join(" ");
@@ -228,6 +249,8 @@ export function slotsFor(turns: readonly InterestTurn[], pass: number): Slot[] {
     const position = Math.min(slots.length, 1 + at * (gap + 1) + ((pass * 3 + 1) % gap));
     slots.splice(position, 0, { turn: null, ...decoy });
   });
+  const lastDecoy = slots.reduce((last, slot, at) => (slot.turn === null ? at : last), 0);
+  slots.splice(Math.max(lastDecoy + 1, slots.length - 1 - pass), 0, { turn: null, payoff: true, ...PAYOFF });
   return slots;
 }
 
@@ -278,6 +301,7 @@ export function readPass(value: unknown, slots: readonly Slot[]): Pass | null {
   const marks = Object.fromEntries(QUESTIONS.map((question) => [question, new Map<number, string>()])) as Pass["marks"];
   let rejected = 0;
   let decoys = 0;
+  let payoff = 0;
   for (const question of QUESTIONS) {
     const entries = Array.isArray(answer[question]) ? (answer[question] as unknown[]) : [];
     const seen = new Set<number>();
@@ -290,7 +314,8 @@ export function readPass(value: unknown, slots: readonly Slot[]): Pass | null {
       }
       if (slot.turn === null) {
         seen.add(turn);
-        if (DECOY_CATCHES.includes(question)) decoys += 1;
+        if (slot.payoff) payoff += PAYOFF_EXPECTS.includes(question) ? 1 : 0;
+        else if (DECOY_CATCHES.includes(question)) decoys += 1;
         continue;
       }
       const words = typeof quote === "string" ? flat(quote) : "";
@@ -307,7 +332,8 @@ export function readPass(value: unknown, slots: readonly Slot[]): Pass | null {
     marks,
     rejected,
     decoys,
-    chances: slots.filter((slot) => slot.turn === null).length * DECOY_CATCHES.length,
+    payoff,
+    chances: slots.filter((slot) => slot.turn === null && !slot.payoff).length * DECOY_CATCHES.length,
   };
 }
 
@@ -352,13 +378,21 @@ export function combinePasses(passes: readonly Pass[], turns: readonly InterestT
   const decoyMarks = sum((pass) => pass.decoys);
   const decoyChances = sum((pass) => pass.chances);
   const rejectedMarks = sum((pass) => pass.rejected);
+  const payoffMarks = sum((pass) => pass.payoff);
+  const payoffChances = passes.length * PAYOFF_EXPECTS.length;
   return {
     passes: passes.length,
     rejectedMarks,
     acceptedMarks: accepted,
     decoyMarks,
     decoyChances,
-    trusted: passes.length > 1 && decoyMarks * 10 <= decoyChances && rejectedMarks <= accepted,
+    payoffMarks,
+    payoffChances,
+    trusted:
+      passes.length > 1 &&
+      decoyMarks * 10 <= decoyChances &&
+      payoffMarks * 3 >= payoffChances * 2 &&
+      rejectedMarks <= accepted,
     questions,
   };
 }
@@ -371,7 +405,7 @@ const parse = (text: string): unknown => {
   }
 };
 
-/** Marks a finished game. A pass that fails is left out; null when none worked. */
+/** Marks a finished game. One failed pass is made up for; null when none worked. */
 export async function judgeInterest(
   turns: readonly InterestTurn[],
   ask: Ask,
@@ -379,7 +413,7 @@ export async function judgeInterest(
 ): Promise<InterestJudgement | null> {
   if (turns.length === 0) return null;
   const done: Pass[] = [];
-  for (let pass = 0; pass < passes; pass += 1) {
+  for (let pass = 0; pass <= passes && done.length < passes; pass += 1) {
     const slots = slotsFor(turns, pass);
     const order = rotate(QUESTIONS, (pass * 2) % QUESTIONS.length);
     const log = slots
@@ -477,7 +511,7 @@ export function renderInterest(measures: InterestMeasures, judged: InterestJudge
     );
   if (!judged) return [...lines, "No model judged this game.", ""];
   lines.push(
-    `Marked by the model, ${judged.passes} passes. ${judged.trusted ? "The checks on the judge passed" : "DO NOT RELY ON THESE MARKS: the checks on the judge failed"}: it marked ${judged.decoyMarks} of ${judged.decoyChances} chances in empty decoy turns, and ${judged.rejectedMarks} of ${judged.rejectedMarks + judged.acceptedMarks} marks had no valid quote.`,
+    `Marked by the model, ${judged.passes} passes. ${judged.trusted ? "The checks on the judge passed" : "DO NOT RELY ON THESE MARKS: the checks on the judge failed"}: it marked ${judged.decoyMarks} of ${judged.decoyChances} chances in empty decoy turns, found ${judged.payoffMarks} of ${judged.payoffChances} in a planted payoff, and ${judged.rejectedMarks} of ${judged.rejectedMarks + judged.acceptedMarks} marks had no valid quote.`,
     "",
     "| Question | Turns | Range over passes | Agreement | Example |",
     "| --- | --- | --- | --- | --- |",

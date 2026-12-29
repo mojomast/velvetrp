@@ -104,7 +104,7 @@ const CLAUSE_SPLIT =
 const STRANGER = "passer-by";
 /** Pronouns and crowds are not one new person. */
 const NOT_A_PERSON =
-  /^(?:him|her|he|she|them|they|it|me|us|you|this|myself|himself|herself|themselves|someone|somebody|anyone|anybody|everyone|everybody|nobody|people|others?|(?:the\s+)?crowd)$/i;
+  /^(?:him|her|he|she|them|they|it|me|us|you|this|myself|himself|herself|themselves|someone|somebody|anyone|anybody|everyone|everybody|nobody|people|others?|(?:the\s+)?crowd)$|^(?:me|us|him|them|it|you|myself)\b/i;
 /** Lower-case words in -ly that are people, not manners of speaking. */
 const PEOPLE_IN_LY = new Set(["ally", "bully", "family"]);
 
