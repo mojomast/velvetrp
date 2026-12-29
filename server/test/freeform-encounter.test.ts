@@ -223,6 +223,8 @@ describe("freeform encounter materialization", () => {
       "I attack the goblins!",
       "I attack the shapes in the fog!",
       "I draw my sword and attack the foe!",
+      // Rosters are drawn from random campaign ids, so a handful of phrases can all land on the first one.
+      ...Array.from({ length: 40 }, (_, index) => `I attack the goblins ${"again ".repeat(index + 1).trim()}!`),
     ].find((text) => {
       const classification = f.repo.classifyFreeformEncounterIntent(
         OWNER,
