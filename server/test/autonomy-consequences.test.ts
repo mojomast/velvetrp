@@ -632,6 +632,16 @@ describe("the narration gate on real model prose", () => {
   const attempt = [
     { kind: "attempt", summary: "x", ruling: "automatic", check: null, effects: [], effectKinds: ["fact.set"] },
   ] as never;
+  const news = [
+    {
+      kind: "attempt",
+      summary: "x",
+      ruling: "automatic",
+      check: null,
+      effects: ["Meanwhile: Two men took guild coin on the steps."],
+      effectKinds: ["plan.change"],
+    },
+  ] as never;
   it.each([
     [
       "The innkeeper turns to lift a kettle from the stove, and in that half-breath your fingers find the strings.",
@@ -641,6 +651,11 @@ describe("the narration gate on real model prose", () => {
     ["Slake Market is loud. \"I don't take a body's last coin for a mouthful,\" she says.", travel],
     ["You reach for the blade — but there is no one here to take it from.", attempt],
     ['Slake Market is quiet. "Mind the stair," they say, then look back at you, waiting.', travel],
+    ["You leave the carter to his mug and ask the keeper which line she has stopped reading.", attempt],
+    ['She nods. "A margin of coin beside it, laid down before you walk."', attempt],
+    ["Wren unclasps her hands. She takes up the chalk-stick and sets your name down on the slate.", attempt],
+    ["You set your jaw and take the ladder-stair down with Orra at your heel.", attempt],
+    ["Two men were seen on the steps, and each took guild coin in plain sight.", news],
   ])("keeps: %s", (text, values) => {
     expect(narrationGateFailure(text, values, "Slake Market")).toBeNull();
   });
@@ -651,6 +666,8 @@ describe("the narration gate on real model prose", () => {
     ["Persuasion comes to 14, and the words land.", "check-outcome"],
     ["You lift the brass lamp-trimmer off it.", "unsupported-transaction"],
     ["You take the guard's coins.", "unsupported-transaction"],
+    ["You reach over and took the lamp-trimmer off the hook.", "unsupported-transaction"],
+    ["You leave the hall for the old mill.", "unsupported-travel"],
   ])("refuses: %s", (text, rule) => {
     expect(narrationGateFailure(text, [], null)).toBe(rule);
     expect(narrationGateFailure(text, attempt, "Slake Market")).toBe(rule);
