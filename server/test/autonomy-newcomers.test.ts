@@ -2,12 +2,13 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { WorldEffect } from "@velvet/contracts";
+import { parseAttemptRuling } from "../src/autonomy/attemptResolver.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { recordNarrationDetails } from "../src/autonomy/reconcileNarration.js";
 import { closeRepo, createRepository } from "../src/repo/index.js";
 import { newcomerName, parseFreeformNpcAddress } from "../src/repo/freeform/freeformNpcRepo.js";
 import { refSlug } from "../src/repo/worldState/worldEffects.js";
-import { LongrunGame, OWNER, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
+import { LongrunGame, OWNER, call, query, type RulingSpec } from "./fixtures/longrunCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
 
 useTmpDataDir();
@@ -151,6 +152,79 @@ describe("places", () => {
     expect(f.minutes() - before).toBe(80);
     await f.game.app.close();
   }, 90_000);
+});
+
+describe("the ruling's scene", () => {
+  const foreman = { name: "yard foreman", about: "Runs the timber yard" };
+
+  it("moves the party to where the act ends and puts the people in it, with facts on them", async () => {
+    const f = await start();
+    const before = f.minutes();
+    await f.act(
+      "I climb through the yard gate and corner the foreman",
+      [about("npc", "yard foreman", "cornered"), { kind: "time.advance", minutes: 5 }],
+      { scene: { endsAt: { name: "timber yard", near: true }, people: [foreman] } },
+    );
+    expect(f.last().rejected).toEqual([]);
+    expect(f.context().currentLocation!.name).toBe("timber yard");
+    expect(f.here()).toContain("yard foreman");
+    expect(f.minutes() - before).toBe(10);
+    // Named again, both are simply there.
+    await f.act("I lean on the fence", [], {
+      scene: { endsAt: { name: "The Timber Yard", near: true }, people: [foreman] },
+    });
+    expect(f.last().rejected).toEqual([]);
+    expect(f.last().applied).toEqual([]);
+    await f.game.app.close();
+  }, 60_000);
+
+  it("never pushes out what the ruling itself changes", async () => {
+    const f = await start();
+    const facts = Array.from({ length: 6 }, (_, index) => about("npc", "yard foreman", `detail-${"abcdef"[index]}`));
+    await f.act("I search the yard with the foreman and his clerk", facts, {
+      clue: { clueId: null, text: "The brace was logged in before the crew was hired" },
+      scene: {
+        endsAt: { name: "timber yard", near: true },
+        people: [foreman, { name: "clerk", about: "Keeps count" }],
+      },
+    });
+    expect(f.last().rejected).toEqual([]);
+    expect(f.last().applied.filter(({ effect }) => effect.kind === "fact.set")).toHaveLength(7);
+    await f.game.app.close();
+  }, 60_000);
+
+  it("meets people but gets nowhere when the act fails", async () => {
+    const f = await start();
+    const home = f.context().currentLocation!.name;
+    await f.act("I force my way past the foreman", [], {
+      kind: "check",
+      check: { ability: "strength", skill: "athletics", difficulty: "nearly-impossible", mode: "normal" },
+      scene: { endsAt: { name: "timber yard", near: true }, people: [foreman] },
+    });
+    expect(f.context().currentLocation!.name).toBe(home);
+    expect(f.here()).toContain("yard foreman");
+    await f.game.app.close();
+  }, 60_000);
+
+  it("reads a careless scene without losing the ruling", () => {
+    const read = (scene: unknown) =>
+      parseAttemptRuling(
+        call("submit_attempt_ruling", {
+          kind: "automatic",
+          summary: "You go.",
+          reason: "",
+          check: null,
+          effectsOnSuccess: [],
+          effectsOnFailure: [],
+          scene,
+        }),
+      )!.scene;
+    expect(read({ endsAt: "old mill", people: [foreman, { name: "x" }, 7] })).toEqual({
+      endsAt: { name: "old mill", near: true },
+      people: [foreman],
+    });
+    for (const junk of [null, "mill", {}, { endsAt: null, people: "nobody" }]) expect(read(junk)).toBeNull();
+  });
 });
 
 it("keeps a fact about something unknown as a detail of the place, and never points at a hidden one", async () => {

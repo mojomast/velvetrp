@@ -1,5 +1,6 @@
 import {
   attemptClueSchema,
+  attemptSceneSchema,
   attemptDeedSchema,
   attemptRulingSchema,
   canonicalAgentJson,
@@ -7,6 +8,7 @@ import {
   worldEffectSchema,
   MAX_WORLD_EFFECTS,
   type AttemptRuling,
+  type AttemptScene,
   type PrivateAdventureTurn,
   type ScheduledWorldEffect,
   type WorldEffect,
@@ -126,6 +128,28 @@ function tidyCheck(value: unknown): unknown {
   };
 }
 
+/** Keeps whatever half of the scene is usable, and each person who has both a name and a description. */
+function tidyScene(value: unknown): AttemptScene | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const { endsAt, people } = value as Record<string, unknown>;
+  const short = (entry: unknown, max: number) =>
+    typeof entry === "string" ? entry.replace(/\s+/g, " ").trim().slice(0, max).trim() : "";
+  const place = (typeof endsAt === "string" ? { name: endsAt } : (endsAt ?? {})) as Record<string, unknown>;
+  const name = short(place.name, 80);
+  const scene = {
+    endsAt: name ? { name, near: place.near !== false } : null,
+    people: (Array.isArray(people) ? people : [])
+      .flatMap((entry) => {
+        const { name: called, about } = (entry ?? {}) as Record<string, unknown>;
+        const person = { name: short(called, 80), about: short(about, 200) };
+        return person.name && person.about ? [person] : [];
+      })
+      .slice(0, 3),
+  };
+  const parsed = attemptSceneSchema.safeParse(scene);
+  return parsed.success && (parsed.data.endsAt || parsed.data.people.length) ? parsed.data : null;
+}
+
 /** A clue may come with a missing or blank half. */
 function tidyClue(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -157,6 +181,7 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
     .parse(withoutServerKeys(value.deed) ?? null);
   const clue = attemptClueSchema.nullable().catch(null).parse(tidyClue(value.clue));
   value.clue = clue && (clue.clueId || clue.text) ? clue : null;
+  value.scene = tidyScene(value.scene);
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -195,6 +220,29 @@ const TOOL_PARAMETERS = {
       required: ["clueId", "text"],
       additionalProperties: false,
     },
+    scene: {
+      type: "object",
+      properties: {
+        endsAt: {
+          type: ["object", "null"],
+          properties: { name: { type: "string", maxLength: 80 }, near: { type: "boolean" } },
+          required: ["name", "near"],
+          additionalProperties: false,
+        },
+        people: {
+          type: "array",
+          maxItems: 3,
+          items: {
+            type: "object",
+            properties: { name: { type: "string", maxLength: 80 }, about: { type: "string", maxLength: 200 } },
+            required: ["name", "about"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["endsAt", "people"],
+      additionalProperties: false,
+    },
     deed: {
       type: ["object", "null"],
       properties: {
@@ -205,7 +253,7 @@ const TOOL_PARAMETERS = {
       additionalProperties: false,
     },
   },
-  required: ["kind", "summary", "reason", "check", "effectsOnSuccess", "effectsOnFailure", "deed"],
+  required: ["kind", "summary", "reason", "check", "effectsOnSuccess", "effectsOnFailure", "deed", "scene"],
   additionalProperties: false,
 };
 
@@ -257,7 +305,6 @@ const RULING_RULES = [
     '{"kind":"actor.heal","amount":"minor|moderate"} the acting character\'s wounds are tended; only in effectsOnSuccess of a check',
     '{"kind":"condition.set","actorId","condition":"poisoned|exhausted|frightened|blinded|injured-arm|injured-leg","minutes":number|null} makes related checks harder until it is cured or the time passes',
     '{"kind":"condition.clear","actorId","condition"} the condition is cured',
-    '{"kind":"npc.introduce","name","about"} somebody with a part to play is here now and missing from presentNpcs, such as the foreman the character walks up to or a witness who speaks up. name is what people call them, such as Halloway or yard foreman; about says who they are in one sentence. Not for passers-by nobody will deal with again, for somebody only spoken of, for anyone in presentNpcs under another name, or for a particular person who is elsewhere',
     '{"kind":"place.introduce","name","about","near":true|false} a place the story brings up, missing from reachableLocations, where the character could go next. near means a few minutes away. Nobody goes there yet',
     '{"kind":"party.travel","destination":"place name","near":true|false} the acting character and their companions go there now; it takes an hour, or a few minutes when near. Use the exact name of a reachable location when one fits; otherwise give a short plain name and the server creates the place, so a place missing from the scene data is never a reason to stay',
     '{"kind":"money.pay","amount"} the acting character hands over whole coins',
@@ -266,7 +313,8 @@ const RULING_RULES = [
     '{"kind":"goal.drop","goalId"} the player says the character gives that aim up',
     '{"kind":"money.gain","amount":1-50} the acting character receives coins; only in effectsOnSuccess of a check',
   ].join("\n"),
-  "People and places exist in later scenes only when they are recorded. Before setting facts about somebody or somewhere without an id, add npc.introduce or place.introduce to the same list, then use that exact name wherever an id is asked for. Walking through a gate, a door or down the street into another place is party.travel with near true, even two doors away: otherwise the whole story happens in one spot.",
+  "scene keeps track of where the story is and who is in it. Fill it in for every ruling. endsAt is the place the character is in once the act is done, when that is not currentLocation: down a tunnel, through a gate, inside a house or two streets away are all other places, with near true when it takes minutes and false when it takes an hour or more. Use the exact name of a reachable location when one fits, or a short plain name such as east gallery or timber yard; the server creates it and moves everyone. Use null while they stay, and for a corner, a doorway or a few steps within the same place. When endsAt is set, add no party.travel.",
+  "scene.people are single persons who take part in this act and are missing from presentNpcs, companions and hiddenPresentNpcs, such as the foreman the character speaks to or the lamp-hand who came along: name is what people call them, such as Halloway or tally-keeper, and about says who they are in one sentence. Leave out groups, passers-by nobody deals with, anyone only spoken of, a present person under another name, and a particular person who is elsewhere. In effects you may use such a name wherever an npcId or subjectId is asked for. Put what is true of a person or a place on that person or place, never on another one.",
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
   "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
   "clue is what there is to learn when the character searches, examines, follows, listens in, questions somebody or works something out; null for any other act, and null when there is truly nothing to learn. The server records it as found on success and keeps it for later when the roll fails, so never repeat it in an effect. When an entry of clues fits what they look into, give its clueId and text null: one clue can be reached by many roads, wherever its place says it lies. An entry with missed was failed before, so welcome a new approach to it, such as another person, place, skill or a price paid. Otherwise give clueId null and in text one concrete, useful sentence that agrees with the known facts and names nobody hidden. When nothing stands in the way of finding it, rule automatic. Never hint at a clue in summary or reason.",
@@ -559,6 +607,35 @@ function sceneEffects(
   });
 }
 
+/**
+ * What the ruling's scene changes: the people in it are met whatever the dice say, the character gets somewhere
+ * only when the act works, and nobody walks out of a fight this way.
+ */
+function sceneChanges(
+  ruling: AttemptRuling,
+  own: readonly WorldEffect[],
+  failed: boolean,
+  fighting: boolean,
+  known: readonly string[],
+  here: string | null,
+): WorldEffect[] {
+  const { endsAt, people } = ruling.scene ?? { endsAt: null, people: [] };
+  const taken = new Set([
+    ...known.map(refSlug),
+    ...own.flatMap((effect) => (effect.kind === "npc.introduce" ? [refSlug(effect.name)] : [])),
+  ]);
+  const met = people
+    .filter((person) => !taken.has(refSlug(person.name)))
+    .map((person): WorldEffect => ({ kind: "npc.introduce", ...person }));
+  const moves =
+    endsAt &&
+    !failed &&
+    !fighting &&
+    refSlug(endsAt.name) !== refSlug(here ?? "") &&
+    !own.some((effect) => effect.kind === "party.travel" || effect.kind === "encounter.start");
+  return [...met, ...(moves ? [{ kind: "party.travel" as const, destination: endsAt.name, near: endsAt.near }] : [])];
+}
+
 /** Writes the ids of people who are here in place of their names, so every later limit recognises them. */
 function withPresentIds(effects: readonly WorldEffect[], here: readonly { id: string; name: string }[]): WorldEffect[] {
   const ids = new Set(here.map((npc) => npc.id));
@@ -751,7 +828,21 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
               ? ruling.effectsOnFailure
               : failureEffects(ruling);
         const succeeded = ruling.kind === "check" && check?.outcome !== "failure";
-        const own = aimEffects(ruling, chosen, check?.outcome === "failure");
+        const failed = check?.outcome === "failure";
+        const ruled = aimEffects(ruling, chosen, failed);
+        const changes = sceneChanges(
+          ruling,
+          ruled,
+          failed,
+          Boolean(stored.combat),
+          [...context.presentNpcs, ...context.hiddenPresentNpcs, ...context.companions, context.actor].map(
+            ({ name }) => name,
+          ),
+          context.currentLocation?.name ?? null,
+        );
+        // The journey takes its own time, so the same walk is not counted twice.
+        const walks = changes.some((effect) => effect.kind === "party.travel");
+        const own = [...changes, ...ruled.filter((effect) => !(walks && effect.kind === "time.advance"))];
         // The server pays for a sale itself, so the same ruling cannot be paid for it twice.
         const sale = chosen.some((effect) => effect.kind === "item.sell");
         // Newcomers are present too: they are introduced before anything is done with them.

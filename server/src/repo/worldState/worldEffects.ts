@@ -1409,6 +1409,8 @@ const isFatal = (error: unknown) =>
   !(error instanceof Error) ||
   ["TypeError", "ReferenceError", "SyntaxError", "SqliteError"].includes(error.constructor.name);
 
+const SERVER_ADDITIONS = 6;
+
 /** Applies each effect in its own savepoint so a rejected one leaves nothing behind. */
 function applyEach(
   scope: Scope,
@@ -1416,9 +1418,11 @@ function applyEach(
   applied: AppliedWorldEffect[],
   rejected: RejectedWorldEffect[],
 ): void {
+  // A ruling's own list is cut to size when it is read; the server then adds its people, its journey and a clue.
+  const limit = MAX_WORLD_EFFECTS + (scope.origin === "player-attempt" ? SERVER_ADDITIONS : 0);
   for (const [index, raw] of effects.entries()) {
     const parsed = worldEffectSchema.safeParse(raw);
-    if (index >= MAX_WORLD_EFFECTS || !parsed.success) {
+    if (index >= limit || !parsed.success) {
       rejected.push({
         effect: raw as WorldEffect,
         reason: parsed.success ? "too many effects in one command" : "effect is malformed",
