@@ -17,6 +17,7 @@ import { getHarnessSettings, getProviderSettings, type Repository } from "../rep
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
 import { AUTOMATIC_TURN_INTERVAL } from "../repo/campaignAdmin/automaticCheckpoints.js";
+import { thinkUpPlans } from "./worldPlans.js";
 import { advanceCombat, tickWorld, type AutopilotTurn } from "./autopilot.js";
 
 export const SCENE_SUMMARY_TURNS = 12;
@@ -66,6 +67,8 @@ export function scheduleAutopilotBackground(
   beatsUnderWay.set(key, beats);
   const next = beats
     .then(() => runSceneSummaries(repository, turn, dependencies))
+    .catch(() => {})
+    .then(() => thinkUpPlans(repository, turn, dependencies))
     .catch(() => {})
     .then(() => checkpointEveryFewTurns(repository, turn))
     .catch(() => {})

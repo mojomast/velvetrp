@@ -335,7 +335,8 @@ async function directed(
   const models: string[] = [];
   const dependencies: AdventureAgentDependencies = {
     complete: async (input) => {
-      models.push(input.provider.model);
+      // These tests count the Director's calls, not the occasional one that thinks up plans.
+      if (input.promptVersion !== "world-plans-v1") models.push(input.provider.model);
       return director(input);
     },
     getProvider: async () => ({ ...defaultProviderSettings(), model: "primary" }),

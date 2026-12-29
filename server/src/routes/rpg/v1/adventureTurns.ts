@@ -72,6 +72,7 @@ import type {
   ProviderCompletionInput,
   ProviderCompletionResult,
 } from "../../../provider/index.js";
+import { turnChanges } from "./turnChanges.js";
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Repo = Pick<
@@ -362,7 +363,7 @@ const NARRATION_TOOL_PARAMETERS: CompletionFunctionTool["parameters"] = {
 function narrationReceipts(
   repo: Repo & Repository,
   principalId: string,
-  turn: PrivateAdventureTurn,
+  turn: Pick<PrivateAdventureTurn, "turnId" | "campaignId" | "receiptLinks">,
 ): NarrationReceipt[] | null {
   const values: NarrationReceipt[] = [];
   for (const link of turn.receiptLinks) {
@@ -507,6 +508,15 @@ function narrationReceipts(
     });
   }
   return values;
+}
+/** What one turn changed, for the story page. The story is still the story when this cannot be told. */
+function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: string): string[] {
+  try {
+    const turn = repo.getAdventureTurn(principalId, turnId);
+    return turn && "receiptLinks" in turn ? turnChanges(narrationReceipts(repo, principalId, turn) ?? []) : [];
+  } catch {
+    return [];
+  }
 }
 const NARRATION_HOLD_TEXT =
   "You stay where you are; nothing has changed yet. Whatever you meant to do is still ahead of you.";
@@ -3355,9 +3365,13 @@ export const adventureTurnsHttpRoutes: FastifyPluginAsync<AdventureTurnsHttpOpti
       if (principalId === null)
         return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required");
       try {
-        const turns = options
-          .adventureTurnRepositoryAccessor()
-          .getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId);
+        const repo = options.adventureTurnRepositoryAccessor();
+        const turns = repo
+          .getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId)
+          .map((entry) => {
+            const changes = changesOfTurn(repo as Repo & Repository, principalId, entry.turnId);
+            return changes.length ? { ...entry, changes } : entry;
+          });
         return reply.send(adventureTurnTranscriptResponseSchema.parse({ ...query.data, turns }));
       } catch (error) {
         return fail(request, reply, error);

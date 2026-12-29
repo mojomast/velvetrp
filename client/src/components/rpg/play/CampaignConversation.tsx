@@ -8,6 +8,7 @@ import type { ChatMessage } from "../../../api";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConversationText, SpeakerName } from "./ConversationText";
 import { SentSheetContext } from "./SheetContextList";
+import { TurnChanges } from "./TurnChanges";
 
 export interface CampaignConversationProps {
   transcript: readonly AdventureTurnTranscriptEntry[];
@@ -100,6 +101,7 @@ export function CampaignConversation({
           <div className="conversation-exchange dm">
             <SpeakerName identity="dungeon-master" name="Dungeon Master" />
             <ConversationText text={entry.narration} kind="narration" />
+            <TurnChanges changes={entry.changes} />
             <time dateTime={entry.completedAt}>{new Date(entry.completedAt).toLocaleString()}</time>
           </div>
         </article>

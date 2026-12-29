@@ -66,6 +66,29 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 - Finding a clue does not by itself call the Director in, although the fact is major.
 - Misses are read from the visible timeline and finds from the world's facts, so a rewind undoes both. The same goes for a prepared clue marked as discovered. Assisted campaigns are unchanged.
 
+## Plans of other people
+
+In an autonomous campaign, people who are not heroes want things and work on them whether or not the heroes look their way.
+
+- After the first completed turn, and every fifth one after that, the server checks whether fewer than two plans are under way. If so, it makes one background model call for the missing ones. This is the only extra call. With `maxBeatsPerTurn` at 0 no plans are made. A failed call is ignored and tried again at the next check.
+- A plan belongs to one living person outside the party. It has an aim and two to four steps. Each step has what the person really does, which only the ruling sees, a sign that anyone might notice or hear of, and optionally a place it takes them to. A plan with a sign that names somebody hidden is refused.
+- The server takes a plan's next step after five completed turns, or as soon as eight hours of world time have passed since the last one, inside the next improvised act outside a fight. At least two turns lie between any two steps. The sign is told as "Meanwhile: ..." and kept as a public fact, and the truth as a secret one. The last sign is a major fact, so the Director takes notice.
+- The person moves to the step's place, but not while standing beside a hero or travelling with the party. There is no day and night timetable, because the game keeps elapsed time and not the time of day.
+- A ruling names in `plan` how an act touches a plan. `setback` costs it five more turns, and a second one ends it. `stop` ends it at once after a won roll and is a setback otherwise. `help` takes the next step now. None of them counts when the act fails. Until a sign was seen, or if the person is hidden, the player is told only of "somebody's plans".
+- A plan ends when its owner dies or is captured.
+- Progress is a secret fact with a pointer to the command that made the plan, so a rewind takes back both the steps and the news of them. Rulings and the Director can neither create a plan nor move one through effects.
+
+## Choices that come back
+
+- A ruling writes in `mark` what an act leaves behind that somebody could bring up later, such as a promise, a debt, a theft or somebody helped. If it names a deed but no mark, the summary of the act is kept. A failed act leaves no mark, unless it was a harmful deed. The player is not told.
+- After five completed turns the oldest mark is offered to the ruling as `earlierChoice`. The ruling answers in `comeback` how it returns in this very moment, and the server records and tells it: "An earlier choice comes back: ...". If the moment is wrong the ruling leaves it out, and it is offered again next turn. Each choice returns once, at least five turns lie between two returns, and after 40 turns it is forgotten.
+- Nothing returns in a fight. Only one thing comes to the hero unasked in a turn: an earlier choice first, then an old clue, then somebody's plan.
+- Marks and returns are read from the attempts on the visible timeline, so a rewind undoes both.
+
+## What changed
+
+Under each finished turn the story page lists what it changed, such as money, wounds, belongings, attitudes, places, quests and news. The lines come from the turn's committed receipts, in the `changes` field of the transcript, and hold only what players may know. A turn that changed nothing shows no list, and blows in a fight stay with the combat receipts.
+
 ## The story so far
 
 A player who opens a room two hours or more after its last turn is shown a recap, headed "Previously", at the end of the conversation: the latest summary, the last few turns and what they changed, where the heroes are and with whom, their open aims, and clocks still running. "Carry on" or the next turn puts it away. The same recap is always available in the Journal tool. It is read from what is already recorded, so opening a campaign makes no model call, and it holds only what players were already told. A rewind takes the abandoned turns and summaries out of it. Summaries are written every 12 turns; before the first one the recap has the last few turns alone.
@@ -200,7 +223,7 @@ The full contract is in the [API reference](api.md).
 - A room cannot be detached once it has world effect commands, scheduled events, attempt rows or scene summaries.
 - Campaign export leaves out world state.
 - `VELVET_FALLBACK_MODEL` applies only to a Director beat started by autopilot whose planning dispatch went provably unprocessed (429, 503, bodyless 502, connection refused or DNS failure): a fresh beat claims the fallback model. Adventure planning, narration and scene summaries never use it.
-- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest, power, attribute and travel choices are listed only when the declaration touches them. A road is left out when the player names somewhere else. Outside a fight a harmful power is listed only when the player names the person it would hurt. If a needed one is left out, the declaration is ruled on instead.
+- An autonomous turn uses about three model calls: planning (which also rules on attempts), narration (which also records new details) and, when triggered, a Director beat. Thinking up plans adds at most one call every five turns. Lower `maxBeatsPerTurn` to reduce cost. To keep planning short, item, quest, power, attribute and travel choices are listed only when the declaration touches them. A road is left out when the player names somewhere else. Outside a fight a harmful power is listed only when the player names the person it would hurt. If a needed one is left out, the declaration is ruled on instead.
 - A journey that stops at a hazard waits for the player to continue it.
 
 ## Running the autonomy playtest

@@ -121,6 +121,12 @@ export const attemptSceneSchema = z
   .strict();
 export type AttemptScene = z.infer<typeof attemptSceneSchema>;
 
+/** How the act bears on what somebody else is planning. */
+export const attemptPlanSchema = z
+  .object({ planId: resourceIdSchema, change: z.enum(["setback", "stop", "help"]) })
+  .strict();
+export type AttemptPlan = z.infer<typeof attemptPlanSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -135,6 +141,11 @@ export const attemptRulingSchema = z
     deed: attemptDeedSchema.nullish(),
     clue: attemptClueSchema.nullish(),
     scene: attemptSceneSchema.nullish(),
+    /** What the act leaves behind that may come back to the hero later. */
+    mark: z.string().trim().min(1).max(280).nullish(),
+    /** How the earlier choice the server offered comes back in this very moment. */
+    comeback: z.string().trim().min(1).max(280).nullish(),
+    plan: attemptPlanSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

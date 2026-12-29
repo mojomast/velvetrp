@@ -1,0 +1,25 @@
+.turn-changes {
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+.turn-changes p {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.turn-changes ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.turn-changes li {
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}

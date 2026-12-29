@@ -50,6 +50,9 @@ export interface RulingSpec {
   deed?: { kind: string; npcId: string | null } | null;
   clue?: { clueId: string | null; text: string | null } | null;
   scene?: unknown;
+  mark?: string | null;
+  comeback?: string | null;
+  plan?: { planId: string; change: string } | null;
 }
 export interface CandidateSpec {
   /** Exact candidate tool the planner may select, e.g. `exact_actor_travel.select`. */
@@ -79,10 +82,19 @@ export interface Turn {
 
 /** Why one provider call was made, read from the request the server sent. */
 export type CallPurpose =
-  "planning" | "ruling" | "combat" | "narration" | "reconcile" | "director-planning" | "director-narration" | "summary";
+  | "planning"
+  | "ruling"
+  | "combat"
+  | "narration"
+  | "reconcile"
+  | "director-planning"
+  | "director-narration"
+  | "summary"
+  | "plans";
 
 export function callPurpose(promptVersion: string, tools: readonly string[]): CallPurpose {
   if (promptVersion === SUMMARY_PROMPT) return "summary";
+  if (promptVersion === "world-plans-v1") return "plans";
   if (promptVersion === "campaign-dm-v1") return "director-planning";
   if (promptVersion === "campaign-dm-narration-v1") return "director-narration";
   if (promptVersion === "narration-reconcile-v1") return "reconcile";
@@ -198,6 +210,8 @@ export function sseEvents(body: string): { type: string; payload: any }[] {
 
 export class LongrunGame {
   readonly app: ReturnType<typeof buildApp>;
+  /** What the game master answers when asked for plans; nothing by default. */
+  plans?: (input: ProviderCompletionInput) => ProviderCompletionResult;
   readonly httpPaths: string[] = [];
   readonly providerRecords: ProviderRecord[] = [];
   readonly turns: Turn[] = [];
@@ -348,6 +362,7 @@ export class LongrunGame {
       this.summaryWrites.push({ turn: this.turnNumber, text: summary });
       return call("submit_scene_summary", { summary });
     }
+    if (promptVersion === "world-plans-v1") return this.plans?.(input) ?? silent;
     if (promptVersion.startsWith("campaign-dm")) return silent;
     // The standalone ruling is forced; the planner's request offers it beside its other tools.
     if (promptVersion === "attempt-ruling-v1") return this.ruling(input, this.spec?.retry);
@@ -401,6 +416,9 @@ export class LongrunGame {
       ...(spec.deed === undefined ? {} : { deed: spec.deed }),
       ...(spec.clue === undefined ? {} : { clue: spec.clue }),
       ...(spec.scene === undefined ? {} : { scene: spec.scene }),
+      ...(spec.mark === undefined ? {} : { mark: spec.mark }),
+      ...(spec.comeback === undefined ? {} : { comeback: spec.comeback }),
+      ...(spec.plan === undefined ? {} : { plan: spec.plan }),
     });
   }
 }
