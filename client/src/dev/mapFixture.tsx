@@ -148,6 +148,9 @@ function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
           <h2 id="tactical-map-heading">Lamplit Vault</h2>
           <span>{scene.mode}</span>
         </header>
+        <details>
+          <summary tabIndex={-1}>About this location</summary>
+        </details>
         <TacticalMapCanvas
           projection={projection}
           controlledTokenId={scene.controlledTokenId}

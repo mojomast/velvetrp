@@ -644,6 +644,20 @@
     overflow: visible;
   }
 }
+/* The smallest screens: seven targets of 44px are all that fits. */
+@media (max-width: 355px) {
+  .adventure-table .table-header {
+    gap: 0;
+    padding-inline: 6px;
+  }
+  .table-view-tabs {
+    gap: 0;
+  }
+  .table-view-tabs button {
+    padding: 0;
+    font-size: 14px;
+  }
+}
 /* A phone held sideways: the page scrolls and the story keeps a readable share of it. */
 @media (max-height: 460px) {
   .adventure-table {
