@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHARACTER_BUILDER_STANDARD_ARRAY, SRD_5_1_CHARACTER_BUILDER_ATTRIBUTE_IDS } from "@velvet/contracts";
 import { orchestrateAdventureTurn, type AdventureAgentDependencies } from "../src/agent/adventureOrchestrator.js";
 import { buildApp } from "../src/app.js";
+import { fitViolence } from "../src/autonomy/attemptResolver.js";
 import { advanceCombat, combatFacts, proseOmitsCombatFacts } from "../src/autonomy/autopilot.js";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../src/defaults.js";
@@ -431,6 +432,97 @@ describe("tricks in combat", () => {
     expect(JSON.stringify(result.hold)).toContain("You still have your action");
     expect(combatCommandCount()).toBe(before);
     expect(actorTurn()).toBe(true);
+  });
+});
+
+describe("violence outside a fight", () => {
+  const shove = { ability: "strength", skill: "athletics", difficulty: "medium", mode: "normal" };
+  const attempt = async (f: Fixture, declaration: string, value: unknown) => {
+    f.repo.applyWorldEffects(OWNER, {
+      campaignId: f.campaign.id,
+      sessionId: f.session.id,
+      actorId: null,
+      origin: "gm",
+      sourceId: "scene",
+      idempotencyKey: `place-${f.npc.npcId}`,
+      effects: [{ kind: "npc.move", npcId: f.npc.npcId, locationId: "ford" }],
+    });
+    const turn = f.turn(declaration);
+    await orchestrateAdventureTurn(f.repo, turn.turnId, scripted(f, { ruling: value }).dependencies);
+    const [row] = query<{ json: string }>(
+      "SELECT result_json json FROM turn_attempt_executions ORDER BY rowid DESC LIMIT 1",
+    );
+    return (JSON.parse(row!.json).applied as { summary: string | null }[]).map((entry) => entry.summary);
+  };
+  const hurtHob = () =>
+    query<{ hp: number; max: number }>(
+      "SELECT hit_points hp,maximum_hit_points max FROM combatant WHERE combatant_kind='enemy'",
+    )[0]!;
+
+  it("starts the fight with the blow already landed", async () => {
+    const f = await fixture();
+    dice.heroHigh = true;
+    const always = vi.spyOn(f.options.rng, "integer").mockImplementation((_min: number, max: number) => max - 1);
+    const told = await attempt(
+      f,
+      "I hook my boot behind the ferryman's ankle.",
+      ruling({
+        kind: "check",
+        check: shove,
+        deed: { kind: "violence", npcId: f.npc.npcId },
+        stunt: { target: "Old Hob", does: "trip", touch: true, heavy: false },
+      }),
+    );
+    always.mockRestore();
+    expect(told).toEqual(expect.arrayContaining(["Combat begins with Old Hob", "Old Hob is knocked to the ground"]));
+    expect(activeEncounters()).toBe(1);
+    expect(query("SELECT 1 FROM combat_conditions_v62 WHERE condition='prone'")).toHaveLength(1);
+  }, 60_000);
+
+  it("rolls a blow the ruling took for granted, and has a fight on its hands when it fails", async () => {
+    const f = await fixture();
+    const told = await attempt(
+      f,
+      "I bring the oar down on the ferryman.",
+      ruling({ deed: { kind: "violence", npcId: "Old Hob" } }),
+    );
+    // Every die came up lowest: the blow missed, and he is angry all the same.
+    expect(told).toContain("Combat begins with Old Hob");
+    expect(activeEncounters()).toBe(1);
+    expect(hurtHob().hp).toBe(hurtHob().max);
+  }, 60_000);
+
+  it("hurts for damage when the ruling named no trick", async () => {
+    const f = await fixture();
+    const always = vi.spyOn(f.options.rng, "integer").mockImplementation((_min: number, max: number) => max - 1);
+    const hit = await attempt(
+      f,
+      "I bring the oar down on the ferryman.",
+      ruling({ deed: { kind: "violence", npcId: "Old Hob" } }),
+    );
+    always.mockRestore();
+    expect(hit).toContain("Old Hob is hurt for 6 damage");
+  }, 60_000);
+
+  it("leaves pranks on nobody, threats and killings by a won roll as they were", () => {
+    const here = [{ id: "npc:hob", name: "Old Hob" }];
+    const base = { kind: "check" as const, summary: "x", reason: "", check: shove as never };
+    const fit = (patch: object) =>
+      fitViolence({ ...base, effectsOnSuccess: [], effectsOnFailure: [], ...patch } as never, here, true);
+    const starts = (value: { effectsOnSuccess: { kind: string }[]; effectsOnFailure: { kind: string }[] }) =>
+      [value.effectsOnSuccess, value.effectsOnFailure].map((list) =>
+        list.some((effect) => effect.kind === "encounter.start"),
+      );
+    const trip = { target: "Old Hob", does: "trip", touch: true, heavy: false };
+    expect(starts(fit({ deed: null, stunt: trip }))).toEqual([false, false]);
+    expect(fit({ deed: null, stunt: trip }).stunt).toBeNull();
+    expect(starts(fit({ deed: { kind: "threat", npcId: "npc:hob" } }))).toEqual([false, false]);
+    expect(starts(fit({ deed: { kind: "violence", npcId: "nobody" } }))).toEqual([false, false]);
+    const dead = { kind: "entity.status", entityKind: "npc", entityId: "npc:hob", status: "dead" };
+    const killed = fit({ deed: { kind: "violence", npcId: "npc:hob" }, effectsOnSuccess: [dead] });
+    expect(starts(killed)).toEqual([false, true]);
+    expect(killed.stunt).toBeNull();
+    expect(starts(fit({ deed: { kind: "violence", npcId: "old-hob" }, stunt: trip }))).toEqual([true, true]);
   });
 });
 

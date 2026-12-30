@@ -34,11 +34,15 @@ import {
   type EncounterWriteDependencies,
 } from "./shared.js";
 
+/** More than any roll and modifier can reach. */
+const SURPRISE_INITIATIVE = 100;
+
 export function createCreateLifecycleEncounter(
   db: DatabaseDriver.Database,
   deps: EncounterWriteDependencies,
   /** Target-initiated combat may coexist with a prepared, unstarted encounter; only a running one blocks it. */
-  options: { allowPreparedSibling?: boolean } = {},
+  /** `firstActorId` took everybody by surprise and acts before them. */
+  options: { allowPreparedSibling?: boolean; firstActorId?: string } = {},
 ) {
   return (
     p: string,
@@ -107,13 +111,11 @@ export function createCreateLifecycleEncounter(
         ).run(encounterId, parsedCampaignId, command.sessionId, at, at);
         db.prepare("INSERT INTO combat_mutation_revisions_v27 VALUES(?,?,?)").run(encounterId, 0, at);
         for (const combatant of command.combatants) {
+          const surprises = combatant.kind === "actor" && combatant.actorId === options.firstActorId;
           const combatantId = id(deps),
-            initiative = campaignInitiative(
-              db,
-              deps,
-              parsedCampaignId,
-              combatant.kind === "actor" ? combatant.actorId : null,
-            ),
+            initiative =
+              campaignInitiative(db, deps, parsedCampaignId, combatant.kind === "actor" ? combatant.actorId : null) +
+              (surprises ? SURPRISE_INITIATIVE : 0),
             tie = deps.rng.integer(0, 1000001);
           if (combatant.kind === "actor") {
             const health = db

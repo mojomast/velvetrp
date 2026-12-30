@@ -187,7 +187,7 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
   value.deed = attemptDeedSchema
     .nullable()
     .catch(null)
-    .parse(withoutServerKeys(value.deed) ?? null);
+    .parse(tidyReferences(withoutServerKeys(value.deed)) ?? null);
   const clue = attemptClueSchema.nullable().catch(null).parse(tidyClue(value.clue));
   value.clue = clue && (clue.clueId || clue.text) ? clue : null;
   value.scene = tidyScene(value.scene);
@@ -272,6 +272,17 @@ const TOOL_PARAMETERS = {
       required: ["planId", "change"],
       additionalProperties: false,
     },
+    stunt: {
+      type: ["object", "null"],
+      properties: {
+        target: { type: "string" },
+        does: { type: "string", enum: ["trip", "blind", "entangle", "frighten", "disarm", "push", "hurt"] },
+        touch: { type: "boolean" },
+        heavy: { type: "boolean" },
+      },
+      required: ["target", "does", "touch", "heavy"],
+      additionalProperties: false,
+    },
     deed: {
       type: ["object", "null"],
       properties: {
@@ -294,6 +305,7 @@ const TOOL_PARAMETERS = {
     "mark",
     "comeback",
     "plan",
+    "stunt",
   ],
   additionalProperties: false,
 };
@@ -301,31 +313,10 @@ const TOOL_PARAMETERS = {
 const COMBAT_AUTHORITY = [
   "COMBAT TURN: the acting character is in a fight and this declaration is their action. Anything improvised is allowed: using the scene, tricks, pleading, talking the enemy down, escaping.",
   "Any ruling except conversation, impossible and clarify uses up the action and ends the turn. Plain talk that tries to change nothing is conversation.",
-  "stunt is what an act does to one opponent when it works, and is how a clever move counts. Fill it whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers: trip (knocked down), blind (sand, a cloak over the eyes, a flash), entangle (a net, a rope, a cloak around the arms), frighten (a threat, a bluff, a show of force), disarm (only somebody armed), push (thrown back about ten feet), hurt (the scene does the damage: a shelf pulled down, boiling water, a swinging hook). target is the opponent's name. touch is true when the character must be right beside them, and false for anything thrown, shouted or set off from afar. heavy is only for hurt, and only when something truly crushing is at hand; such a check is hard or worse. Use null when the act is about something else.",
-  "An act with a stunt is always a check, set by how hard it is against this very opponent: tripping a clumsy guard is easy, blinding something without eyes is impossible. reach says who can be touched or thrown at this turn. Say what the trick does only in stunt, never as a fact as well.",
+  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: tripping a clumsy guard is easy, blinding something without eyes is impossible. reach says who can be touched or thrown at this turn. Say what the trick does only in stunt, never as a fact as well.",
   "The server alone decides how badly a fighting enemy is hurt and whether they fall. Ordinary attacks, grapples and shoves are exact combat actions, not rulings; swinging a weapon or a chair at somebody is an ordinary attack.",
   'To stop the fight use {"kind":"encounter.end","reason":"surrender|parley|flee"}. It is honoured only in effectsOnSuccess of a check.',
 ].join("\n\n");
-
-/** In a fight the ruling also says what a trick does to an opponent. */
-const withStunt = (parameters: typeof TOOL_PARAMETERS) => ({
-  ...parameters,
-  properties: {
-    ...parameters.properties,
-    stunt: {
-      type: ["object", "null"],
-      properties: {
-        target: { type: "string" },
-        does: { type: "string", enum: ["trip", "blind", "entangle", "frighten", "disarm", "push", "hurt"] },
-        touch: { type: "boolean" },
-        heavy: { type: "boolean" },
-      },
-      required: ["target", "does", "touch", "heavy"],
-      additionalProperties: false,
-    },
-  },
-  required: [...parameters.required, "stunt"],
-});
 
 /** The second, forced request is only made for a deed, so it cannot be waved off as conversation. */
 const DEED_TOOL_PARAMETERS = {
@@ -379,7 +370,9 @@ const RULING_RULES = [
   "scene keeps track of where the story is and who is in it. Fill it in for every ruling. endsAt is the place the character is in once the act is done, when that is not currentLocation: down a tunnel, through a gate, inside a house or two streets away are all other places, with near true when it takes minutes and false when it takes an hour or more. Use the exact name of a reachable location when one fits, or a short plain name such as east gallery or timber yard; the server creates it and moves everyone. Use null while they stay, and for a corner, a doorway or a few steps within the same place. When endsAt is set, add no party.travel.",
   "scene.people are single persons who take part in this act and are missing from presentNpcs, companions and hiddenPresentNpcs, such as the foreman the character speaks to or the lamp-hand who came along: name is what people call them, such as Halloway or tally-keeper, and about says who they are in one sentence. Leave out groups, passers-by nobody deals with, anyone only spoken of, a present person under another name, and a particular person who is elsewhere. In effects you may use such a name wherever an npcId or subjectId is asked for. Put what is true of a person or a place on that person or place, never on another one.",
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
-  "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a stunt or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
+  "stunt is what an act does to the one person or beast it is turned against when it works: trip (knocked down), blind (sand, a cloak over the eyes), entangle (a net, a rope, hands bound), frighten (only in a fight), disarm (only somebody armed), push (thrown back about ten feet), hurt (a blow, a burn, a shelf pulled down on them). target is their name. touch is true when the character must be right beside them, false for anything thrown, shouted or set off from afar. heavy is only for hurt by something truly crushing, and such a check is hard or worse. Use null when nobody is attacked or hindered by force. Never repeat it as a fact.",
+  "Laying hands on somebody who does not want it is violence, however playful: striking, tripping, binding, burning, throwing things that hurt. Always give it both the deed violence with their npcId, or their name when they are new, and a stunt. The server then starts the fight itself, with the character acting first.",
+  "deed is what onlookers would call the act: theft, destruction, violence, threat or kindness, with the npcId of the person it is done to, or null when it is nobody known. Most acts are no deed: use null for a bribe, a prank, a lie, a purchase, a failed plea, a show of skill or anything else onlookers would shrug at. The server decides who saw it and changes their attitudes, so never add npc.attitude for bystanders. A stealthy act needs a check with the stealth or sleight of hand skill: success goes unseen.",
   "clue is what there is to learn when the character searches, examines, follows, listens in, questions somebody or works something out; null for any other act, and null when there is truly nothing to learn. The server records it as found on success and keeps it for later when the roll fails, so never repeat it in an effect. When an entry of clues fits what they look into, give its clueId and text null: one clue can be reached by many roads, wherever its place says it lies. An entry with missed was failed before, so welcome a new approach to it, such as another person, place, skill or a price paid. Otherwise give clueId null and in text one concrete, useful sentence that agrees with the known facts and names nobody hidden. When nothing stands in the way of finding it, rule automatic. Never hint at a clue in summary or reason.",
   "mark is what this act leaves behind that somebody could bring up again much later: a promise or a deal, a debt or favour, something stolen, broken, faked or left behind, somebody helped, spared, shamed or crossed. Write it as one short sentence that names who and what, such as: You promised Mara half the reward. Use null for searching, travelling, looking about and everything else that is over once it is done.",
   "comeback is for earlierChoice, something the player did turns ago whose time has come. When earlierChoice is supplied, say in one or two sentences how it returns right now, whatever else this act is about: somebody turns up over it, a favour is repaid, word of it has travelled, the broken thing fails, the promise is called in. Make it happen in front of the character, as something they can answer, and let it follow from what they did, for better or worse. Never say what the character feels or answers, and never count turns: write it as the story, such as: The clerk steps into your way and holds out a hand for his half. A person who comes because of it belongs in scene.people. Use null only when no earlierChoice is supplied or the moment truly cannot bear it, such as on a fall or in hiding.",
@@ -574,6 +567,62 @@ export function fitStunt(turn: PrivateAdventureTurn, ruling: AttemptRuling, canR
     kind: "check",
     check: { ...check, mode },
     stunt: { ...stunt, target: target.combatantId, heavy: stunt.does === "hurt" && stunt.heavy && hard },
+  };
+}
+
+const FATES = new Set(["dead", "captured", "fled"]);
+
+/**
+ * Violence against somebody here starts a fight whatever the dice say, because a ruling that only wrote the blow
+ * down would leave its victim standing there unhurt. Somebody the act itself does away with is past fighting.
+ */
+export function fitViolence(
+  ruling: AttemptRuling,
+  here: readonly { id: string; name: string }[],
+  canRoll: boolean,
+): AttemptRuling {
+  const without = { ...ruling, stunt: null };
+  if (ruling.deed?.kind !== "violence" || (ruling.kind !== "automatic" && ruling.kind !== "check")) return without;
+  const newcomers = (ruling.scene?.people ?? []).map(({ name }) => ({ id: refSlug(name), name }));
+  const people = [...here, ...newcomers];
+  const named = (reference: string | null | undefined) =>
+    reference
+      ? people.find((person) => person.id === reference || refSlug(person.name) === refSlug(reference))
+      : undefined;
+  const victim = named(ruling.deed.npcId) ?? named(ruling.stunt?.target);
+  if (!victim) return without;
+  const stunt = {
+    does: "hurt" as const,
+    touch: true,
+    heavy: false,
+    ...(ruling.stunt && ruling.stunt.does !== "frighten" ? ruling.stunt : {}),
+    target: victim.id,
+  };
+  const check =
+    ruling.check ??
+    (canRoll ? { ...STUNT_CHECKS[stunt.does], difficulty: "medium" as const, mode: "normal" as const } : null);
+  if (!check) return without;
+  const hard = ["hard", "very-hard", "nearly-impossible"].includes(check.difficulty);
+  const settles = (effect: WorldEffect) =>
+    effect.kind === "entity.status" &&
+    effect.entityKind === "npc" &&
+    FATES.has(effect.status) &&
+    named(effect.entityId)?.id === victim.id;
+  const begin: WorldEffect = { kind: "encounter.start", npcId: victim.id, struckFirst: true };
+  // Last, because once the fight is on, it alone decides wounds.
+  const fought = (effects: readonly WorldEffect[]) => [
+    ...effects.filter((effect) => effect.kind !== "encounter.start").slice(0, MAX_WORLD_EFFECTS - 1),
+    begin,
+  ];
+  const over = ruling.kind === "check" && ruling.effectsOnSuccess.some(settles);
+  return {
+    ...ruling,
+    kind: "check",
+    check,
+    deed: { ...ruling.deed, npcId: victim.id },
+    effectsOnSuccess: over ? ruling.effectsOnSuccess : fought(ruling.effectsOnSuccess),
+    effectsOnFailure: fought(ruling.effectsOnFailure),
+    stunt: over ? null : { ...stunt, heavy: stunt.does === "hurt" && stunt.heavy && hard },
   };
 }
 
@@ -1114,7 +1163,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ...others,
             ...fightEffects(discreetEffects(rest, secrets, succeeded), turn, succeeded),
             // Last of all, because it ends the hero's turn.
-            ...stuntEffects(ruling, succeeded && fighting),
+            ...stuntEffects(ruling, succeeded && (fighting || startsFight(scoped))),
           ],
         };
       },
@@ -1171,11 +1220,7 @@ export function attemptRulingRequest(
       tool: {
         name: TOOL,
         description: "Submit the ruling for this attempt.",
-        parameters: combat
-          ? withStunt(lane === "planner" ? TOOL_PARAMETERS : DEED_TOOL_PARAMETERS)
-          : lane === "planner"
-            ? TOOL_PARAMETERS
-            : DEED_TOOL_PARAMETERS,
+        parameters: lane === "planner" ? TOOL_PARAMETERS : DEED_TOOL_PARAMETERS,
       },
       authority: combat ? `${authority}\n\n${COMBAT_AUTHORITY}` : authority,
       messages: sceneMessages({
@@ -1284,9 +1329,11 @@ export function recordAttemptRuling(
   /** Only for calls made outside the planning-round accounting. */
   usage?: { promptTokens: number; completionTokens: number; source: string },
 ): void {
+  const canRoll = repository.getAdventureAttemptCheckSheet(turn.principalId, turn.turnId) !== null;
+  const context = combat ? null : repository.getAttemptContext(OWNER, turn.turnId);
   const ruling = combat
-    ? fitStunt(turn, ruled, repository.getAdventureAttemptCheckSheet(turn.principalId, turn.turnId) !== null)
-    : { ...ruled, stunt: null };
+    ? fitStunt(turn, ruled, canRoll)
+    : fitViolence(ruled, [...(context?.presentNpcs ?? []), ...(context?.hiddenPresentNpcs ?? [])], canRoll);
   repository.recordTurnAttemptRuling(turn.principalId, {
     campaignId: turn.campaignId,
     sessionId: turn.sessionId,
