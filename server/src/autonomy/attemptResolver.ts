@@ -48,6 +48,7 @@ import { knowsTrick, stuntPosition, type StuntPosition } from "../repo/encounter
 import { lawAt } from "../repo/worldState/law.js";
 import { ableToFight, fateMoves, fatesOf, fitFate } from "../repo/worldState/fates.js";
 import { fitLaw, LAW_RULE, lawMoves, withLaw } from "./lawAnswers.js";
+import { afterBadLuck } from "./luck.js";
 import { aimedAtHero, aimedOutsideFight } from "./violence.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import { comebackFact, type EarlierChoice } from "../repo/worldState/earlierChoices.js";
@@ -248,7 +249,12 @@ const TOOL_PARAMETERS = {
           enum: ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"],
         },
         skill: { type: ["string", "null"] },
-        difficulty: { type: "string", enum: ["very-easy", "easy", "medium", "hard", "very-hard", "nearly-impossible"] },
+        difficulty: {
+          type: "string",
+          enum: ["very-easy", "easy", "medium", "hard", "very-hard", "nearly-impossible"],
+          description:
+            "for this hero: easy when it suits them or catches an ordinary person off guard, medium when something real stands in the way, hard only for a feat",
+        },
         mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
       },
       required: ["ability", "skill", "difficulty", "mode"],
@@ -1477,7 +1483,7 @@ export function recordAttemptRuling(
   const ruling =
     "refusal" in answered
       ? refusedAct(fated, answered.refusal)
-      : fitAct(turn, answered.ruling, scene, Boolean(combat), canRoll);
+      : afterBadLuck(fitAct(turn, answered.ruling, scene, Boolean(combat), canRoll), turn);
   repository.recordTurnAttemptRuling(turn.principalId, {
     campaignId: turn.campaignId,
     sessionId: turn.sessionId,
