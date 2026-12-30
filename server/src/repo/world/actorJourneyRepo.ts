@@ -12,6 +12,7 @@ import {
   type TravelEventRouteProfile,
   type TravelInterruption,
 } from "./travelEventPolicy.js";
+import { walkedAhead } from "./sharedRoad.js";
 import type { WorldDependencies } from "./worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError } from "./worldErrors.js";
 
@@ -27,6 +28,8 @@ export interface ActorJourneyResult {
   currentLocation: string;
   path: { connectionId: string; fromLocationId: string; toLocationId: string; commandId: string }[];
   elapsedMinutes: number;
+  /** The hero they walked with, whose own journey has counted the time. */
+  arrivedWith?: string;
   interruption: TravelInterruption | null;
   eventChecks: {
     connectionId: string;
@@ -181,7 +184,7 @@ export function createActorJourneyRepository(
     if (
       at !== result.currentLocationId ||
       result.revisionAfter !== result.revisionBefore + result.path.length ||
-      result.elapsedMinutes !== minutesOf(row.campaign_id, result.path)
+      result.elapsedMinutes !== (result.arrivedWith ? 0 : minutesOf(row.campaign_id, result.path))
     )
       throw new WorldConflictError("journey progress is invalid");
     return result;
@@ -320,6 +323,13 @@ export function createActorJourneyRepository(
           let interruption: TravelInterruption | null = null,
             checkedWatched = false;
           const legs: ActorJourneyResult["path"] = [];
+          const arrivedWith = walkedAhead(db, {
+            campaignId: turn.campaign_id,
+            sessionId: turn.session_id,
+            actorId: turn.actor_id,
+            way: request.path,
+          });
+          const walked = () => (arrivedWith ? 0 : minutesOf(turn.campaign_id, legs));
           const eventChecks: ActorJourneyResult["eventChecks"] = [];
           for (const step of path.steps) {
             const profileRow = db
@@ -337,7 +347,7 @@ export function createActorJourneyRepository(
               ? { environment: profileRow.environment, risk: profileRow.risk, chancePercent: profileRow.chance_percent }
               : { environment: "urban", risk: "safe", chancePercent: 0 };
             const situation = {
-              elapsedMinutes: elapsedBefore + minutesOf(turn.campaign_id, legs),
+              elapsedMinutes: elapsedBefore + walked(),
               partyInjured,
               activeEncounter: false,
               journeyInterruptionCount: continuing ? 1 : 0,
@@ -375,12 +385,20 @@ export function createActorJourneyRepository(
               });
               if (interruption) break;
             }
-            const leg = executeActorTravelInTransaction(db, deps, principalId, turn.session_id, turn.actor_id, {
-              connectionId: step.connectionId,
-              partyActorIds: party,
-              expectedRevision: revisionBefore + legs.length,
-              idempotencyKey: `journey-leg:${sha(`${turn.id}:${legs.length}`).slice(0, 40)}`,
-            });
+            const leg = executeActorTravelInTransaction(
+              db,
+              deps,
+              principalId,
+              turn.session_id,
+              turn.actor_id,
+              {
+                connectionId: step.connectionId,
+                partyActorIds: party,
+                expectedRevision: revisionBefore + legs.length,
+                idempotencyKey: `journey-leg:${sha(`${turn.id}:${legs.length}`).slice(0, 40)}`,
+              },
+              arrivedWith !== null,
+            );
             legs.push({
               connectionId: step.connectionId,
               fromLocationId: step.fromLocationId,
@@ -407,7 +425,8 @@ export function createActorJourneyRepository(
             destination: label(destinationLocationId),
             currentLocation: label(currentLocationId),
             path: legs,
-            elapsedMinutes: minutesOf(turn.campaign_id, legs),
+            elapsedMinutes: walked(),
+            ...(arrivedWith && legs.length ? { arrivedWith } : {}),
             interruption,
             eventChecks,
             revisionBefore,

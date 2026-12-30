@@ -99,6 +99,23 @@ export const hasWorldCommand = (db: DatabaseDriver.Database, campaignId: string,
       .get(campaignId, idempotencyKey),
   );
 
+export const hasCombatCommand = (db: DatabaseDriver.Database, encounterId: string, idempotencyKey: string): boolean =>
+  Boolean(
+    db
+      .prepare("SELECT 1 FROM combat_commands_v27 WHERE encounter_id=? AND idempotency_key=?")
+      .get(encounterId, idempotencyKey),
+  );
+
+export const latestTurnId = (db: DatabaseDriver.Database, campaignId: string, sessionId: string): string | null =>
+  (
+    db
+      .prepare(
+        `SELECT id FROM adventure_turns WHERE campaign_id=? AND session_id=? AND mode='original'
+        ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(campaignId, sessionId) as { id: string } | undefined
+  )?.id ?? null;
+
 /** Completed encounters the driver ended but whose world outcome has not been recorded yet. */
 export function unsettledEncounters(
   db: DatabaseDriver.Database,

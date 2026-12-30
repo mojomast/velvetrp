@@ -232,6 +232,8 @@ const fightStunt = z
     does: stuntKindSchema,
     touch: z.boolean(),
     heavy: z.boolean(),
+    /** The target is too far off for it, so the character only runs toward them this turn. */
+    run: z.boolean().optional(),
   })
   .strict();
 
@@ -277,6 +279,35 @@ const lawChange = z
 
 /** Somebody standing by whom the acting character attacks in the middle of a fight. Only the server adds it. */
 const fightJoin = z.object({ kind: z.literal("fight.join"), npcId: resourceIdSchema }).strict();
+
+/** An opponent who is out of a fight that goes on without them. Only the server adds it. */
+const fightLeave = z.object({ kind: z.literal("fight.leave"), npcId: resourceIdSchema }).strict();
+
+/** What a fight is about besides blows. */
+export const fightGoalSchema = z
+  .object({
+    kind: z.enum(["hold", "stop", "protect", "reach", "break"]),
+    /** A short order to the players, such as "Hold the door". */
+    text: text(60),
+    rounds: z.number().int().min(3).max(6),
+    /** Whom to protect, or who leads the enemies: an id, or a name while the server has not looked them up. */
+    npcId: text(160).nullable(),
+  })
+  .strict();
+export type FightGoal = z.infer<typeof fightGoalSchema>;
+/** The server sets a fight's goal from the ruling's own answer and keeps count; no list may propose it. */
+const fightGoal = z
+  .object({
+    kind: z.literal("fight.goal"),
+    does: z.enum(["set", "step", "round", "met", "failed", "over"]),
+    /** For `set`: null means a plain brawl, which is a decision too. */
+    goal: fightGoalSchema.nullish(),
+    /** The fight it is about, when that is no longer the running one. */
+    encounterId: resourceIdSchema.optional(),
+    /** For `step`: the round in which the act was made. */
+    round: z.number().int().min(1).optional(),
+  })
+  .strict();
 
 const immediateEffects = [
   factSet,
@@ -329,6 +360,8 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   fightStunt,
   npcFate,
   fightJoin,
+  fightLeave,
+  fightGoal,
   lawChange,
   eventSchedule,
 ]);

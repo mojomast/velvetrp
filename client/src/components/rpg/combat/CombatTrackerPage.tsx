@@ -1656,6 +1656,7 @@ export function CombatTrackerPage({
             <div className="combat-round">
               <span>Round</span>
               <strong>{combat.round}</strong>
+              {combat.goal && <small className="combat-goal">At stake: {combat.goal}</small>}
               <small>Revision {combat.revision}</small>
             </div>
           )}

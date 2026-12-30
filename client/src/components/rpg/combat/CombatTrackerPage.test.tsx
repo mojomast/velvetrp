@@ -293,6 +293,28 @@ describe("M3.5 server-authoritative combat controls", () => {
     expect(locked).toHaveBeenCalledWith(true);
   });
 
+  it("shows what a fight is about beside the round, and nothing in a plain one", async () => {
+    const page = (client: CombatTrackerApi) => (
+      <CombatTrackerPage
+        embedded
+        campaignId="campaign"
+        sessionId="session"
+        api={client}
+        actorRole="player"
+        audience="player"
+        controlledActorId="actor-one"
+        onBack={vi.fn()}
+      />
+    );
+    const goal = "Hold the door: round 2 of 4";
+    render(page(api({ getCombat: vi.fn(async () => ({ ...combat, goal })) })));
+    await combatReady();
+    expect(screen.getByText(`At stake: ${goal}`)).toBeTruthy();
+    cleanup();
+    render(page(api()));
+    await combatReady();
+    expect(screen.queryByText(/At stake/)).toBeNull();
+  });
   it("locks embedded writes during a room operation and excludes other rooms", async () => {
     const client = api();
     vi.mocked(client.listEncounters).mockResolvedValue({

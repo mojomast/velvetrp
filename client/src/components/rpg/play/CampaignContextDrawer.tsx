@@ -40,6 +40,7 @@ type EncounterView = {
   activeCombat: {
     encounterId: string;
     round: number;
+    goal: string | null;
     currentCombatant: string | null;
     actorId: string | null;
     combatantId: string | null;
@@ -391,6 +392,7 @@ function BoundCampaignContextDrawer({
               activeCombat = {
                 encounterId: active.encounterId,
                 round: combat.round,
+                goal: combat.goal ?? null,
                 currentCombatant: combat.currentCombatant,
                 actorId: selectedActorId,
                 combatantId: verified ? matches[0]!.combatantId : null,
@@ -939,6 +941,7 @@ function BoundCampaignContextDrawer({
           <p>
             Active combat: round {encounterValue.activeCombat.round}; current combatant{" "}
             {encounterValue.activeCombat.currentCombatant ?? "not assigned"}.
+            {encounterValue.activeCombat.goal && ` At stake: ${encounterValue.activeCombat.goal}.`}
           </p>
         )}
       </section>

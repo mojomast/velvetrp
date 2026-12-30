@@ -13,12 +13,18 @@ import { monsterAttackSequence } from "./monsterTurnPlanner.js";
 
 export type StuntKind = AttemptStunt["does"];
 /** A trick aimed at one combatant. */
-export type Stunt = Omit<AttemptStunt, "target"> & { targetId: string };
+export type Stunt = Omit<AttemptStunt, "target"> & {
+  targetId: string;
+  /** Too far off for it: the hero only runs toward them, which takes the whole turn. */
+  run?: boolean | undefined;
+};
 export type StuntResult = {
   targetId: string;
   does: StuntKind;
-  /** False when the hero went down on the way there. */
+  /** False when the hero went down on the way there, or only ran toward the target. */
   landed: boolean;
+  /** The hero was struck down on the way. */
+  fell?: boolean;
   damage?: number;
   /** The target was brought to zero. */
   felled?: boolean;
@@ -83,10 +89,26 @@ export function attacksInHand(
 const holdsWeapon = (db: DatabaseDriver.Database, encounterId: string, combatantId: string) =>
   monsterAttackSequence(db, encounterId, combatantId).some(isHeld) && !isDisarmed(db, encounterId, combatantId);
 
+/** The way a run takes the hero toward somebody out of reach; null when no step brings them closer. */
+export const runToward = (
+  db: DatabaseDriver.Database,
+  field: Battlefield,
+  actingId: string,
+  targetId: string,
+  touch: boolean,
+) =>
+  planMovement(field, actingId).approach(
+    targetId,
+    stuntReach(touch),
+    movementLeft(db, field.encounterId, actingId, true),
+  );
+
 /** What the hero could try on one opponent this turn. Null distances mean the ground is unknown and nobody is held to it. */
 export interface StuntPosition {
   canTouch: boolean;
   canThrowAt: boolean;
+  /** Whether running brings the hero any closer. */
+  canRun: boolean;
   armed: boolean;
 }
 export function stuntPosition(
@@ -98,11 +120,12 @@ export function stuntPosition(
 ): StuntPosition {
   const field = readBattlefield(db, campaignId, encounterId);
   const armed = target.isStatBlock && holdsWeapon(db, encounterId, target.combatantId);
-  if (!field) return { canTouch: true, canThrowAt: true, armed };
+  if (!field) return { canTouch: true, canThrowAt: true, canRun: false, armed };
   const ground = planMovement(field, actingId);
   const budget = movementLeft(db, encounterId, actingId);
   const reaches = (touch: boolean) => ground.strike(target.combatantId, stuntReach(touch), budget) !== null;
-  return { canTouch: reaches(true), canThrowAt: reaches(false), armed };
+  const canRun = runToward(db, field, actingId, target.combatantId, true) !== null;
+  return { canTouch: reaches(true), canThrowAt: reaches(false), canRun, armed };
 }
 
 /** Where somebody ends up when thrown back in a straight line: as far as the way behind them is free. */

@@ -50,6 +50,18 @@ import { ableToFight, fateMoves, fatesOf, fitFate } from "../repo/worldState/fat
 import { fitLaw, LAW_RULE, lawMoves, withLaw } from "./lawAnswers.js";
 import { afterBadLuck } from "./luck.js";
 import { aimedAtHero, aimedOutsideFight } from "./violence.js";
+import {
+  GOAL_RULE,
+  STEP_RULE,
+  goalEffects,
+  goalQuestions,
+  mayComeToBlows,
+  plainGoal,
+  tidyFightGoal,
+  withGoal,
+} from "./fightGoals.js";
+import { standingDown } from "./standDown.js";
+import { standingGoal } from "../repo/worldState/fightGoals.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import { comebackFact, type EarlierChoice } from "../repo/worldState/earlierChoices.js";
 import type { AttemptSecret, WorldMoves } from "../repo/worldState/attemptRepo.js";
@@ -226,6 +238,9 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
     .nullable()
     .catch(null)
     .parse(value.law ?? null);
+  // Not asked, not answered: only an answer decides what a fight is about.
+  if ("fightGoal" in value) value.fightGoal = tidyFightGoal(value.fightGoal);
+  if ("goalStep" in value) value.goalStep = value.goalStep === true;
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -341,10 +356,10 @@ const TOOL_PARAMETERS = {
 const COMBAT_AUTHORITY = [
   "COMBAT TURN: the acting character is in a fight and this declaration is their action. Anything improvised is allowed: using the scene, tricks, pleading, talking the enemy down, escaping.",
   "Any ruling except conversation, impossible and clarify uses up the action and ends the turn. Plain talk that tries to change nothing is conversation.",
-  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: easy against somebody clumsy, on the ground or busy with someone else, medium against most, hard only against the truly formidable; blinding something without eyes is impossible. Several moves in one sentence are one trick and make it no harder. reach says who can be touched or thrown at this turn. Say what the trick does only in stunt, never as a fact as well.",
+  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: easy against somebody clumsy, on the ground or busy with someone else, medium against most, hard only against the truly formidable; blinding something without eyes is impossible. Several moves in one sentence are one trick and make it no harder. reach says who can be touched or thrown at this turn; for anybody farther off rule all the same, because the server lets the character run toward them. Say what the trick does only in stunt, never as a fact as well.",
   "The server alone decides how badly a fighting enemy is hurt and whether they fall. Ordinary attacks, grapples and shoves are exact combat actions, not rulings; swinging a weapon or a chair at somebody is an ordinary attack.",
   "Somebody present who is not among the combatants can still be attacked, and only by a ruling: give the deed violence with their npcId and a stunt, and the server brings them into the fight.",
-  'To stop the fight use {"kind":"encounter.end","reason":"surrender|parley|flee"}. It is honoured only in effectsOnSuccess of a check.',
+  'To stop the fight use {"kind":"encounter.end","reason":"surrender|parley|flee"}. It is honoured only in effectsOnSuccess of a check. An act that would leave nobody willing or able to fight on, such as talking the last opponent round, tying them up or driving them off, needs it too: never tell it in words alone.',
 ].join("\n\n");
 
 /** The second, forced request is only made for a deed, so it cannot be waved off as conversation. */
@@ -527,6 +542,8 @@ interface CombatSituation {
   encounterId: string;
   situation: {
     round: number;
+    /** What is at stake besides blows, and how far it has come. */
+    goal?: string;
     combatants: {
       name: string;
       team: string;
@@ -553,6 +570,28 @@ const positionOf = (
     combatantId: target.combatantId,
     isStatBlock: target.kind === "enemy",
   });
+/** What the character does instead when somebody is too far off: like a melee attacker, they run and may act next turn. */
+const runInstead = (ruling: AttemptRuling, stunt: AttemptStunt, target: { combatantId: string; name: string }) => ({
+  ...refusedAct(ruling, ""),
+  kind: "automatic" as const,
+  summary: `You run toward ${target.name}`,
+  cost: [],
+  deed: null,
+  clue: null,
+  scene: null,
+  mark: null,
+  plan: null,
+  effectsOnSuccess: [
+    {
+      kind: "fight.stunt" as const,
+      targetId: target.combatantId,
+      does: stunt.does,
+      touch: stunt.touch,
+      heavy: stunt.heavy,
+      run: true,
+    },
+  ],
+});
 const reachWords = ({ canTouch, canThrowAt }: StuntPosition) =>
   canTouch
     ? canThrowAt
@@ -612,12 +651,14 @@ export function fitStunt(turn: PrivateAdventureTurn, ruling: AttemptRuling, canR
   if (!target) return without;
   const position = positionOf(turn.campaignId, encounter.encounterId, current, target);
   const refused = (reason: string) => refusedAct(ruling, reason);
-  if (!(stunt.touch ? position.canTouch : position.canThrowAt))
-    return refused(`${target.name} is out of reach for that this turn. You still have your action.`);
   if (stunt.does === "disarm" && !position.armed)
     return refused(
       `${target.name} ${target.kind === "actor" ? "keeps a firm grip on their weapon" : "holds no weapon to lose"}. You still have your action.`,
     );
+  if (!(stunt.touch ? position.canTouch : position.canThrowAt))
+    return position.canRun
+      ? runInstead(ruling, stunt, target)
+      : refused(`${target.name} is out of reach for that this turn. You still have your action.`);
   const check =
     ruling.check ??
     (canRoll ? { ...STUNT_CHECKS[stunt.does], difficulty: "medium" as const, mode: "normal" as const } : null);
@@ -707,10 +748,12 @@ function combatSituation(turn: PrivateAdventureTurn): CombatSituation | null {
   const current = encounter?.combatants.find((value) => value.combatantId === encounter.currentCombatantId);
   if (!encounter || current?.actorId !== turn.actorId) return null;
   const db = getRepositoryDatabase();
+  const goal = standingGoal(db, turn.campaignId, encounter.encounterId, encounter.round);
   return {
     encounterId: encounter.encounterId,
     situation: {
       round: encounter.round,
+      ...(goal ? { goal } : {}),
       combatants: encounter.combatants.map((value) => {
         const conditions = [
           ...new Set<string>([
@@ -829,6 +872,9 @@ function discreetRuling(ruling: AttemptRuling, secrets: readonly AttemptSecret[]
     ...ruling,
     summary: revealed(ruling.summary, all).length ? "You make your attempt." : ruling.summary,
     reason: revealed(ruling.reason, all).length ? neutralReason : ruling.reason,
+    ...(ruling.fightGoal && revealed(ruling.fightGoal.text, all).length
+      ? { fightGoal: plainGoal(ruling.fightGoal) }
+      : {}),
   };
 }
 
@@ -854,10 +900,12 @@ function fightEffects(
   for (const effect of effects)
     if (effect.kind === "fight.join" || (effect.kind === "encounter.start" && !encounter)) fighting.add(effect.npcId);
   const ends = succeededCheck && effects.some((effect) => effect.kind === "encounter.end");
+  const leaving = new Set(effects.flatMap((effect) => (effect.kind === "fight.leave" ? [effect.npcId] : [])));
   const allowed = (effect: WorldEffect): boolean => {
-    if (effect.kind === "npc.move" || effect.kind === "npc.join") return !fighting.has(effect.npcId) || ends;
+    if (effect.kind === "npc.move" || effect.kind === "npc.join")
+      return !fighting.has(effect.npcId) || ends || leaving.has(effect.npcId);
     if (effect.kind === "entity.status" && effect.entityKind === "npc" && fighting.has(effect.entityId))
-      return ends && effect.status !== "dead";
+      return (ends || leaving.has(effect.entityId)) && effect.status !== "dead";
     return true;
   };
   return effects.flatMap((effect): WorldEffect[] => {
@@ -1245,6 +1293,19 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
               retells(effect.value, told.clue.text)
             ),
         );
+        const fought = fightEffects(
+          discreetEffects(succeeded && fighting ? standingDown(spoken, ruling, rest) : rest, secrets, succeeded),
+          turn,
+          succeeded,
+        );
+        const goal = goalEffects(ruling, {
+          on: fighting || startsFight(scoped),
+          round: fighting
+            ? (read.activeEncounterOf(getRepositoryDatabase(), turn.campaignId, turn.sessionId)?.round ?? 1)
+            : 1,
+          won: succeeded,
+          ends: fought.some((effect) => effect.kind === "encounter.end"),
+        });
         return {
           result: {
             summary: ruling.summary,
@@ -1264,10 +1325,12 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ...others,
             ...law.first,
             ...fate,
-            ...fightEffects(discreetEffects(rest, secrets, succeeded), turn, succeeded),
+            ...fought,
             ...law.last,
-            // Last of all, because it ends the hero's turn.
+            ...goal.set,
+            // It ends the hero's turn, so nothing comes after it but what it has achieved.
             ...stuntEffects(ruling, succeeded && (fighting || startsFight(scoped))),
+            ...goal.step,
           ],
         };
       },
@@ -1334,17 +1397,23 @@ export function attemptRulingRequest(
       currentLocation !== null &&
       lawAt(getRepositoryDatabase(), turn.campaignId, turn.sessionId, currentLocation.id).length > 0;
     const answers = law && !combat ? withLaw(parameters) : parameters;
+    const asks = combat
+      ? goalQuestions(turn.campaignId, combat.encounterId)
+      : { goal: mayComeToBlows(turn.declaration), step: mayComeToBlows(turn.declaration) };
+    const asked = held ? withFate(answers, lawIsHere) : answers;
     const authority = [
       rules,
       ...(held ? [FATE_RULE] : []),
       ...(lawIsHere ? [HAND_OVER_RULE] : []),
       ...(law && !combat ? [LAW_RULE] : []),
+      ...(asks.goal ? [GOAL_RULE] : []),
+      ...(asks.step ? [STEP_RULE] : []),
     ].join("\n\n");
     return {
       tool: {
         name: TOOL,
         description: "Submit the ruling for this attempt.",
-        parameters: held ? withFate(answers, lawIsHere) : answers,
+        parameters: asks.goal || asks.step ? withGoal(asked, asks) : asked,
       },
       authority: [
         authority,

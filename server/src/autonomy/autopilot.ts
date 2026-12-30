@@ -14,6 +14,7 @@ import { duelEnding, duelIsOver, settleDuel } from "./heroDuel.js";
 import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
 import { fallOf, laidLowIn } from "../repo/worldState/fates.js";
+import { concludeGoal, followGoal, goalFacts } from "./fightGoals.js";
 import { letLawCatchUp } from "./lawAnswers.js";
 import { resistedOfficer } from "../repo/worldState/law.js";
 import type { WorldEffect } from "@velvet/contracts";
@@ -149,7 +150,8 @@ export function advanceCombat(
       if (!encounter) break;
       const { encounterId, revision } = encounter;
       const current = encounter.combatants.find((value) => value.combatantId === encounter.currentCombatantId);
-      if (!current || partyDefeated(encounter.combatants) || duelIsOver(encounter.combatants)) {
+      const won = followGoal(repository, gm, { campaignId, sessionId }, encounter);
+      if (won || !current || partyDefeated(encounter.combatants) || duelIsOver(encounter.combatants)) {
         repository.endCombat(gm, encounterId, {
           expectedRevision: revision,
           idempotencyKey: `${END_KEY}${encounterId}`,
@@ -232,6 +234,8 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
   if (settleDuel(repository, gm, fight, combatants)) return;
   const effects: WorldEffect[] = [];
   const defeat = partyDefeated(combatants);
+  const won = !defeat && read.hasCombatCommand(db, encounterId, `${END_KEY}${encounterId}`);
+  concludeGoal(repository, gm, fight, combatants, won);
   if (!defeat) claimRewards(repository, campaignId, encounterId, gm);
   for (const enemy of combatants) {
     // Someone who fell fighting for the party is tended to, like any of its heroes.
@@ -472,6 +476,7 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
         } else if (outcome.kind === "survival") add(`${actor} makes a death saving throw.`);
       }
     }
+    for (const line of goalFacts(campaignId, sessionId, since)) add(line);
     return facts.slice(-12);
   } catch {
     return [];
