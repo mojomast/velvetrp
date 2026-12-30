@@ -21,6 +21,8 @@ import {
   type AdventureCombatConsumablePublicReceipt,
   type AdventureCombatPowerPublicReceipt,
   type AdventureAffordance,
+  type ChangeKind,
+  type TurnRoll,
 } from "@velvet/contracts";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
@@ -62,7 +64,7 @@ import { getPromptPreset } from "../../../presets.js";
 import { adventureNarrationMessages, conversationNarrationMessages } from "../../../agent/adventurePrompt.js";
 import { storedAttemptRuling } from "../../../autonomy/attemptResolver.js";
 import { narrationDetailRequest, recordNarrationDetails } from "../../../autonomy/reconcileNarration.js";
-import { fatesDuringTurn } from "../../../repo/worldState/fates.js";
+import { fateChangesDuringTurn } from "../../../repo/worldState/fates.js";
 import type { AttemptNarrationReceipt } from "../../../repo/index.js";
 import { buildActorStateContext, type ActorStateContext } from "../../../agent/actorStateContext.js";
 import { isRoutineObservationDeclaration } from "../../../agent/declarationAttempt.js";
@@ -76,7 +78,7 @@ import type {
   ProviderCompletionInput,
   ProviderCompletionResult,
 } from "../../../provider/index.js";
-import { turnChanges } from "./turnChanges.js";
+import { describedChanges, turnRoll } from "./turnChanges.js";
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Repo = Pick<
@@ -516,14 +518,20 @@ function narrationReceipts(
   return values;
 }
 /** What one turn changed, for the story page. The story is still the story when this cannot be told. */
-function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: string): string[] {
+function changesOfTurn(
+  repo: Repo & Repository,
+  principalId: string,
+  turnId: string,
+): { changes?: string[]; changeKinds?: ChangeKind[]; roll?: TurnRoll } {
   try {
     const turn = repo.getAdventureTurn(principalId, turnId);
-    if (!turn || !("receiptLinks" in turn)) return [];
+    if (!turn || !("receiptLinks" in turn)) return {};
     const db = getRepositoryDatabase();
-    const changes = turnChanges([
-      ...(narrationReceipts(repo, principalId, turn) ?? []),
-      { kind: "attempt", effects: fatesDuringTurn(db, turnId) },
+    const receipts = narrationReceipts(repo, principalId, turn) ?? [];
+    const fates = fateChangesDuringTurn(db, turnId);
+    const { changes, changeKinds } = describedChanges([
+      ...receipts,
+      { kind: "attempt", effects: fates.map(({ summary }) => summary), lineKinds: fates.map(({ kind }) => kind) },
     ]);
     // Travel and rests say nothing of the sky, so the line comes from the time they recorded.
     const moved = turn.receiptLinks.flatMap(({ commandId }) => [
@@ -532,9 +540,14 @@ function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: str
         []),
     ]);
     const daylight = daylightOfCommands(db, turn.campaignId, moved);
-    return daylight ? [...changes, daylight] : changes;
+    if (daylight) {
+      changes.push(daylight);
+      changeKinds.push("time");
+    }
+    const roll = turnRoll(receipts);
+    return { ...(changes.length ? { changes, changeKinds } : {}), ...(roll ? { roll } : {}) };
   } catch {
-    return [];
+    return {};
   }
 }
 const NARRATION_HOLD_TEXT =
@@ -805,10 +818,12 @@ function checkReceiptProse(value: Extract<NarrationReceipt, { kind: "check" }>):
 }
 
 /** `partial` reads to a narrator like a half failure, so it is told what the word means. */
-const plainOutcome = (value: NarrationReceipt): object =>
-  value.kind === "attempt" && value.check?.outcome === "partial"
-    ? { ...value, check: { ...value.check, outcome: "success at a cost" } }
-    : value;
+const plainOutcome = (value: NarrationReceipt) => {
+  if (value.kind !== "attempt") return value;
+  // The kinds only pick an icon on the player's screen.
+  const { lineKinds: _icons, ...told } = value;
+  return told.check?.outcome === "partial" ? { ...told, check: { ...told.check, outcome: "success at a cost" } } : told;
+};
 
 /** Receipt-only prose retained for every provider and settings failure lane. */
 function composeNarration(values: readonly NarrationReceipt[]): string {
@@ -3408,10 +3423,7 @@ export const adventureTurnsHttpRoutes: FastifyPluginAsync<AdventureTurnsHttpOpti
         const repo = options.adventureTurnRepositoryAccessor();
         const turns = repo
           .getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId)
-          .map((entry) => {
-            const changes = changesOfTurn(repo as Repo & Repository, principalId, entry.turnId);
-            return changes.length ? { ...entry, changes } : entry;
-          });
+          .map((entry) => ({ ...entry, ...changesOfTurn(repo as Repo & Repository, principalId, entry.turnId) }));
         return reply.send(adventureTurnTranscriptResponseSchema.parse({ ...query.data, turns }));
       } catch (error) {
         return fail(request, reply, error);

@@ -1,5 +1,12 @@
+import { changeKindOf } from "./changeKinds.js";
 import type DatabaseDriver from "better-sqlite3";
-import type { ActorCondition, WorldEffect, WorldStateProjection, WorldSubjectKind } from "@velvet/contracts";
+import type {
+  ChangeKind,
+  ActorCondition,
+  WorldEffect,
+  WorldStateProjection,
+  WorldSubjectKind,
+} from "@velvet/contracts";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { WorldAuthorizationError } from "../world/worldErrors.js";
 import {
@@ -72,9 +79,11 @@ export interface AttemptNarrationReceipt {
   effects: string[];
   /** Kinds of the committed effects that have a player-safe summary. */
   effectKinds: WorldEffect["kind"][];
+  /** What each line of `effects` is about, in the same order. */
+  lineKinds?: ChangeKind[];
   occurredAt: string;
 }
-export type AttemptPublicReceipt = Omit<AttemptNarrationReceipt, "effectKinds">;
+export type AttemptPublicReceipt = Omit<AttemptNarrationReceipt, "effectKinds" | "lineKinds">;
 
 /** Something a player must not learn from a ruling, and the subject it belongs to. */
 export interface AttemptSecret {
@@ -190,6 +199,11 @@ export function createAttemptRepository(
         ...refused,
       ],
       effectKinds: visible.map((entry) => entry.effect.kind),
+      lineKinds: [
+        ...(stored.result.night ? ["time" as const] : []),
+        ...visible.map((entry) => changeKindOf(entry.effect)),
+        ...refused.map(() => "world" as const),
+      ],
       occurredAt: row.at,
     };
   }
@@ -422,7 +436,7 @@ export function createAttemptRepository(
     getAttemptPublicReceipt(principalId, campaignId, commandId) {
       const receipt = getAttemptNarrationReceipt(principalId, campaignId, commandId);
       if (!receipt) return null;
-      const { effectKinds: _kinds, ...visible } = receipt;
+      const { effectKinds: _kinds, lineKinds: _lines, ...visible } = receipt;
       return visible;
     },
   };

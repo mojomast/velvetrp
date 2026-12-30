@@ -64,7 +64,7 @@ const tricksPlayed = (db: DatabaseDriver.Database, encounterId: string, targetId
 export const knowsTrick = (db: DatabaseDriver.Database, encounterId: string, targetId: string, does: StuntKind) =>
   tricksPlayed(db, encounterId, targetId, does).length > 0;
 
-function isDisarmed(db: DatabaseDriver.Database, encounterId: string, combatantId: string): boolean {
+export function isDisarmed(db: DatabaseDriver.Database, encounterId: string, combatantId: string): boolean {
   const { round } = db.prepare("SELECT round_number round FROM encounter WHERE encounter_id=?").get(encounterId) as {
     round: number;
   };
@@ -86,7 +86,7 @@ export function attacksInHand(
     : [{ ...armed, damageDie: { count: 1, sides: 4 }, damageModifier: 0, damageType: "bludgeoning" }];
 }
 
-const holdsWeapon = (db: DatabaseDriver.Database, encounterId: string, combatantId: string) =>
+export const holdsWeapon = (db: DatabaseDriver.Database, encounterId: string, combatantId: string) =>
   monsterAttackSequence(db, encounterId, combatantId).some(isHeld) && !isDisarmed(db, encounterId, combatantId);
 
 /** The way a run takes the hero toward somebody out of reach; null when no step brings them closer. */
