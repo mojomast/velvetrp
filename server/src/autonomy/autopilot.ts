@@ -9,7 +9,7 @@ import type { StuntResult } from "../repo/encounter/stunts.js";
 import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import * as read from "../repo/autopilotReadRepo.js";
-import { duelEnding, duelIsOver, settleDuel } from "./heroDuel.js";
+import { bringRound, duelEnding, duelIsOver, settleDuel } from "./heroDuel.js";
 import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
 import { fallOf, laidLowIn } from "../repo/worldState/fates.js";
@@ -235,7 +235,16 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
   const defeat = partyDefeated(combatants);
   const won = !defeat && read.hasCombatCommand(db, encounterId, `${END_KEY}${encounterId}`);
   concludeGoal(repository, gm, fight, combatants, won);
-  if (!defeat) claimRewards(repository, campaignId, encounterId, gm);
+  if (!defeat) {
+    // Somebody who fell in a fight their friends won is not left lying there.
+    bringRound(
+      repository,
+      gm,
+      fight,
+      combatants.filter((value) => value.team === "allies"),
+    );
+    claimRewards(repository, campaignId, encounterId, gm);
+  }
   for (const enemy of combatants) {
     // Someone who fell fighting for the party is tended to, like any of its heroes.
     if (enemy.kind !== "enemy" || enemy.team !== "enemies" || !["defeated", "dead"].includes(enemy.status)) continue;

@@ -502,6 +502,19 @@ describe("other ways a fight is lost", () => {
     expect(open((db) => dueChoice(db, g.campaign.id, g.session.id))?.text).toBe("Wolf beat you and left you for dead.");
   }, 60_000);
 
+  it("wakes a hero who fell in a fight their friend won", async () => {
+    const f = await start();
+    f.friend();
+    f.here(f.garvin);
+    f.apply([{ kind: "encounter.start", npcId: f.garvin }]);
+    downed(f.actorId);
+    stage("combatant", "UPDATE combatant SET hit_points=0,status='defeated' WHERE team='enemies'");
+    advanceCombat(f.repo, f.campaign.id, f.session.id, f.actorId);
+    expect(query("SELECT 1 FROM encounter WHERE status='active'")).toEqual([]);
+    expect(story()).toBeUndefined();
+    expect(health(f.actorId).current).toBe(1);
+  });
+
   it("is decided once for two heroes, and each loses only their own", async () => {
     const s = skirmish(["wolf"]);
     for (const [index] of s.actors.entries()) s.set(s.hero(index).combatant_id, 0, "unconscious");
