@@ -12,18 +12,19 @@ import "../components/rpg/play/adventureTable.css";
 import "../components/rpg/play/combatCommandBar.css";
 import "../components/rpg/play/situationActions.css";
 import { TacticalMapCanvas } from "../components/rpg/map/TacticalMapCanvas";
-import { AdventureActionComposer } from "../components/rpg/play/AdventureActionComposer";
+import { TableComposer } from "../components/rpg/play/TableComposer";
+import { SceneStrip } from "../components/rpg/play/SceneStrip";
 import { buildScene, type Scene } from "./mapFixtureScenes";
 
 const ignore = () => undefined;
+const noInput = { current: null };
 
 /** CombatCommandBar's markup on the player's own turn. */
 const combatBar = (
-  <section className="combat-command-bar" aria-label="Combat controls">
+  <section className="combat-command-bar is-slim" aria-label="Combat controls">
     <div className="combat-command-status">
-      <p className="eyebrow">ROUND 2 · YOUR TURN</p>
-      <p className="combat-command-hint">Choose an action from the options below, or end your turn.</p>
-      <p className="combat-command-hint">0:00 remaining</p>
+      <p className="eyebrow">Round 2. Your turn.</p>
+      <p className="combat-command-hint">0:00 left</p>
     </div>
     <div className="combat-command-actions">
       <button type="button" className="primary" tabIndex={-1}>
@@ -38,21 +39,12 @@ const combatBar = (
 
 const OPTIONS = ["Attack: Goblin 2", "Grapple: Goblin 2", "Shove: Goblin 2", "Dash", "Disengage", "Ready", "Hide"];
 
-/** SituationActions' markup with its options shown, which is how it starts. */
+/** SituationActions' markup with its options shown, which is when it takes most room. */
 const situationActions = (
-  <section className="situation-actions" aria-label="Situation actions">
-    <div className="situation-actions-heading">
-      <p className="eyebrow">ROUND 2 · YOUR TURN</p>
-      <div className="situation-heading-end">
-        <h3>What can I do?</h3>
-        <span className="situation-count" aria-hidden="true">
-          9
-        </span>
-        <button type="button" className="ghost situation-toggle">
-          Hide options
-        </button>
-      </div>
-    </div>
+  <section className="situation-actions is-compact" aria-label="Situation actions">
+    <button type="button" aria-expanded="true">
+      What can I do?
+    </button>
     <div className="situation-action-buttons">
       {[...OPTIONS, "Flee", "End turn"].map((label) => (
         <button type="button" className="ghost" key={label}>
@@ -60,10 +52,6 @@ const situationActions = (
         </button>
       ))}
     </div>
-    <p className="situation-note">
-      Each button writes an exact declaration. Add context from your character sheet, then declare it; the DM accepts or
-      rejects the attempt and resolves it against the rules.
-    </p>
   </section>
 );
 
@@ -74,43 +62,32 @@ const situationActions = (
 function Table({ ownTurn, children }: { ownTurn: boolean; children: ReactNode }) {
   return (
     <main>
-      <div className="adventure-table">
+      <div className="adventure-table" data-view="map">
         <header className="table-header">
-          <button type="button" className="table-brand" tabIndex={-1}>
+          <button type="button" className="table-brand" aria-label="Back to campaign" tabIndex={-1}>
             <span className="table-monogram" aria-hidden="true">
               V
             </span>
-            <span>
-              VELVET<small>Back to campaign</small>
-            </span>
           </button>
-          <div className="table-campaign">
-            <span className="table-eyebrow">ADVENTURE TABLE</span>
-            <h1>Fixture campaign</h1>
-          </div>
-          <span className="table-role">Game master</span>
-          <button type="button" className="table-menu-button" tabIndex={-1}>
-            Table tools
-          </button>
+          <h1>Fixture campaign</h1>
+          <nav className="table-navigation" aria-label="Play tools">
+            <div className="table-view-tabs" role="tablist" aria-label="Adventure view">
+              <button type="button" role="tab" aria-selected="false" tabIndex={-1}>
+                Story
+              </button>
+              <button type="button" role="tab" aria-selected="true" tabIndex={-1}>
+                Map
+              </button>
+            </div>
+            <button type="button" className="table-menu-button" aria-label="Table tools" tabIndex={-1}>
+              <span>Tools</span>
+            </button>
+          </nav>
         </header>
+        <SceneStrip place="Lamplit Vault" time={null} slim />
+        <div className="table-notices">{ownTurn && combatBar}</div>
         <div className="table-layout">
           <section className="table-stage" aria-label="Adventure room">
-            <nav className="table-navigation" aria-label="Play tools">
-              <div className="table-view-tabs">
-                <button type="button" tabIndex={-1}>
-                  Story
-                </button>
-                <button type="button" aria-selected="true" tabIndex={-1}>
-                  Map
-                </button>
-              </div>
-            </nav>
-            <div className="table-notices">
-              <button type="button" tabIndex={-1}>
-                Enable ready checks
-              </button>
-              {ownTurn && combatBar}
-            </div>
             <section id="table-map" className="table-map">
               <section className="campaign-context-drawer campaign-context-pane" aria-label="Living map">
                 <section className="campaign-map-workspace" aria-label="Campaign maps">
@@ -132,21 +109,23 @@ function Table({ ownTurn, children }: { ownTurn: boolean; children: ReactNode })
               </section>
             </section>
             <div className="table-action">
-              <div className="table-action-status">Your move</div>
-              {ownTurn && situationActions}
-              <AdventureActionComposer
-                presentation="table"
-                actors={[{ actorId: "hero", name: "Visible Hero" }]}
-                selectedActorId="hero"
-                role="gm"
-                eligible
-                inactive={false}
-                phase="ready"
-                declaration=""
-                onDeclarationChange={ignore}
-                onActorChange={ignore}
-                onSubmit={ignore}
-                onOpenSheet={ignore}
+              <div className="table-action-status">
+                <p>Your turn, Visible Hero.</p>
+                {ownTurn && situationActions}
+              </div>
+              <TableComposer
+                text=""
+                onText={ignore}
+                references={[]}
+                onAddReference={ignore}
+                onRemoveReference={ignore}
+                onClearReferences={ignore}
+                heroes={[{ actorId: "hero", name: "Visible Hero" }]}
+                heroId="hero"
+                onHero={ignore}
+                onSend={ignore}
+                blocked={null}
+                inputRef={noInput}
               />
             </div>
           </section>

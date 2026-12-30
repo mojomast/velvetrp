@@ -6,6 +6,7 @@ import type {
 } from "@velvet/contracts";
 import { ApiError, type AdventureTurnClientBinding } from "../../../api";
 import { createClientId } from "../../../utils/clientId";
+import { inPlayerWords } from "./playWords";
 
 /** Narrow confirmation and reconciliation lane required by the banner. */
 export interface ConfirmationBannerApi {
@@ -28,6 +29,8 @@ export interface ConfirmationBannerProps {
   api: ConfirmationBannerApi;
   onReconciled: (turn: AdventureTurnGetResponse, resumeToken?: string) => void;
   restoreFocusRef?: React.RefObject<HTMLElement>;
+  /** The words of the play screen. What is asked, sent and checked is the same. */
+  plain?: boolean;
 }
 
 const storageKey = (turnId: string) => `velvet.adventure-confirm.v1:${turnId}`;
@@ -52,6 +55,7 @@ export function ConfirmationBanner({
   api,
   onReconciled,
   restoreFocusRef,
+  plain = false,
 }: ConfirmationBannerProps) {
   const pending = useMemo(
     () => proposals.filter((proposal) => proposalIds.includes(proposal.proposalId)),
@@ -228,40 +232,57 @@ export function ConfirmationBanner({
 
   return (
     <section ref={bannerRef} tabIndex={-1} className="confirmation-banner" aria-labelledby="confirmation-heading">
-      <div className="confirmation-labels">
-        <strong>AI suggestion</strong>
-        <strong>Confirmation required</strong>
-      </div>
-      <h2 id="confirmation-heading">Review suggested mechanics</h2>
-      <p>Nothing runs until you approve it. The server applies the mechanics and remains authoritative.</p>
-      <p>
-        Expires <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString()}</time>
-      </p>
+      {plain ? (
+        <>
+          <h2 id="confirmation-heading">Is this what you want?</h2>
+          <p>Nothing happens until you say yes.</p>
+        </>
+      ) : (
+        <>
+          <div className="confirmation-labels">
+            <strong>AI suggestion</strong>
+            <strong>Confirmation required</strong>
+          </div>
+          <h2 id="confirmation-heading">Review suggested mechanics</h2>
+          <p>Nothing runs until you approve it. The server applies the mechanics and remains authoritative.</p>
+          <p>
+            Expires <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString()}</time>
+          </p>
+        </>
+      )}
       <fieldset disabled={phase !== "ready"}>
-        <legend>Select the exact suggestions to decide</legend>
+        <legend className={plain && pending.length === 1 ? "sr-only" : undefined}>
+          {plain ? "Leave ticked what you want to answer" : "Select the exact suggestions to decide"}
+        </legend>
         {pending.map((proposal) => (
           <label key={proposal.proposalId}>
-            <input
-              type="checkbox"
-              checked={selected.has(proposal.proposalId)}
-              onChange={(event) => {
-                setSelected((current) => {
-                  const next = new Set(current);
-                  if (event.target.checked) next.add(proposal.proposalId);
-                  else next.delete(proposal.proposalId);
-                  return next;
-                });
-              }}
-            />
+            {!(plain && pending.length === 1) && (
+              <input
+                type="checkbox"
+                checked={selected.has(proposal.proposalId)}
+                onChange={(event) => {
+                  setSelected((current) => {
+                    const next = new Set(current);
+                    if (event.target.checked) next.add(proposal.proposalId);
+                    else next.delete(proposal.proposalId);
+                    return next;
+                  });
+                }}
+              />
+            )}
             <span>
               <strong>{proposal.policy.review.summary}</strong>
               <small>{proposal.policy.review.consequences.map((consequence) => consequence.text).join("; ")}</small>
-              <small>
-                {proposal.policy.requiredAuthorizer === "gm"
-                  ? "Owner or GM approval required"
-                  : "Controller approval required"}{" "}
-                · execution details not exposed
-              </small>
+              {plain ? (
+                proposal.policy.requiredAuthorizer === "gm" && <small>The game master decides this.</small>
+              ) : (
+                <small>
+                  {proposal.policy.requiredAuthorizer === "gm"
+                    ? "Owner or GM approval required"
+                    : "Controller approval required"}{" "}
+                  · execution details not exposed
+                </small>
+              )}
             </span>
           </label>
         ))}
@@ -272,24 +293,26 @@ export function ConfirmationBanner({
           disabled={phase !== "ready" || selected.size === 0}
           onClick={() => void decide("approve")}
         >
-          Approve selected batch
+          {plain ? "Yes, do it" : "Approve selected batch"}
         </button>
         <button
           className="danger subtle"
           disabled={phase !== "ready" || selected.size === 0}
           onClick={() => void decide("reject")}
         >
-          Reject selected batch
+          {plain ? "No, leave it" : "Reject selected batch"}
         </button>
       </div>
       {phase === "ambiguous" && (
         <div className="button-row">
           <button type="button" onClick={() => void checkStatus()}>
-            Check decision status
+            {plain ? "Check my answer" : "Check decision status"}
           </button>
         </div>
       )}
-      {message && <p role={phase === "ambiguous" || failed ? "alert" : "status"}>{message}</p>}
+      {message && (
+        <p role={phase === "ambiguous" || failed ? "alert" : "status"}>{plain ? inPlayerWords(message) : message}</p>
+      )}
     </section>
   );
 }

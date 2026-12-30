@@ -26,7 +26,6 @@ export interface AdventureActionComposerProps {
   onClearReferences?: () => void;
   onOpenSheet?: () => void;
   contextNotice?: string;
-  presentation?: "table";
 }
 
 /** Renders exact actor selection and declaration submission without client-side mechanics. */
@@ -47,7 +46,6 @@ export function AdventureActionComposer({
   onClearReferences,
   onOpenSheet,
   contextNotice,
-  presentation,
 }: AdventureActionComposerProps) {
   const observer = role === "observer";
   const id = useId();
@@ -132,7 +130,7 @@ export function AdventureActionComposer({
 
   const actorSelection = (
     <label className="composer-identity">
-      <span>{presentation === "table" ? "Playing as" : "Acting character"}</span>
+      <span>Acting character</span>
       <select
         aria-label="Acting character"
         value={actorAvailable ? selectedActorId : ""}
@@ -152,7 +150,7 @@ export function AdventureActionComposer({
     <textarea
       id={`${id}-declaration`}
       ref={composerRef}
-      rows={presentation === "table" ? 2 : 3}
+      rows={3}
       maxLength={8000}
       aria-describedby={`${id}-help`}
       value={declaration}
@@ -162,29 +160,13 @@ export function AdventureActionComposer({
     />
   );
   return (
-    <form
-      className={`adventure-composer${presentation === "table" ? " table-composer" : ""}`}
-      onSubmit={submit}
-      aria-describedby={`${id}-status`}
-    >
-      {presentation === "table" ? (
-        <div className="composer-topline">
-          <label htmlFor={`${id}-declaration`}>What do you do?</label>
-          {actorSelection}
-        </div>
-      ) : (
-        actorSelection
-      )}
-      {presentation !== "table" && references}
-      {presentation === "table" ? (
-        <div className="adventure-declaration">{textField}</div>
-      ) : (
-        <label className="adventure-declaration">
-          <span>What do you do?</span>
-          {textField}
-        </label>
-      )}
-      {presentation === "table" && references}
+    <form className="adventure-composer" onSubmit={submit} aria-describedby={`${id}-status`}>
+      {actorSelection}
+      {references}
+      <label className="adventure-declaration">
+        <span>What do you do?</span>
+        {textField}
+      </label>
       <p id={`${id}-help`} className="declaration-help">
         {sheetContext.length ? "Your words and references are sent together, using current sheet values. " : ""}
         {declaration.length.toLocaleString()} / 8,000 characters
@@ -194,7 +176,7 @@ export function AdventureActionComposer({
         type="submit"
         disabled={disabled || declaration.trim().length === 0 || declaration.trim().length > 8000}
       >
-        {presentation === "table" ? "Send action" : "Declare action"}
+        Declare action
       </button>
       <p
         id={`${id}-status`}

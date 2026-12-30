@@ -1,0 +1,344 @@
+.story-log {
+  /* Fight, law and wound are the only things in a warning colour; the words beside them say the same. */
+  --story-good: light-dark(#2f6f55, #8fcfae);
+  --story-cost: light-dark(#805208, #e0b96a);
+  --story-bad: light-dark(#a13d2b, #f0a08f);
+  --story-inset: max(28px, calc((100% - 760px) / 2));
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.story-log .campaign-conversation-log {
+  /* Holds the words meant only for a screen reader, which would otherwise lengthen the page. */
+  position: relative;
+  display: block;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  padding: 22px var(--story-inset) 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+  container-type: size;
+}
+.story-log .campaign-conversation-log:focus-visible {
+  outline-offset: -3px;
+}
+.story-log :is(p, h3) {
+  margin: 0;
+}
+.story-entry + .story-entry,
+.story-opening + .story-entry {
+  margin-top: 30px;
+}
+/* A turn of one's own gets its room at once, so that the reply grows into it and nothing moves. */
+.story-entry[data-own="true"] {
+  min-height: 55cqh;
+}
+.story-day {
+  margin-bottom: 26px !important;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.story-hero {
+  color: var(--hero);
+}
+.story-hero .conversation-speaker {
+  display: block;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.story-log .conversation-kind {
+  display: none;
+}
+.story-log .conversation-text {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  font:
+    400 17px/1.65 Georgia,
+    serif;
+}
+.story-hero .conversation-text {
+  font-size: 19px;
+  line-height: 1.45;
+}
+.story-log .conversation-text p + p {
+  margin-top: 10px;
+}
+.story-log .conversation-text :is(.conversation-dialogue, .conversation-action, .conversation-roll) {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font-family: inherit;
+}
+.story-hero + .story-reply,
+.story-hero + .story-note,
+.story-hero + .live-narration-preview {
+  margin-top: 12px;
+}
+.story-opening > * + * {
+  margin-top: 20px;
+}
+.story-opening h3,
+.story-scene h3 {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font:
+    400 16px/1.4 Georgia,
+    serif;
+}
+/* The first page of a book: a larger first letter, and nothing else. */
+.story-opening .story-reply:first-of-type .conversation-text p:first-of-type::first-letter {
+  float: left;
+  padding: 5px 5px 0 0;
+  color: var(--table-gold);
+  font-size: 52px;
+  line-height: 42px;
+}
+
+.story-roll {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 !important;
+  --roll: var(--story-good);
+  --roll-fill: #2f6f55;
+}
+.story-roll[data-outcome="partial"] {
+  --roll: var(--story-cost);
+  --roll-fill: #805208;
+}
+.story-roll[data-outcome="failure"] {
+  --roll: var(--story-bad);
+  --roll-fill: #a13d2b;
+}
+.story-roll svg {
+  flex: none;
+  width: 42px;
+  height: 42px;
+}
+.story-roll path {
+  fill: var(--roll-fill);
+  stroke: light-dark(transparent, #ffffff52);
+  stroke-width: 1.5;
+}
+.story-roll text {
+  fill: #fff;
+  font:
+    400 25px Georgia,
+    serif;
+}
+.story-roll strong {
+  display: block;
+  color: var(--roll);
+  font:
+    400 20px/1.15 Georgia,
+    serif;
+}
+.story-roll-words > span {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.story-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.story-changes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  max-width: 100%;
+  padding: 4px 10px 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.story-changes li[data-long="true"] {
+  flex-basis: 100%;
+  padding-block: 2px;
+  background: none;
+}
+.story-changes svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2.5px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.story-changes [data-kind="fight"] svg {
+  stroke: var(--story-good);
+}
+.story-changes :is([data-kind="wound"], [data-kind="law"]) svg {
+  stroke: var(--story-bad);
+}
+.story-changes :is([data-kind="aim"], [data-kind="money"], [data-kind="clue"]) svg {
+  stroke: var(--table-gold);
+}
+
+.story-turn-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 18px;
+  margin-top: 4px;
+}
+.story-turn-more details[open] {
+  flex-basis: 100%;
+}
+.adventure-table .story-turn-more :is(summary, button),
+.story-log .sent-sheet-context summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.adventure-table .story-turn-more :is(summary, button):hover:not(:disabled) {
+  color: var(--text);
+  background: none;
+  text-decoration: underline;
+}
+.story-turn-more summary::before,
+.story-log .sent-sheet-context summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin: 0 9px 2px 2px;
+  border: solid currentColor;
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(-45deg);
+}
+:is(.story-turn-more, .sent-sheet-context)[open] > summary::before,
+.story-turn-more details[open] > summary::before {
+  margin-bottom: 5px;
+  transform: rotate(45deg);
+}
+.story-turn-more ul,
+.story-turn-more .mechanic-receipts {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  list-style: none;
+}
+.story-turn-more .mechanic-receipt-line {
+  font-size: 14px;
+  opacity: 1;
+  overflow-wrap: anywhere;
+}
+.story-log .sent-sheet-context {
+  margin: 0;
+  border: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+.story-log .sent-sheet-context ul {
+  margin: 0 0 8px;
+}
+
+.story-note {
+  color: var(--muted);
+  font-size: 15px;
+}
+.story-writing::after {
+  content: "…";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .story-writing::after {
+    animation: story-writing 1.6s ease-in-out infinite;
+  }
+  .story-roll[data-fresh="true"] svg {
+    animation: story-die 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .story-roll[data-fresh="true"] .story-roll-words {
+    animation: story-appear 0.35s 0.25s ease-out backwards;
+  }
+  .story-entry[data-own="true"] :is(.live-narration-preview, .story-changes) {
+    animation: story-appear 0.35s ease-out;
+  }
+}
+@keyframes story-die {
+  from {
+    opacity: 0;
+    transform: rotate(-150deg) scale(0.6);
+  }
+}
+@keyframes story-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes story-writing {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.story-log .conversation-choices {
+  margin-top: 14px;
+}
+.adventure-table .story-log .conversation-choices button {
+  border-color: var(--control-border);
+  font-size: 14px;
+  text-align: start;
+  white-space: normal;
+}
+.adventure-table .story-log .conversation-jump {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  margin: 0;
+  padding: 0;
+  border-color: var(--control-border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 2px 10px #0c231233;
+}
+.conversation-jump svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (max-width: 760px) {
+  .story-log {
+    --story-inset: 16px;
+  }
+}

@@ -7,6 +7,9 @@ import type {
 import type { ChatMessage } from "../../../api";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConversationText, SpeakerName } from "./ConversationText";
+import { isAuthoredOpening, readLiveTurn } from "./liveTurn";
+import type { MechanicReceiptApi } from "./MechanicReceiptCard";
+import { StoryLog } from "./StoryLog";
 import { SentSheetContext } from "./SheetContextList";
 import { TurnChanges } from "./TurnChanges";
 
@@ -27,12 +30,20 @@ export interface CampaignConversationProps {
   recap?: ReactNode;
   storyMode?: boolean;
   visible?: boolean;
+  /** Reads what a turn decided, for the roll and the numbers behind it. Story mode only. */
+  receipts?: { campaignId: string; api: MechanicReceiptApi };
+  /** Offered under the turn the player took last. Story mode only. */
+  turnTools?: ReactNode;
 }
 
 const statusLabel = (status: string) => status.replaceAll("-", " ");
 
 /** One chronological, read-only rendering of legacy history, durable turns, and live delivery. */
-export function CampaignConversation({
+export function CampaignConversation(props: CampaignConversationProps) {
+  return props.storyMode ? <StoryLog {...props} /> : <ConversationLog {...props} />;
+}
+
+function ConversationLog({
   transcript,
   transcriptState,
   legacyMessages,
@@ -45,41 +56,14 @@ export function CampaignConversation({
   directorHistory,
   emptyState,
   recap,
-  storyMode = false,
   visible = true,
 }: CampaignConversationProps) {
   const logRef = useRef<HTMLDivElement>(null);
   const followLatestRef = useRef(true);
   const [following, setFollowing] = useState(true);
-  const liveTurn = [...liveEvents].reverse().find((event) => event.type === "turn_started");
-  const activeTurn = liveTurn?.type === "turn_started" ? liveTurn.payload.turn : (current?.turn ?? null);
-  const represented =
-    activeTurn &&
-    transcript.some((entry) => entry.turnId === activeTurn.turnId || entry.turnId === activeTurn.priorTurnId);
-  const narration =
-    liveEvents
-      .filter((event) => event.type === "narration_delta")
-      .map((event) => event.payload.text)
-      .join("") || (!represented ? (current?.narrationStatus.text ?? "") : "");
-  const proposals = liveEvents.filter((event) => event.type === "tool_proposed");
-  const receipts = liveEvents
-    .filter((event) => event.type === "mechanics_committed")
-    .flatMap((event) => event.payload.receipts);
-  const choices = liveEvents.filter((event) => event.type === "choice").flatMap((event) => event.payload.choices);
-  const confirmation = [...liveEvents].reverse().find((event) => event.type === "confirmation_required");
-  const terminal = [...liveEvents].reverse().find((event) => event.type === "terminal");
-  const latestStatus = [...liveEvents].reverse().find((event) => event.type === "agent_status");
-  // A preview is shown only until any authoritative text or a terminal event exists for this turn.
-  const latestPreview = [...liveEvents].reverse().find((event) => event.type === "narration_preview");
-  const settled =
-    terminal !== undefined ||
-    liveEvents.some((event) => event.type === "narration_delta") ||
-    (current?.turn.turnId === activeTurn?.turnId && Boolean(current?.narrationStatus.text));
-  const preview = !settled && latestPreview?.type === "narration_preview" ? latestPreview.payload.text : "";
-  const authoredOpening =
-    legacyMessages.length > 0 &&
-    legacyMessages[0].role === "system" &&
-    !legacyMessages.some((message) => message.role === "user");
+  const { activeTurn, represented, narration, preview, proposals, receipts, choices, awaiting, outcome, status } =
+    readLiveTurn(liveEvents, current, transcript);
+  const authoredOpening = isAuthoredOpening(legacyMessages);
   const legacySpeaker = (message: ChatMessage) =>
     message.role === "user"
       ? "Player"
@@ -143,8 +127,8 @@ export function CampaignConversation({
     <section className="campaign-conversation" aria-labelledby="campaign-conversation-heading">
       <header>
         <div>
-          {!storyMode && <p className="eyebrow">AUTHORITATIVE ADVENTURE</p>}
-          <h2 id="campaign-conversation-heading">{storyMode ? "The story so far" : "Campaign conversation"}</h2>
+          <p className="eyebrow">AUTHORITATIVE ADVENTURE</p>
+          <h2 id="campaign-conversation-heading">Campaign conversation</h2>
         </div>
         {transcriptState === "loading" && <span role="status">Loading transcript...</span>}
         {transcriptState === "error" && <span role="alert">Transcript unavailable.</span>}
@@ -204,18 +188,15 @@ export function CampaignConversation({
             </div>
             <div className="conversation-exchange dm">
               <SpeakerName identity="dungeon-master" name="Dungeon Master" />
-              {latestStatus?.type === "agent_status" && (
-                <p className="live-agent-status">{statusLabel(latestStatus.payload.status)}...</p>
-              )}
-              {proposals.map((event) => (
-                <p className="live-proposal" key={event.payload.proposal.proposalId}>
-                  Proposed mechanic: {statusLabel(event.payload.proposal.toolName)}
+              {status && <p className="live-agent-status">{statusLabel(status)}...</p>}
+              {proposals.map((proposal) => (
+                <p className="live-proposal" key={proposal.proposalId}>
+                  Proposed mechanic: {statusLabel(proposal.toolName)}
                 </p>
               ))}
-              {confirmation?.type === "confirmation_required" && (
+              {awaiting > 0 && (
                 <p className="live-confirmation">
-                  Waiting for confirmation of {confirmation.payload.proposalIds.length} proposed{" "}
-                  {confirmation.payload.proposalIds.length === 1 ? "action" : "actions"}.
+                  Waiting for confirmation of {awaiting} proposed {awaiting === 1 ? "action" : "actions"}.
                 </p>
               )}
               {receipts.length > 0 && (
@@ -250,7 +231,7 @@ export function CampaignConversation({
                   ))}
                 </div>
               )}
-              {terminal?.type === "terminal" && <p className="live-terminal">Turn {terminal.payload.outcome}.</p>}
+              {outcome && <p className="live-terminal">Turn {outcome}.</p>}
             </div>
           </article>
         )}
