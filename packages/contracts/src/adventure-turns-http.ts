@@ -1,3 +1,4 @@
+import { changeKindSchema, turnRollSchema } from "./table-view.js";
 import { z } from "zod";
 import { sheetReferencesSchema, sheetContextSchema } from "./sheet-references.js";
 import { confirmationDecisionKindSchema, narrationStatusSchema } from "./adventure-turns.js";
@@ -210,6 +211,10 @@ export const adventureTurnTranscriptEntrySchema = z
     completedAt: utcIsoTimestampSchema,
     /** What the turn changed, in words players may read. */
     changes: z.array(z.string().trim().min(1).max(600)).max(24).optional(),
+    /** What each change is about, in the same order as `changes`. */
+    changeKinds: z.array(changeKindSchema).max(24).optional(),
+    /** The roll that decided the turn, when there was one. */
+    roll: turnRollSchema.optional(),
   })
   .strict();
 /** Oldest-to-newest bounded room transcript with coordination internals structurally absent. */

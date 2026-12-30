@@ -439,4 +439,5 @@ export type {
   QuickAdventureId,
 } from "./quick-adventures.js";
 export * from "./autonomy.js";
+export * from "./table-view.js";
 export * from "./world-effects.js";
