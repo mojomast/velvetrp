@@ -69,11 +69,13 @@ import {
   isHelpless,
   isOutCold,
   requireFree,
+  surrenderToLaw,
   takeCaptive,
   wakeSleepers,
   yieldingIn,
   type FateScope,
 } from "./fates.js";
+import { applyLaw, isLawFact, isWantedFact, lawCatchesUp, recordCrime, type LawScope } from "./law.js";
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { duelMemory, duelRefusal } from "./heroDuels.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -674,6 +676,54 @@ const fateScope = (scope: Scope, now = elapsedMinutes(scope.db, scope.campaignId
   reject,
 });
 
+/** The same for the module that keeps the law, which acts with the world's authority rather than the hero's. */
+const lawScope = (scope: Scope): LawScope => {
+  const { db, campaignId, sessionId, origin, commandId, actorId } = scope;
+  const perform: LawScope["perform"] = (hero, effect) => applyEffect({ ...scope, actorId: hero, origin: "gm" }, effect);
+  return {
+    db,
+    campaignId,
+    sessionId,
+    actorId,
+    origin,
+    commandId,
+    write: (subjectKind, subjectId, predicate, value, visibility, major) =>
+      writeFact(scope, {
+        subjectKind,
+        subjectId,
+        predicate,
+        value,
+        visibility,
+        significance: major ? "major" : "minor",
+      }),
+    drop: (kind, id, predicate) => {
+      const fact = activeFact(scope, kind, id, predicate);
+      if (fact) supersede(scope, fact.factId);
+    },
+    perform,
+    summon: (hero, name, about) => {
+      try {
+        db.transaction(() => perform(hero, { kind: "npc.introduce", name, about }))();
+        return findByName(scope, "npc", name)?.id ?? null;
+      } catch (error) {
+        if (isFatal(error)) throw error;
+        return null;
+      }
+    },
+    takeBack: (hero, label, quantity) => takeBack(scope, hero, label, quantity),
+    tend: (hero) => {
+      const health = actorHealth(db, campaignId, hero);
+      const hurt = health !== null && health.current < health.max;
+      if (hurt) moveHealth(scope, hero, health.max - health.current);
+      const injuries = actorConditions(db, campaignId, hero).filter((condition) => condition.startsWith("injured-"));
+      for (const condition of injuries) perform(hero, { kind: "condition.clear", actorId: hero, condition });
+      return hurt || injuries.length > 0;
+    },
+    surrender: (npcId) => surrenderToLaw(fateScope(scope), npcId),
+    reject,
+  };
+};
+
 /** What the committed effects show the act to have been, whatever the ruling called it. */
 function committedDeed(deed: DeedInput, applied: readonly AppliedWorldEffect[]): DeedInput {
   for (const { effect } of applied)
@@ -874,6 +924,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       if (isPlanFact(effect)) reject("plans change only through plan effects");
       if (isFateFact(effect)) reject("fates change only through fate effects");
+      if (isLawFact(effect) || isWantedFact(effect)) reject("the law changes only through law effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       if (effect.visibility === "public" && effect.subjectKind === "campaign" && isClueFact(effect.predicate))
@@ -888,6 +939,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       if (isPlanFact(effect)) reject("plans change only through plan effects");
       if (isFateFact(effect)) reject("fates change only through fate effects");
+      if (isLawFact(effect) || isWantedFact(effect)) reject("the law changes only through law effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
@@ -1115,6 +1167,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     }
     case "npc.fate":
       return applyFate(fateScope(scope), effect);
+    case "law.change":
+      return applyLaw(lawScope(scope), effect);
     case "fight.join": {
       const actorId = requireActor(scope);
       const npc = opponentHere(scope, actorId, effect.npcId);
@@ -1234,6 +1288,22 @@ function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, 
 const conditionEnd = (actorId: string, condition: ActorCondition): string =>
   canonical([{ kind: "condition.clear", actorId, condition }]);
 
+function moveHealth(scope: Scope, actorId: string, amount: number): void {
+  const { db, campaignId } = scope;
+  createActorResourceWriteRepository(
+    db,
+    scope.deps,
+    () => {},
+    createActorResourceReadRepository(db),
+  ).changeActorResourceForActor(gmPrincipal(scope), campaignId, actorId, {
+    kind: "change",
+    resourceName: "health",
+    amount,
+    expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+    idempotencyKey: `fx:${newId(scope.deps)}`,
+  });
+}
+
 /** Rolls the change on the server. A ruling can leave a character on their last legs, but never kill them. */
 function changeHealth(scope: Scope, direction: "harm" | "heal", severity: HarmSeverity): string {
   const { db, campaignId } = scope;
@@ -1259,18 +1329,7 @@ function changeHealth(scope: Scope, direction: "harm" | "heal", severity: HarmSe
   const amount = Math.min(rolled, direction === "harm" ? health.current - 1 : health.max - health.current);
   if (amount === 0) reject("the character is at their last hit point", `${name} is barely standing`);
   const change = direction === "harm" ? -amount : amount;
-  createActorResourceWriteRepository(
-    db,
-    scope.deps,
-    () => {},
-    createActorResourceReadRepository(db),
-  ).changeActorResourceForActor(gmPrincipal(scope), campaignId, actorId, {
-    kind: "change",
-    resourceName: "health",
-    amount: change,
-    expectedRevision: getM15ActorRevision(db, campaignId, actorId),
-    idempotencyKey: `fx:${newId(scope.deps)}`,
-  });
+  moveHealth(scope, actorId, change);
   if (direction === "heal")
     writeFact(scope, {
       subjectKind: "actor",
@@ -1524,6 +1583,31 @@ function sell(scope: Scope, effect: { itemId: string; quantity: number; npcId: s
   remove(scope, actorId, thing, effect.quantity);
   const settled = movePurse(scope, price);
   return `${name} sells ${keepsakeText(thing.name, effect.quantity)}. ${settled}`;
+}
+
+/** Takes stolen goods off a hero again, as many as are still there and not worn or in hand. */
+function takeBack(scope: Scope, actorId: string, label: string, asked: number): string | null {
+  const { db, campaignId } = scope;
+  const item = ordinaryItem(db, campaignId, label);
+  const wanted = item?.plural && asked === 1 ? item.bundle : asked;
+  const held = item
+    ? (db
+        .prepare(
+          `SELECT entry_id id,quantity FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND equipped=0
+          AND item_pack_id=? AND item_pack_version=? AND item_definition_id=? ORDER BY rowid DESC`,
+        )
+        .all(campaignId, actorId, item.reference.packId, item.reference.packVersion, item.reference.definitionId) as {
+        id: string;
+        quantity: number;
+      }[])
+    : keepsakesOf(db, campaignId, actorId).filter(({ label: name }) => worldSlug(name, 52) === worldSlug(label, 52));
+  let left = wanted;
+  for (const { id, quantity } of held) {
+    const taken = Math.min(left, quantity);
+    if (taken > 0) remove(scope, actorId, carried(scope, actorId, id, taken), taken);
+    left -= taken;
+  }
+  return left < wanted ? keepsakeText(label, item?.plural ? 1 : wanted - left) : null;
 }
 
 /** Adds a find to the pack: the ordinary item it names, or a keepsake when the catalogue has no such thing. */
@@ -1843,6 +1927,8 @@ function judge(
       effect: { kind: "npc.attitude", npcId: npcIds[0], actorId: deed.actorId, affinity: 0, trust: 0, fear: 0 },
       summary,
     });
+  const crime = recordCrime(lawScope(scope), deed, locationId, applied);
+  if (crime) applied.push({ effect: { kind: "law.change", does: "report", actorId: deed.actorId }, summary: crime });
   applied.push(...scope.extra.splice(0));
 }
 
@@ -1857,6 +1943,8 @@ function inOrder(effects: readonly WorldEffect[]): WorldEffect[] {
     if (effect.kind === "npc.introduce") return joining.has(refSlug(effect.name)) ? 0 : 4;
     // Whoever is taken along, or left behind, is so before the party sets off.
     if (effect.kind === "npc.join" || effect.kind === "npc.fate") return 1;
+    // The law is answered on the spot; it comes, or is fought, where the act has led.
+    if (effect.kind === "law.change") return effect.does === "visit" || effect.does === "resist" ? 5 : 1;
     if (effect.kind === "place.introduce") return 2;
     return effect.kind === "party.travel" && newcomers ? 3 : 5;
   };
@@ -2030,6 +2118,8 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
           effect: { kind: "npc.attitude", npcId, actorId, affinity: 0, trust: 0, fear: 0 },
           summary,
         });
+      for (const summary of lawCatchesUp(lawScope(scope)))
+        applied.push({ effect: { kind: "law.change", does: "report" }, summary });
       applied.push(...scope.extra.splice(0));
     }
     const result = { applied, rejected, fired, completedClocks };

@@ -205,7 +205,7 @@ function atWarWith(scope: DeedScope, factionId: string, victimFactions: readonly
   return victimFactions.some((victim) => hostile.get(scope.campaignId, factionId, victim, victim, factionId));
 }
 
-const listed = (names: readonly string[]): string => {
+export const listed = (names: readonly string[]): string => {
   const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names;
   return shown.length === 1 ? shown[0]! : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
 };

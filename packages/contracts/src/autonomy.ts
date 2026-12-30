@@ -158,9 +158,15 @@ export type AttemptStunt = z.infer<typeof attemptStuntSchema>;
 
 /** What the act does with somebody who is out cold, held captive or has given up. */
 export const attemptFateSchema = z
-  .object({ npcId: resourceIdSchema, does: z.enum(["bind", "wake", "release", "take-along", "finish"]) })
+  .object({ npcId: resourceIdSchema, does: z.enum(["bind", "wake", "release", "take-along", "finish", "hand-over"]) })
   .strict();
 export type AttemptFate = z.infer<typeof attemptFateSchema>;
+
+/** What the character answers somebody of the law who stands before them. */
+export const attemptLawSchema = z
+  .object({ answer: z.enum(["pay", "come-quietly", "talk-down", "resist", "leave"]) })
+  .strict();
+export type AttemptLaw = z.infer<typeof attemptLawSchema>;
 
 export const attemptRulingSchema = z
   .object({
@@ -183,6 +189,7 @@ export const attemptRulingSchema = z
     plan: attemptPlanSchema.nullish(),
     stunt: attemptStuntSchema.nullish(),
     fate: attemptFateSchema.nullish(),
+    law: attemptLawSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

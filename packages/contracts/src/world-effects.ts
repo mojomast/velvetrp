@@ -249,6 +249,32 @@ const npcFate = z
   })
   .strict();
 
+/**
+ * What the law hears of, does and is answered. The server writes it from the ruling's own answer and from what
+ * witnesses saw; no list may propose it.
+ */
+const lawChange = z
+  .object({
+    kind: z.literal("law.change"),
+    does: z.enum([
+      "report",
+      "visit",
+      "pay",
+      "come-quietly",
+      "talk-down",
+      "talk-failed",
+      "resist",
+      "leave",
+      "hand-over",
+      "hush",
+    ]),
+    /** The hero it is about; the acting character when absent. */
+    actorId: resourceIdSchema.nullish(),
+    /** The witness who keeps quiet, or the captive who is handed over. */
+    npcId: resourceIdSchema.nullish(),
+  })
+  .strict();
+
 /** Somebody standing by whom the acting character attacks in the middle of a fight. Only the server adds it. */
 const fightJoin = z.object({ kind: z.literal("fight.join"), npcId: resourceIdSchema }).strict();
 
@@ -303,6 +329,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   fightStunt,
   npcFate,
   fightJoin,
+  lawChange,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

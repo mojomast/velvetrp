@@ -238,7 +238,10 @@ describe("the end of a brawl", () => {
     expect(query("SELECT DISTINCT status FROM combatant WHERE combatant_kind='enemy'")).toEqual([
       { status: "defeated" },
     ]);
-    expect(open((db) => fatesDuringTurn(db, turnId))).toEqual(["Garvin is out cold"]);
+    expect(open((db) => fatesDuringTurn(db, turnId))).toEqual([
+      expect.stringContaining("may tell the law of it"),
+      "Garvin is out cold",
+    ]);
     const facts = combatFacts(g.campaign.id, g.session.id, AT);
     expect(facts.map((fact) => fact.line)).toContain("Garvin is out cold, not dead.");
     const only = facts.filter((fact) => fact.lives);
