@@ -19,7 +19,7 @@
  *   npx tsx scripts/live-autonomy-playtest.ts --dry-run [--turns=30] [--out=PATH]
  *   npx tsx scripts/live-autonomy-playtest.ts --live [--turns=30] [--out=PATH] \
  *     [--max-calls=120] [--max-tokens=800000] [--max-usd=2] [--max-minutes=30] [--keep-data] \
- *     [--player=script|story] [--no-judge]
+ *     [--player=script|story|brawler] [--no-judge]
  *
  * Writes `PATH.json` and `PATH.md` (default: a directory under the OS temp directory).
  *
@@ -102,7 +102,7 @@ export interface PlaytestCliOptions {
   limits: Limits;
   keepData: boolean;
   /** Who writes the declarations: the fixed script, or the model playing one curious character. */
-  player: "script" | "story";
+  player: "script" | "story" | "brawler";
   /** Whether the model marks the finished game. Never in a dry run. */
   judge: boolean;
 }
@@ -152,8 +152,9 @@ export function parseCliArgs(argv: readonly string[], tempRoot: string = tmpdir(
   const live = switches.has("live");
   if (dry === live) throw new Error(`choose exactly one mode: ${PLAYTEST_OPTIONS_HELP}`);
   const player = flags.get("player") ?? "script";
-  if (player !== "script" && player !== "story") throw new Error("--player must be script or story");
-  if (player === "story" && dry) throw new Error("--player=story needs --live");
+  if (player !== "script" && player !== "story" && player !== "brawler")
+    throw new Error("--player must be script, story or brawler");
+  if (player !== "script" && dry) throw new Error(`--player=${player} needs --live`);
   const turns = flags.has("turns") ? positiveInteger("turns", flags.get("turns")!, MAX_TURNS) : DEFAULT_TURNS;
   const limits: Limits = {
     maxCalls: flags.has("max-calls")
@@ -940,7 +941,10 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
       const previous = turns.at(-1);
       const warned = previous?.holdReason === "attempt-stakes" ? previous : null;
       // Without a line of its own the story player falls back on the script, and the report names the persona.
-      const own = options.player === "story" && !warned ? await nextStoryLine(turns, askAside).catch(() => null) : null;
+      const own =
+        options.player !== "script" && !warned
+          ? await nextStoryLine(turns, askAside, options.player === "brawler").catch(() => null)
+          : null;
       const persona = warned?.persona ?? (own ? STORY_PLAYER : planned.persona);
       const declaration = warned ? "Go ahead" : (own ?? planned.declaration);
       const callsBefore = counters.calls;
@@ -1120,7 +1124,7 @@ async function main(): Promise<void> {
     cli = parseCliArgs(process.argv.slice(2));
   } catch (error) {
     process.stderr.write(
-      `${(error as Error).message}\nusage: --dry-run | --live [--turns=N] [--out=PATH] [--max-calls=N] [--max-tokens=N] [--max-usd=N] [--max-minutes=N] [--keep-data] [--player=script|story] [--no-judge]\n`,
+      `${(error as Error).message}\nusage: --dry-run | --live [--turns=N] [--out=PATH] [--max-calls=N] [--max-tokens=N] [--max-usd=N] [--max-minutes=N] [--keep-data] [--player=script|story|brawler] [--no-judge]\n`,
     );
     process.exitCode = 2;
     return;

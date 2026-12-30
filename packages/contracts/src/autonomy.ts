@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resourceIdSchema, utcIsoTimestampSchema } from "./domain-primitives.js";
-import { worldEffectListSchema } from "./world-effects.js";
+import { stuntKindSchema, worldEffectListSchema } from "./world-effects.js";
 
 export const campaignAutonomyLevelSchema = z.enum(["assisted", "autopilot", "full"]);
 export type CampaignAutonomyLevel = z.infer<typeof campaignAutonomyLevelSchema>;
@@ -127,6 +127,20 @@ export const attemptPlanSchema = z
   .strict();
 export type AttemptPlan = z.infer<typeof attemptPlanSchema>;
 
+/** A trick on an opponent in a fight; it works only on a won roll. */
+export const attemptStuntSchema = z
+  .object({
+    /** The opponent, by name in a ruling and by combatant once the server has found them. */
+    target: z.string().trim().min(1).max(160),
+    does: stuntKindSchema,
+    /** Whether the hero has to be right beside them. */
+    touch: z.boolean(),
+    /** For `hurt`: something big enough to crush, such as a falling beam. */
+    heavy: z.boolean(),
+  })
+  .strict();
+export type AttemptStunt = z.infer<typeof attemptStuntSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -146,6 +160,7 @@ export const attemptRulingSchema = z
     /** How the earlier choice the server offered comes back in this very moment. */
     comeback: z.string().trim().min(1).max(280).nullish(),
     plan: attemptPlanSchema.nullish(),
+    stunt: attemptStuntSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

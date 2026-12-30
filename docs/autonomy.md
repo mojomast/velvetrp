@@ -215,7 +215,10 @@ The full contract is in the [API reference](api.md).
 - When a fight ends, rewards are claimed once and a defeated enemy NPC is marked dead.
 - Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.
 - A thinking enemy at a quarter of its hit points or less, whose side is outnumbered or has lost its leader, makes one server-rolled morale check (d20, 10 or more holds). On a failure it flees, or surrenders if it is the last one standing. A surrender ends the fight with the enemy alive; only defeated enemies pay rewards. Mindless creatures never break, and beasts only flee, and only with a way out.
-- Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check, and a ruling can never kill an opponent outright.
+- Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check.
+- A clever move against an opponent is a trick, and the ruling names it in `stunt`: whom it is aimed at, what it does, and whether the hero must be beside them. It is always rolled, and only a won roll lands it. Through the target's next turn, `trip` leaves it prone, `blind` blinded, `entangle` restrained and `frighten` frightened, and `disarm` leaves it with bare hands. `push` throws it back ten feet, or knocks it down when something is in the way. `hurt` deals damage the server rolls: 1d6, or 2d10 for something crushing if the check was hard or worse. That damage can win the fight.
+- The hero steps to where the trick can be done, as for an attack: beside the target, or within 30 feet and in sight. If their movement does not reach, or there is no weapon to knock away, the player is told and keeps the action. An opponent who has seen the same trick in this fight is harder to catch with it again.
+- Except through such a trick, a ruling cannot hurt a fighting enemy, and it can never declare one dead.
 
 ## Known limits
 
@@ -246,7 +249,7 @@ The marks are checked before they count. Each needs a quote that is really in th
 
 Read these as a comparison between runs, not as a grade. The judge is the same model that wrote the game, 30 turns are a small sample, and no player has confirmed the marks. The method follows [CheckEval](https://arxiv.org/abs/2403.18771) (yes/no questions agree better than scales), a [study of judge reliability](https://arxiv.org/abs/2606.19544) (repeat, and check agreement against chance), [work on question order](https://arxiv.org/abs/2602.02219), and a [survey](https://arxiv.org/abs/2602.15851) that found model ratings useful for ranking systems but weak on single stories.
 
-`--player=story` replaces the script with the model playing one curious character who reads the replies. The fixed script changes personality every turn and cannot follow a story, so use it to test limits and the story player to judge interest. Calls for playing and marking count toward the caps but are reported apart from the game's own cost.
+`--player=story` (or `--player=brawler`, who picks fights and uses tricks) replaces the script with the model playing one curious character who reads the replies. The fixed script changes personality every turn and cannot follow a story, so use it to test limits and the story player to judge interest. Calls for playing and marking count toward the caps but are reported apart from the game's own cost.
 
 ### What it checks
 

@@ -43,6 +43,8 @@ import { createExecuteCombatEnemyTurn } from "./actionExecution/enemyTurn.js";
 import { createEndCombat } from "./actionExecution/rewards.js";
 import { createExecute } from "./actionExecution/command.js";
 
+import { canonical } from "./actionExecution/shared.js";
+import { stuntExpiry, type Stunt, type StuntResult } from "./stunts.js";
 export type {
   EncounterDependencies,
   EncounterReceipt,
@@ -107,6 +109,12 @@ export interface EncounterWriteRepository {
     principal: string,
     command: EncounterCommand,
   ): EncounterResult<{ encounterId: string; status: string }>;
+  /** Lands a trick whose roll was won: the hero closes in if need be, it takes effect, and their turn ends. */
+  performStunt(
+    principal: string,
+    combatId: string,
+    input: Stunt & { expectedRevision: number; idempotencyKey: string },
+  ): StuntResult;
   useConsumable(principal: string, input: UseConsumableCommandRequest): UseConsumableCommandResult;
   useCombatPower(principal: string, input: CombatPowerRequest): CombatPowerResult;
   getCombatPowerLegalActions(
@@ -185,6 +193,16 @@ export function createEncounterWriteRepository(
     },
     executeEncounterCommand: execute,
     mutateEncounter: execute,
+    performStunt(principal, combatId, { expectedRevision, idempotencyKey, ...stunt }) {
+      const round = (
+        db.prepare("SELECT round_number round FROM encounter WHERE encounter_id=?").get(combatId) as
+          { round: number } | undefined
+      )?.round;
+      const command = { legalActionId: "end-turn", targetIds: [], choices: [] as [], expectedRevision, idempotencyKey };
+      const request = canonical({ ...command, stunt: { ...stunt, untilRound: stuntExpiry(round ?? 1) } });
+      const result = resolveCombatAction(principal, combatId, command, request, stunt) as { stunt?: StuntResult };
+      return result.stunt!;
+    },
     useConsumable(principal, input) {
       deps.assertFactoryMutation();
       return executeUseConsumable(db, deps, principal, input);

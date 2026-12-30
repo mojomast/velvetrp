@@ -17,6 +17,7 @@ import { createActorResourceReadRepository } from "../actorResource/actorResourc
 import { createActorResourceWriteRepository } from "../actorResource/actorResourceWriteRepo.js";
 import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
 import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
+import { combatantsOf } from "../autopilotReadRepo.js";
 import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
 import { createEncounterRepository } from "../encounterRepo.js";
 import { createInventoryRepository, InventoryCapacityError } from "../inventoryRepo.js";
@@ -1041,6 +1042,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       });
       return npc.hidden ? null : `Combat begins with ${npc.name}`;
     }
+    case "fight.stunt":
+      return performStunt(scope, effect);
     case "encounter.end": {
       const encounter = db
         .prepare(
@@ -1056,6 +1059,44 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       });
       return `The fight ends (${effect.reason})`;
     }
+  }
+}
+
+/** Lands a trick through the combat engine, which ends the hero's turn with it. */
+function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, { kind: "fight.stunt" }>): string {
+  const encounter = scope.db
+    .prepare(
+      `SELECT encounter.encounter_id id,root.revision FROM encounter
+      JOIN combat_mutation_revisions_v27 root ON root.encounter_id=encounter.encounter_id
+      JOIN combatant current ON current.combatant_id=encounter.current_turn_combatant_id
+      WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='active' AND current.actor_id=?`,
+    )
+    .get(scope.campaignId, scope.sessionId, scope.actorId) as { id: string; revision: number } | undefined;
+  if (!encounter) return reject("it is not the character's turn in a fight");
+  const target = combatantsOf(scope.db, encounter.id).find((value) => value.combatantId === stunt.targetId);
+  if (!target) return reject("there is no such opponent");
+  const done = encounters(scope).performStunt(gmPrincipal(scope), encounter.id, {
+    ...stunt,
+    expectedRevision: encounter.revision,
+    idempotencyKey: `autopilot-stunt:${newId(scope.deps)}`,
+  });
+  const { name } = target;
+  if (!done.landed) return `${named(scope, "actor", scope.actorId!).name} goes down before reaching ${name}`;
+  switch (done.does) {
+    case "trip":
+      return `${name} is knocked to the ground`;
+    case "blind":
+      return `${name} cannot see for a moment`;
+    case "entangle":
+      return `${name} is held fast for a moment`;
+    case "frighten":
+      return `${name} is shaken with fear`;
+    case "disarm":
+      return `${name}'s weapon is out of their hands for a moment`;
+    case "push":
+      return done.pushedFeet ? `${name} is thrown back ${done.pushedFeet} feet` : `${name} is slammed to the ground`;
+    case "hurt":
+      return `${name} is hurt for ${done.damage} damage${done.felled ? " and falls" : ""}`;
   }
 }
 
@@ -1575,7 +1616,7 @@ const isFatal = (error: unknown) =>
   !(error instanceof Error) ||
   ["TypeError", "ReferenceError", "SyntaxError", "SqliteError"].includes(error.constructor.name);
 
-const SERVER_ADDITIONS = 9;
+const SERVER_ADDITIONS = 10;
 
 /** Applies each effect in its own savepoint so a rejected one leaves nothing behind. */
 function applyEach(

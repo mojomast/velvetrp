@@ -215,6 +215,18 @@ const planChange = z
   })
   .strict();
 
+/** What a trick in a fight does to an opponent. The server adds it from the ruling's own answer, never from a list. */
+export const stuntKindSchema = z.enum(["trip", "blind", "entangle", "frighten", "disarm", "push", "hurt"]);
+const fightStunt = z
+  .object({
+    kind: z.literal("fight.stunt"),
+    targetId: resourceIdSchema,
+    does: stuntKindSchema,
+    touch: z.boolean(),
+    heavy: z.boolean(),
+  })
+  .strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -263,6 +275,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   placeIntroduce,
   planCreate,
   planChange,
+  fightStunt,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;
