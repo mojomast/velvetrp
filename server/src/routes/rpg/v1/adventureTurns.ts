@@ -59,6 +59,8 @@ import { getPromptPreset } from "../../../presets.js";
 import { adventureNarrationMessages, conversationNarrationMessages } from "../../../agent/adventurePrompt.js";
 import { storedAttemptRuling } from "../../../autonomy/attemptResolver.js";
 import { narrationDetailRequest, recordNarrationDetails } from "../../../autonomy/reconcileNarration.js";
+import { getRepositoryDatabase } from "../../../repo/repoContext.js";
+import { fatesDuringTurn } from "../../../repo/worldState/fates.js";
 import type { AttemptNarrationReceipt } from "../../../repo/index.js";
 import { buildActorStateContext, type ActorStateContext } from "../../../agent/actorStateContext.js";
 import { isRoutineObservationDeclaration } from "../../../agent/declarationAttempt.js";
@@ -513,7 +515,9 @@ function narrationReceipts(
 function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: string): string[] {
   try {
     const turn = repo.getAdventureTurn(principalId, turnId);
-    return turn && "receiptLinks" in turn ? turnChanges(narrationReceipts(repo, principalId, turn) ?? []) : [];
+    if (!turn || !("receiptLinks" in turn)) return [];
+    const fates = fatesDuringTurn(getRepositoryDatabase(), turnId);
+    return turnChanges([...(narrationReceipts(repo, principalId, turn) ?? []), { kind: "attempt", effects: fates }]);
   } catch {
     return [];
   }

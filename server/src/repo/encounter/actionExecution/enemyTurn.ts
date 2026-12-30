@@ -94,6 +94,7 @@ function recordMorale(
         visibility: "public",
         significance: "major",
       },
+      ...(npcId ? [{ kind: "npc.fate" as const, npcId, does: "yield" as const }] : []),
     );
   }
   applyWorldEffectsInTransaction(db, deps, principalId, {

@@ -37,6 +37,14 @@ const TEMPERAMENTS: ReadonlyArray<readonly [EnemyTemperament, ReadonlySet<string
   ["leader", slugs(`bandit-captain knight gladiator veteran half-red-dragon-veteran cult-fanatic`)],
 ];
 
+/** Stat blocks that are people, whom a blow by hand can knock out. The catalog does not record it either. */
+const HUMANOIDS = slugs(`acolyte archmage assassin bandit bandit-captain berserker commoner cult-fanatic cultist druid
+  gladiator guard knight mage noble priest scout spy thug tribal-warrior veteran half-red-dragon-veteran bugbear
+  deep-gnome-svirfneblin drow duergar gnoll goblin hobgoblin kobold lizardfolk merfolk orc sahuagin wereboar wererat
+  werebear weretiger werewolf`);
+export const isHumanoid = (definitionId: string): boolean =>
+  HUMANOIDS.has(definitionId.slice(definitionId.lastIndexOf(":") + 1));
+
 export function enemyTemperament(definitionId: string): EnemyTemperament {
   const slug = definitionId.slice(definitionId.lastIndexOf(":") + 1);
   return TEMPERAMENTS.find(([, members]) => members.has(slug))?.[0] ?? "brute";

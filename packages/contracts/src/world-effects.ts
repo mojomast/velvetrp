@@ -234,6 +234,20 @@ const fightStunt = z
   })
   .strict();
 
+/**
+ * What becomes of somebody beaten, bound or at the heroes' mercy. The server writes it from the ruling's own answer
+ * or from how a fight ended; no list may propose it.
+ */
+const npcFate = z
+  .object({
+    kind: z.literal("npc.fate"),
+    npcId: resourceIdSchema,
+    does: z.enum(["lay-low", "yield", "bind", "wake", "release", "take-along", "rise"]),
+    /** The hero they will remember for it. */
+    byActorId: resourceIdSchema.nullish(),
+  })
+  .strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -283,6 +297,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   planCreate,
   planChange,
   fightStunt,
+  npcFate,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

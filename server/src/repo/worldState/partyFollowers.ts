@@ -1,6 +1,7 @@
 import type DatabaseDriver from "better-sqlite3";
 import type { Clock, IdGenerator } from "../../runtime.js";
 import { createNpcPresenceRepository } from "../world/npcPresenceRepo.js";
+import { captivesAt } from "./fates.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 /** The public fact on an NPC that says whose company they keep; its value is that hero's name. */
@@ -49,7 +50,7 @@ export function followersAt(
   );
 }
 
-/** Takes the followers along when their hero travels. Runs inside the journey's own transaction. */
+/** Takes the followers, and any captives brought along, when their hero travels. Runs inside the journey's own transaction. */
 export function moveFollowersInTransaction(
   db: DatabaseDriver.Database,
   deps: { clock: Clock; ids: IdGenerator },
@@ -62,7 +63,8 @@ export function moveFollowersInTransaction(
   },
 ): void {
   const { campaignId, sessionId } = trip;
-  const followers = followersAt(db, campaignId, sessionId, trip.fromLocationId, trip.actorIds);
+  const place = [db, campaignId, sessionId, trip.fromLocationId, trip.actorIds] as const;
+  const followers = [...followersAt(...place), ...captivesAt(...place)];
   if (followers.length === 0) return;
   // Presence commands need game master authority, whoever set out on the road.
   const owner = db.prepare("SELECT owner_principal_id id FROM campaigns WHERE id=?").get(campaignId) as { id: string };

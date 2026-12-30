@@ -32,6 +32,7 @@ import {
   mayActForConsumable,
   readUseConsumableCommandResult,
 } from "./useConsumableRuntime.js";
+import { fatesOf, isHelpless } from "../worldState/fates.js";
 import { readReactionAvailability } from "./opportunityAttackRuntime.js";
 import { readReadyActions } from "./reaction/readyActionRuntime.js";
 
@@ -721,8 +722,12 @@ export function createEncounterReadRepository(
       ORDER BY persona.name COLLATE BINARY,actor.id COLLATE BINARY`,
       )
       .all(campaignId, actorId, location, sessionId, location) as Array<{ id: string; name: string }>;
+    // Whoever is out cold or tied up is in no fight; what is done to them is ruled on.
+    const fates = fatesOf(db, campaignId);
     return [
-      ...npcs.map((row) => ({ kind: "npc" as const, id: row.id, name: row.name })),
+      ...npcs
+        .filter((row) => !isHelpless(fates.get(row.id)))
+        .map((row) => ({ kind: "npc" as const, id: row.id, name: row.name })),
       ...actors.map((row) => ({ kind: "actor" as const, id: row.id, name: row.name })),
     ];
   };

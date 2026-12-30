@@ -495,7 +495,11 @@ describe("an NPC's fate needs a successful check", () => {
       expect(npcStatus(f)).toEqual([]);
       f.dice(20);
       await resolveWith(f, patch);
-      expect(npcStatus(f)).toEqual([{ status: "captured" }]);
+      // A captive of the hero's own is still in the story, so their status does not change.
+      expect(npcStatus(f)).toEqual([]);
+      expect(
+        query("SELECT 1 FROM world_facts WHERE predicate='fate' AND value_text LIKE '%held captive'"),
+      ).toHaveLength(1);
     } finally {
       f.repo.close();
     }

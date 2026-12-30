@@ -19,6 +19,7 @@ import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
 import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
 import { combatantsOf, npcBehindCombatant } from "../autopilotReadRepo.js";
 import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
+import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { createEncounterRepository } from "../encounterRepo.js";
 import { createInventoryRepository, InventoryCapacityError } from "../inventoryRepo.js";
 import { getM15ActorRevision } from "../actorResource/m15Protocol.js";
@@ -57,6 +58,20 @@ import {
   type ActivePlan,
   type PlanProgress,
 } from "./plans.js";
+import {
+  applyFate,
+  captivesAt,
+  endFate,
+  fatesOf,
+  isFateFact,
+  isHelpless,
+  isOutCold,
+  requireFree,
+  takeCaptive,
+  wakeSleepers,
+  yieldingIn,
+  type FateScope,
+} from "./fates.js";
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { publicNameOf } from "./worldStateNames.js";
 
@@ -411,6 +426,7 @@ function changePlan(scope: Scope, effect: Extract<WorldEffect, { kind: "plan.cha
     recordPlan(scope, planId, { ...progress, ...now, delay: PLAN_PACE, setbacks: plan.setbacks + 1 });
     return `${whose} suffer a setback`;
   }
+  if (fatesOf(scope.db, scope.campaignId).has(text.npcId)) reject("whoever has that plan cannot act on it now");
   const step = text.steps[plan.done]!;
   const last = plan.done + 1 === text.steps.length;
   const tell = (predicate: string, value: string, visibility: WorldVisibility) =>
@@ -613,6 +629,47 @@ const deedScope = (scope: Scope): Parameters<typeof witnessDeedInTransaction>[0]
   },
 });
 
+/** The same for the module that decides what becomes of the beaten. */
+const fateScope = (scope: Scope, now = elapsedMinutes(scope.db, scope.campaignId, scope.sessionId)): FateScope => ({
+  db: scope.db,
+  campaignId: scope.campaignId,
+  sessionId: scope.sessionId,
+  actorId: scope.actorId,
+  origin: scope.origin,
+  now,
+  nameOf: (npcId) => named(scope, "npc", npcId),
+  write: (npcId, predicate, value, visibility, major) =>
+    writeFact(scope, {
+      subjectKind: "npc",
+      subjectId: npcId,
+      predicate,
+      value,
+      visibility,
+      significance: major ? "major" : "minor",
+    }),
+  drop: (npcId, predicate) => {
+    const fact = activeFact(scope, "npc", npcId, predicate);
+    if (fact) supersede(scope, fact.factId);
+  },
+  shift: (npcId, actorId, by) => shiftAttitude(scope, { npcId, actorId, ...by }),
+  partWays: (npcId) => partWays(scope, npcId),
+  placeBeside: (npcId, actorId) => {
+    const here = actorLocation(scope, actorId);
+    const placed = scope.db
+      .prepare(
+        "SELECT 1 FROM campaign_npc_presence_v43 WHERE campaign_id=? AND session_id=? AND npc_id=? AND state='present'",
+      )
+      .get(scope.campaignId, scope.sessionId, npcId);
+    if (here && !placed) movePresence(scope, scope.sessionId, npcId, here);
+  },
+  capture: (npcId) => {
+    const { name, hidden } = named(scope, "npc", npcId);
+    setStatus(scope, "npc", npcId, "captured");
+    cascadeNpcStatus(scope, npcId, name, hidden, "captured");
+  },
+  reject,
+});
+
 /** What the committed effects show the act to have been, whatever the ruling called it. */
 function committedDeed(deed: DeedInput, applied: readonly AppliedWorldEffect[]): DeedInput {
   for (const { effect } of applied)
@@ -670,6 +727,7 @@ function evacuate(scope: Scope, locationId: string): void {
 function cascadeNpcStatus(scope: Scope, npcId: string, name: string, hidden: boolean, status: string): void {
   if (status !== "alive") {
     partWays(scope, npcId);
+    endFate(fateScope(scope), npcId);
     if (status !== "fled")
       for (const plan of activePlans(scope.db, scope.campaignId).filter((value) => value.text.npcId === npcId)) {
         endPlan(scope, plan);
@@ -815,6 +873,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     case "fact.set": {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       if (isPlanFact(effect)) reject("plans change only through plan effects");
+      if (isFateFact(effect)) reject("fates change only through fate effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       if (effect.visibility === "public" && effect.subjectKind === "campaign" && isClueFact(effect.predicate))
@@ -828,6 +887,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     case "fact.retract": {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       if (isPlanFact(effect)) reject("plans change only through plan effects");
+      if (isFateFact(effect)) reject("fates change only through fate effects");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
@@ -845,6 +905,14 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
             .get(campaignId, effect.entityKind, effect.entityId) as { status: string } | undefined
         )?.status ?? WORLD_ENTITY_STATUSES[effect.entityKind][0];
       if (current === effect.status) reject(`${effect.entityKind} already has that status`);
+      // Whoever the heroes overpower themselves is theirs to keep, question or let go.
+      if (
+        effect.entityKind === "npc" &&
+        effect.status === "captured" &&
+        scope.origin === "player-attempt" &&
+        isAutonomousCampaign(db, campaignId)
+      )
+        return takeCaptive(fateScope(scope), effect.entityId);
       setStatus(scope, effect.entityKind, effect.entityId, effect.status);
       if (effect.entityKind === "npc")
         cascadeNpcStatus(scope, effect.entityId, entity.name, entity.hidden, effect.status);
@@ -859,6 +927,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       const npc = named(scope, "npc", effect.npcId);
       const actor = named(scope, "actor", effect.actorId);
       if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
+      if (isOutCold(fatesOf(db, campaignId).get(effect.npcId))) reject("the NPC is out cold");
       if (effect.affinity === 0 && effect.trust === 0 && effect.fear === 0) reject("attitude does not change");
       shiftAttitude(scope, effect);
       return npc.hidden ? null : `${npc.name} ${feelingShift(effect, actor.name)}`;
@@ -867,6 +936,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       const npc = named(scope, "npc", effect.npcId);
       const place = effect.locationId === null ? null : named(scope, "location", effect.locationId);
       if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
+      if (scope.origin !== "gm") requireFree(fateScope(scope), effect.npcId);
       movePresence(scope, scope.sessionId, effect.npcId, effect.locationId);
       if (npc.hidden) return null;
       return place && !place.hidden ? `${npc.name} moves to ${place.name}` : `${npc.name} leaves`;
@@ -880,10 +950,14 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (here === null || !isPresentAt(scope, effect.npcId, here)) reject("NPC is not at the character's location");
       if (activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name)
         reject("the NPC already travels with the character");
+      // Whoever cannot refuse has not agreed to anything either.
+      if (isHelpless(fatesOf(db, campaignId).get(effect.npcId)))
+        return applyFate(fateScope(scope), { kind: "npc.fate", npcId: effect.npcId, does: "take-along" });
       if (regardFor(db, campaignId, effect.npcId, actorId) <= TRUST_TO_LEAVE)
         reject("the NPC does not trust the character", `${npc.name} does not trust ${actor.name} enough to come along`);
       if (followersOf(db, campaignId).length >= MAX_FOLLOWERS)
         reject("the party has enough followers", `${npc.name} stays behind; the party is already large`);
+      applyFate(fateScope(scope), { kind: "npc.fate", npcId: effect.npcId, does: "rise" });
       writeFact(scope, {
         subjectKind: "npc",
         subjectId: effect.npcId,
@@ -1032,6 +1106,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       const location = actorLocation(scope, actorId);
       if (location === null || !isPresentAt(scope, effect.npcId, location))
         reject("NPC is not at the character's location");
+      requireFree(fateScope(scope), effect.npcId);
+      applyFate(fateScope(scope), { kind: "npc.fate", npcId: effect.npcId, does: "rise" });
       partWays(scope, effect.npcId);
       encounters(scope).initiateCombatFromTarget(gmPrincipal(scope), {
         campaignId,
@@ -1043,6 +1119,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       });
       return npc.hidden ? null : `Combat begins with ${npc.name}`;
     }
+    case "npc.fate":
+      return applyFate(fateScope(scope), effect);
     case "fight.stunt":
       return performStunt(scope, effect);
     case "encounter.end": {
@@ -1054,10 +1132,15 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         )
         .get(campaignId, scope.sessionId) as { id: string; revision: number } | undefined;
       if (!encounter) return reject("there is no active encounter");
+      const yielding =
+        effect.reason === "surrender" && scope.origin === "player-attempt"
+          ? yieldingIn(db, campaignId, encounter.id, declarationOf(db, scope.sourceId))
+          : [];
       encounters(scope).endCombat(gmPrincipal(scope), encounter.id, {
         expectedRevision: encounter.revision,
         idempotencyKey: `fx:${newId(scope.deps)}`,
       });
+      for (const npcId of yielding) applyFate(fateScope(scope), { kind: "npc.fate", npcId, does: "yield" });
       return `The fight ends (${effect.reason})`;
     }
   }
@@ -1376,6 +1459,7 @@ function sell(scope: Scope, effect: { itemId: string; quantity: number; npcId: s
     const here = actorLocation(scope, actorId);
     if (!isNpcAlive(db, campaignId, effect.npcId) || !here || !isPresentAt(scope, effect.npcId, here))
       reject("the buyer is not here", kept);
+    if (isHelpless(fatesOf(db, campaignId).get(effect.npcId))) reject("the buyer is in no state to trade", kept);
     if (regardFor(db, campaignId, effect.npcId, actorId) <= TRUST_TO_LEAVE)
       reject(
         "the buyer refuses to deal with the character",
@@ -1471,7 +1555,8 @@ function introduceNpc(scope: Scope, effect: Extract<WorldEffect, { kind: "npc.in
     if (!isNpcAlive(db, campaignId, known.id))
       return reject("that person cannot appear here", `${known.name} is gone and cannot be here`);
     if (isPresentAt(scope, known.id, here)) return reject("that person is already here");
-    if (!known.improvised) return reject("that person is somewhere else", `${known.name} is not here`);
+    if (!known.improvised || isHelpless(fatesOf(db, campaignId).get(known.id)))
+      return reject("that person is somewhere else", `${known.name} is not here`);
     movePresence(scope, sessionId, known.id, here);
     return `${known.name} is here`;
   }
@@ -1575,7 +1660,10 @@ function travel(scope: Scope, destination: string, near: boolean): string {
   const place = knownPlace(db, campaignId, from, destination) ?? whereaboutsOf(scope, destination);
   const here = named(scope, "location", from).name;
   const lost = `${name} finds no way there and is still at ${here}`;
-  const followers = followersAt(db, campaignId, sessionId, from, party)
+  const followers = [
+    ...followersAt(db, campaignId, sessionId, from, party),
+    ...captivesAt(db, campaignId, sessionId, from, party),
+  ]
     .filter((follower) => !named(scope, "npc", follower.id).hidden)
     .map((follower) => follower.name);
   let arrived: string;
@@ -1728,7 +1816,8 @@ function inOrder(effects: readonly WorldEffect[]): WorldEffect[] {
   const newcomers = effects.some((effect) => effect.kind === "npc.introduce");
   const rank = (effect: WorldEffect): number => {
     if (effect.kind === "npc.introduce") return joining.has(refSlug(effect.name)) ? 0 : 4;
-    if (effect.kind === "npc.join") return 1;
+    // Whoever is taken along, or left behind, is so before the party sets off.
+    if (effect.kind === "npc.join" || effect.kind === "npc.fate") return 1;
     if (effect.kind === "place.introduce") return 2;
     return effect.kind === "party.travel" && newcomers ? 3 : 5;
   };
@@ -1893,6 +1982,8 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
       if (event.visibility === "gm") for (const entry of applied.slice(from)) entry.summary = null;
     }
     if (toMinutes > fromMinutes) {
+      for (const { npcId, summary } of wakeSleepers(fateScope(scope, toMinutes)))
+        applied.push({ effect: { kind: "npc.fate", npcId, does: "wake" }, summary });
       for (const { summary, npcId, actorId } of spreadNewsInTransaction(deedScope(scope)))
         applied.push({
           effect: { kind: "npc.attitude", npcId, actorId, affinity: 0, trust: 0, fear: 0 },
