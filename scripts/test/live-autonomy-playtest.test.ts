@@ -71,8 +71,9 @@ test("CLI requires exactly one explicit mode and bounds its caps", () => {
   assert.equal(parseCliArgs(["--live", "--no-judge"]).judge, false);
   assert.equal(parseCliArgs(["--dry-run"]).judge, false);
   assert.equal(parseCliArgs(["--live", "--player=story"]).player, "story");
-  assert.throws(() => parseCliArgs(["--live", "--player=me"]), /script or story/);
+  assert.throws(() => parseCliArgs(["--live", "--player=me"]), /script, story or brawler/);
   assert.throws(() => parseCliArgs(["--dry-run", "--player=story"]), /needs --live/);
+  assert.equal(parseCliArgs(["--live", "--player=brawler"]).player, "brawler");
   assert.throws(() => parseCliArgs(["--dry-run", "--turns=201"]), /integer 1..200/);
   assert.throws(() => parseCliArgs(["--dry-run", "--turns=0"]), /integer 1..200/);
   assert.throws(() => parseCliArgs(["--dry-run", "--turns=abc"]), /integer 1..200/);
