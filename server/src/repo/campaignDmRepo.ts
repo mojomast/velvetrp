@@ -1,4 +1,5 @@
 import { heroesTies } from "./worldState/heroGoals.js";
+import { daylightSince, worldTimeOf } from "./worldState/nightWorld.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -847,8 +848,14 @@ export function createCampaignDmRepository(
       receipts,
       transition,
       safety,
+      ...timeContext(r.campaign_id, r.session_id),
     };
   }
+  /** What both Director calls are told about the hour; empty in an assisted campaign. */
+  const timeContext = (campaignId: string, sessionId: string) => {
+    const time = worldTimeOf(db, campaignId, sessionId);
+    return time ? { time } : {};
+  };
   const narrationGuard = (r: RunRow, context: unknown) =>
     hash({
       context,
@@ -1389,6 +1396,7 @@ export function createCampaignDmRepository(
     const privateContext = {
       context,
       ...(heroes.length ? { heroes } : {}),
+      ...timeContext(c, s),
       story: graph,
       preparation: preparationContext,
       evidence,
@@ -1510,7 +1518,8 @@ export function createCampaignDmRepository(
         "INSERT INTO dm_world_time_receipts(run_id,command_key,minutes,elapsed_before,elapsed_after,occurred_at) VALUES(?,?,?,?,?,?)",
       ).run(r.run_id, key, minutes, before, after, now());
       receipt = { kind: "world-time-advanced", minutes, elapsedBefore: before, elapsedAfter: after };
-      summary = `Time passes: ${minutes} minutes elapse with no other change to the world.`;
+      const daylight = daylightSince(db, r.campaign_id, before, after);
+      summary = `Time passes: ${minutes} minutes elapse with no other change to the world.${daylight ? ` ${daylight}.` : ""}`;
     } else if (action === "materialize-location") {
       // The candidate is server-authored and bounded; the model only selected it. The free-form
       // repo re-validates the exact candidate, applies the public location + connection through

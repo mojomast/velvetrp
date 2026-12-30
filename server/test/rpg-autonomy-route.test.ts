@@ -42,7 +42,13 @@ describe("autonomy routes", () => {
         url: `/api/rpg/v1/campaigns/${f.campaign.id}/rooms/${f.session.id}/world-state`,
       });
       expect(state.statusCode).toBe(200);
-      expect(state.json()).toEqual({ facts: [], statuses: [], clocks: [], recentSummaries: [] });
+      expect(state.json()).toEqual({
+        facts: [],
+        statuses: [],
+        clocks: [],
+        recentSummaries: [],
+        time: { day: 1, clock: "08:00", words: "early morning", phase: "day" },
+      });
       const story = (campaign: string) =>
         app.inject({ method: "GET", url: `/api/rpg/v1/campaigns/${campaign}/rooms/${f.session.id}/story-so-far` });
       expect((await story(f.campaign.id)).json()).toEqual({ story: null });

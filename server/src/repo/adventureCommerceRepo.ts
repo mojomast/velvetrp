@@ -14,6 +14,8 @@ import { getM15ActorRevision, m15Authorized, type M15Dependencies } from "./acto
 import type { EconomyRepository } from "./economyRepo.js";
 import { EconomyConflictError } from "./economy/economyWriteRepo.js";
 import { shopClosedReason } from "./worldState/worldEntityStatus.js";
+import { nightPrice } from "./worldState/dayNight.js";
+import { shopShut } from "./worldState/nightWorld.js";
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 type Scope = {
@@ -34,6 +36,8 @@ type Plan = {
   priceMinorUnits: number;
   sourceRevision: number;
   expiresAt: string;
+  /** Quoted to a shut shop, at the night price. */
+  afterHours?: true;
 };
 
 export type VendorShopAssociation = {
@@ -152,6 +156,7 @@ function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{
         .get(s.campaignId, s.actorId, code) as any
     )?.value;
   for (const vendor of visibleVendors(db, s)) {
+    const shut = shopShut(db, s.campaignId, s.sessionId, vendor.shop_id);
     const stocks = db
       .prepare(
         `SELECT stock.*,policy.payout_unit_minor FROM rpg_shop_stock_v25 stock LEFT JOIN rpg_shop_buy_policies_v57 policy
@@ -208,10 +213,11 @@ function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{
               )
               .get(s.campaignId, s.actorId) as any
           )?.value ?? 1000;
+      const price = shut ? nightPrice(stock.unit_price_minor) : stock.unit_price_minor;
       if (
         stock.available_quantity > 0 &&
         stock.unit_price_minor > 0 &&
-        wallet >= stock.unit_price_minor &&
+        wallet >= price &&
         (existing || used < capacity)
       ) {
         const quoteId = `vendor-buy-quote:${sha(`${s.turnId}\0${stock.stock_id}`).slice(0, 48)}`;
@@ -222,7 +228,7 @@ function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{
           vendor.shop_id,
           s.actorId,
           1,
-          stock.unit_price_minor,
+          price,
           stock.currency_code,
           issuedAt,
           expiresAt,
@@ -235,8 +241,8 @@ function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{
             itemLabel,
             quantity: 1,
             currencyLabel,
-            priceMinorUnits: stock.unit_price_minor,
-            consequence: `Pay ${stock.unit_price_minor} ${currencyLabel} and add 1 ${itemLabel} to inventory.`,
+            priceMinorUnits: price,
+            consequence: `${shut ? "The shop is shut for the night, so knocking costs half as much again. " : ""}Pay ${price} ${currencyLabel} and add 1 ${itemLabel} to inventory.`,
             confirmationRequired: true,
           },
           plan: {
@@ -245,9 +251,10 @@ function specs(db: DatabaseDriver.Database, s: Scope, issuedAt: string): Array<{
             stockId: stock.stock_id,
             entryId: null,
             currencyCode: stock.currency_code,
-            priceMinorUnits: stock.unit_price_minor,
+            priceMinorUnits: price,
             sourceRevision: s.revision,
             expiresAt,
+            ...(shut ? { afterHours: true as const } : {}),
           },
         });
       }

@@ -942,7 +942,7 @@ export async function runAutonomyPlaytest(options: RunOptions): Promise<RunRepor
       const warned = previous?.holdReason === "attempt-stakes" ? previous : null;
       // Without a line of its own the story player falls back on the script, and the report names the persona.
       const own =
-        options.player !== "script" && !warned
+        (options.player === "story" || options.player === "brawler") && !warned
           ? await nextStoryLine(turns, askAside, options.player === "brawler").catch(() => null)
           : null;
       const persona = warned?.persona ?? (own ? STORY_PLAYER : planned.persona);

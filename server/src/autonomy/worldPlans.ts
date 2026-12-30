@@ -4,6 +4,7 @@
  */
 import { canonicalAgentJson, worldEffectSchema, type WorldEffect } from "@velvet/contracts";
 import type { AdventureAgentDependencies } from "../agent/adventureOrchestrator.js";
+import { TIME_OF_DAY_RULE } from "../agent/adventurePrompt.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "../agent/directToolReasoning.js";
 import { getPromptPreset } from "../presets.js";
 import { completeWithTransientRetry, type ProviderCompletionResult } from "../provider/index.js";
@@ -152,7 +153,7 @@ export async function thinkUpPlans(
       promptVersion: PLANS_PROMPT,
       schemaVersion: PLANS_PROMPT,
       messages: [
-        { role: "system", content: AUTHORITY },
+        { role: "system", content: state.time ? `${AUTHORITY}\n\n${TIME_OF_DAY_RULE}` : AUTHORITY },
         {
           role: "user",
           content: canonicalAgentJson({
@@ -164,6 +165,7 @@ export async function thinkUpPlans(
             heroesAreAt: context?.currentLocation?.name ?? null,
             aims: context?.actor.aims.map((aim) => aim.title) ?? [],
             world: { facts: state.facts.slice(0, 24), story: state.recentSummaries },
+            ...(state.time ? { time: state.time } : {}),
             ...(safety ? { mandatorySessionZeroSafetyPolicy: safety } : {}),
           } as never),
         },

@@ -63,6 +63,7 @@ import {
   deriveConfirmationPolicy,
   requiresConfirmationFor,
 } from "../../agent/confirmationPolicy.js";
+import { afterHoursPurchase } from "../worldState/nightWorld.js";
 import { readConsumeCandidateHealing } from "../adventureInventoryRepo.js";
 import { boundAdventureQuestReceipts } from "../quest/adventureQuestBinding.js";
 
@@ -264,8 +265,11 @@ export function createAdventureTurnWriteRepository(
         { level: CampaignAutonomyLevel } | undefined
     )?.level ?? "assisted";
   /** The confirmation fields a server-owned lane proposal must carry under the current policy. */
-  const laneConfirmation = (campaignId: string, toolName: string) =>
-    requiresConfirmationFor(confirmationCategoryFor(toolName), { autonomyLevel: autonomyLevelOf(campaignId) })
+  const laneConfirmation = (campaignId: string, toolName: string, afterHours = false) =>
+    requiresConfirmationFor(confirmationCategoryFor(toolName), {
+      autonomyLevel: autonomyLevelOf(campaignId),
+      afterHours,
+    })
       ? {
           requiresConfirmation: true,
           confirmationExpiresAt: utcIsoTimestampSchema.parse(
@@ -863,6 +867,15 @@ export function createAdventureTurnWriteRepository(
           ...(combatRevision === undefined ? {} : { combatRevision }),
           autonomousEnemy,
           autonomyLevel: autonomyLevelOf(row.campaign_id),
+          ...(input.toolName === "vendor_buy"
+            ? {
+                afterHours: afterHoursPurchase(
+                  db,
+                  row.id,
+                  String((input.arguments as Record<string, unknown>).candidateId),
+                ),
+              }
+            : {}),
           // Derived from the stored candidate, never from the proposal's arguments.
           ...(input.toolName === "inventory_item_consume"
             ? {

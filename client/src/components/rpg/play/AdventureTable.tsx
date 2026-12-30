@@ -9,6 +9,8 @@ type Props = {
   headingRef: RefObject<HTMLHeadingElement>;
   campaignName: string;
   scene: { label: string; description?: string } | null;
+  /** The day and time of day, shown under the place name. */
+  time?: ReactNode;
   role: string;
   status: string;
   view: AdventureTableView;
@@ -63,6 +65,7 @@ export function AdventureTable({
   headingRef,
   campaignName,
   scene,
+  time,
   role,
   status,
   view,
@@ -246,6 +249,7 @@ export function AdventureTable({
               <div>
                 <p className="table-eyebrow">YOUR STORY, ONE CHOICE AT A TIME</p>
                 <h2>{scene?.label ?? "Your next chapter"}</h2>
+                {time}
               </div>
               <span className="table-scene-seal" aria-hidden="true">
                 ✧

@@ -28,6 +28,7 @@ import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } fr
 import { executeActorTravelInTransaction } from "../world/actorTravelTransaction.js";
 import { companionsOf, knownPlace, locationOfActor, travellingParty, wayTo, type KnownPlace } from "./partyTravel.js";
 import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
+import { tellDaylight } from "./nightWorld.js";
 import { ACTOR_CONDITIONS, actorConditions, conditionPredicate } from "./actorCondition.js";
 import { SEVERITY_PERCENT, actorHealth, actorPurse } from "./actorPurse.js";
 import { regardFor, spreadNewsInTransaction, witnessDeedInTransaction, witnessesOf, type DeedInput } from "./deeds.js";
@@ -1790,6 +1791,7 @@ export function applyWorldEffectsInTransaction(
     };
     const applied: AppliedWorldEffect[] = [];
     const rejected: RejectedWorldEffect[] = [];
+    const began = elapsedMinutes(db, campaignId, sessionId);
     // The act itself may empty the place or take the hero elsewhere, so who is watching is settled first.
     const { deed } = input;
     const witnesses = deed ? witnessesOf(db, campaignId, sessionId, deed.actorId) : [];
@@ -1805,6 +1807,7 @@ export function applyWorldEffectsInTransaction(
       applyEach(scope, rest, applied, rejected);
       if (deed) judge(scope, committedDeed(deed, applied), witnesses, scene, applied);
     }
+    tellDaylight(db, campaignId, sessionId, began, applied);
     insertCommand(scope, origin, input.idempotencyKey, request, { applied, rejected });
     return { commandId: scope.commandId, applied, rejected, replayed: false };
   })();

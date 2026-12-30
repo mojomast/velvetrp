@@ -23,6 +23,19 @@ export const setCampaignAutonomyRequestSchema = z
   .strict();
 export type SetCampaignAutonomyRequest = z.infer<typeof setCampaignAutonomyRequestSchema>;
 
+/** The time of day in an autonomous campaign. The server works it out; nothing about it is stored. */
+export const worldTimeSchema = z
+  .object({
+    day: z.number().int().min(1),
+    /** 24-hour clock, to the quarter hour. */
+    clock: z.string(),
+    /** The same in words, such as "late evening". */
+    words: z.string(),
+    phase: z.enum(["dawn", "day", "evening", "night"]),
+  })
+  .strict();
+export type WorldTime = z.infer<typeof worldTimeSchema>;
+
 /** Player-safe projection of living world state: public names only, never identifiers of hidden things. */
 export const worldStateProjectionSchema = z
   .object({
@@ -43,6 +56,8 @@ export const worldStateProjectionSchema = z
     recentSummaries: z.array(
       z.object({ tier: z.enum(["scene", "arc"]), text: z.string(), createdAt: utcIsoTimestampSchema }).strict(),
     ),
+    /** Absent in an assisted campaign. */
+    time: worldTimeSchema.optional(),
   })
   .strict();
 export type WorldStateProjection = z.infer<typeof worldStateProjectionSchema>;

@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { daylightOfCommands } from "../../../repo/worldState/nightWorld.js";
+import { getRepositoryDatabase } from "../../../repo/repoContext.js";
 import { campaignPublicContext } from "../../../context.js";
 import {
   adventureTurnConfirmRequestSchema,
@@ -513,7 +515,16 @@ function narrationReceipts(
 function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: string): string[] {
   try {
     const turn = repo.getAdventureTurn(principalId, turnId);
-    return turn && "receiptLinks" in turn ? turnChanges(narrationReceipts(repo, principalId, turn) ?? []) : [];
+    if (!turn || !("receiptLinks" in turn)) return [];
+    const changes = turnChanges(narrationReceipts(repo, principalId, turn) ?? []);
+    // Travel and rests say nothing of the sky, so the line comes from the time they recorded.
+    const moved = turn.receiptLinks.flatMap(({ commandId }) => [
+      commandId,
+      ...(repo.getActorJourneyNarrationReceipt(principalId, turn.turnId, commandId)?.path.map((leg) => leg.commandId) ??
+        []),
+    ]);
+    const daylight = daylightOfCommands(getRepositoryDatabase(), turn.campaignId, moved);
+    return daylight ? [...changes, daylight] : changes;
   } catch {
     return [];
   }

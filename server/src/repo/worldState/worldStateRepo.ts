@@ -41,6 +41,7 @@ import {
   type WorldStateDependencies,
   type WorldTickResult,
 } from "./worldEffects.js";
+import { worldTimeOf } from "./nightWorld.js";
 
 export {
   applyWorldEffectsInTransaction,
@@ -253,6 +254,8 @@ export function createWorldStateRepository(
       throw new WorldAuthorizationError("GM authority is required");
     const all = audience === "gm" ? 1 : 0;
     const state: WorldStateProjection = { facts: [], statuses: [], clocks: [], recentSummaries: [] };
+    const time = worldTimeOf(db, campaignId, sessionId);
+    if (time) state.time = time;
     const fits = () => bytes(state) <= MAX_STATE_BYTES;
     const push = <T>(list: T[], item: T): boolean => {
       list.push(item);
