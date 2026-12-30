@@ -136,6 +136,7 @@ const timeAdvance = z.object({ kind: z.literal("time.advance"), minutes: z.numbe
 const encounterStart = z
   .object({
     kind: z.literal("encounter.start"),
+    /** The opponent; the server also puts another hero's id here when a hero turns on them. */
     npcId: resourceIdSchema,
     /** Set by the server when the character struck first: they then act first. */
     struckFirst: z.boolean().optional(),
@@ -248,6 +249,9 @@ const npcFate = z
   })
   .strict();
 
+/** Somebody standing by whom the acting character attacks in the middle of a fight. Only the server adds it. */
+const fightJoin = z.object({ kind: z.literal("fight.join"), npcId: resourceIdSchema }).strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -298,6 +302,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   planChange,
   fightStunt,
   npcFate,
+  fightJoin,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

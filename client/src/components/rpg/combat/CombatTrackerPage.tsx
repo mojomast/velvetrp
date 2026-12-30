@@ -40,6 +40,7 @@ import type {
 } from "@velvet/contracts";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, resolveCombatEnemyTurn } from "../../../api";
+import { combatantConditions } from "./combatantConditions";
 import { CombatLog } from "./CombatLog";
 import { EncounterLifecyclePanel } from "./EncounterLifecyclePanel";
 import { CombatRewards } from "./CombatRewards";
@@ -1888,14 +1889,10 @@ export function CombatTrackerPage({
                           : ""}
                       </dd>
                     </div>
-                    {(inspectedCombatant.conditions?.length ?? 0) > 0 && (
+                    {combatantConditions(inspectedCombatant).length > 0 && (
                       <div>
                         <dt>Conditions</dt>
-                        <dd>
-                          {inspectedCombatant.conditions
-                            ?.map((condition) => condition.condition.replaceAll("_", " "))
-                            .join(", ")}
-                        </dd>
+                        <dd>{combatantConditions(inspectedCombatant).join(", ")}</dd>
                       </div>
                     )}
                     {inspectedCombatant.kind === "actor" && inspectedCombatant.deathSaves && (

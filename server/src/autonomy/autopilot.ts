@@ -10,6 +10,7 @@ import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import { getM15ActorRevision } from "../repo/actorResource/m15Protocol.js";
 import * as read from "../repo/autopilotReadRepo.js";
+import { duelEnding, duelIsOver, settleDuel } from "./heroDuel.js";
 import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
 import { fallOf, laidLowIn } from "../repo/worldState/fates.js";
@@ -46,8 +47,7 @@ export function isCombatTurnOf(campaignId: string, sessionId: string, actorId: s
 export function waitingTurnHold(campaignId: string, sessionId: string, actorId: string) {
   const encounter = read.activeEncounterOf(getRepositoryDatabase(), campaignId, sessionId);
   const current = encounter?.combatants.find((value) => value.combatantId === encounter.currentCombatantId);
-  if (!current?.actorId || current.actorId === actorId || current.team !== "allies" || current.status !== "active")
-    return null;
+  if (!current?.actorId || current.actorId === actorId || current.status !== "active") return null;
   return {
     reason: "combat-waiting" as const,
     message: `It is ${current.name}'s turn in the fight, and the fight is waiting for them. Your action has not been taken.`,
@@ -82,7 +82,10 @@ function partyDefeated(combatants: readonly read.AutopilotCombatant[]): boolean 
   );
 }
 
-/** Attacks the weakest living enemy it can get to, otherwise runs toward the nearest, otherwise passes. */
+/**
+ * Plays a hero nobody is there to play: attacks the weakest opponent it can get to, otherwise runs toward the
+ * nearest, otherwise passes.
+ */
 function playAlly(
   repository: Repository,
   gm: string,
@@ -90,8 +93,9 @@ function playAlly(
   state: ReturnType<Repository["getCombatState"]>,
 ): void {
   const { encounterId, revision } = encounter;
+  const current = encounter.combatants.find((value) => value.combatantId === encounter.currentCombatantId)!;
   const foes = encounter.combatants
-    .filter((value) => value.team === "enemies" && value.status === "active")
+    .filter((value) => value.team !== current.team && value.status === "active")
     .sort((left, right) => left.hitPoints - right.hitPoints);
   const command = {
     choices: [] as [],
@@ -143,7 +147,7 @@ export function advanceCombat(
       if (!encounter) break;
       const { encounterId, revision } = encounter;
       const current = encounter.combatants.find((value) => value.combatantId === encounter.currentCombatantId);
-      if (!current || partyDefeated(encounter.combatants)) {
+      if (!current || partyDefeated(encounter.combatants) || duelIsOver(encounter.combatants)) {
         repository.endCombat(gm, encounterId, {
           expectedRevision: revision,
           idempotencyKey: `${END_KEY}${encounterId}`,
@@ -170,7 +174,6 @@ export function advanceCombat(
           !focusActorId ||
           !current.actorId ||
           current.actorId === focusActorId ||
-          current.team !== "allies" ||
           !read.isPlayableAlly(db, campaignId, sessionId, current.actorId, focusActorId)
         )
           break;
@@ -223,6 +226,8 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
   const db = getRepositoryDatabase();
   const gm = read.gmPrincipalOf(db, campaignId)!;
   const combatants = read.combatantsOf(db, encounterId);
+  const fight = { campaignId, sessionId, encounterId, idempotencyKey: `${OUTCOME_KEY}${encounterId}` };
+  if (settleDuel(repository, gm, fight, combatants)) return;
   const effects: WorldEffect[] = [];
   const defeat = partyDefeated(combatants);
   if (!defeat) claimRewards(repository, campaignId, encounterId, gm);
@@ -381,7 +386,9 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
         const beaten = combatants.filter(
           (value) => value.team === "enemies" && ["defeated", "dead"].includes(value.status),
         );
-        if (partyDefeated(combatants)) {
+        const duel = duelEnding(combatants);
+        if (duel) add(duel.line, [], duel.fell);
+        else if (partyDefeated(combatants)) {
           add("The party has been defeated.");
           if (combatants.some((value) => value.team === "allies" && ["unconscious", "stable"].includes(value.status)))
             add("Their enemies do not finish off the fallen.");

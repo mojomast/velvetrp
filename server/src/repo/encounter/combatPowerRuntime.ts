@@ -16,6 +16,7 @@ import { buildCombatCompositionPlan, type CombatantStateChange } from "./combatC
 import { executeCombatCompositionPlan } from "./combatCompositionExecutor.js";
 import { mayActForConsumable } from "./useConsumableRuntime.js";
 import { isDndCombat, readCombatTurnEconomy, consumeDndTurnCost, endDndCombatTurn } from "./combatActionPlan.js";
+import { knockedOut } from "./actionExecution/survival.js";
 import { grantTemporaryHitPoints, interruptConcentrationAfterDamage } from "./combatConditionRuntime.js";
 import { planDnd5eDyingDamage, planDnd5eHealingEndsDying } from "../../rulesets/dnd5e/conditions.js";
 import { endConcentrationOnCondition } from "./concentration/concentrationRuntime.js";
@@ -573,6 +574,8 @@ export function executeCombatPower(
           );
         }
       }
+      if (actorBacked && hp === 0)
+        statusAfter = knockedOut(db, action.campaignId, action.encounterId, target.combatant_id) ?? statusAfter;
       const concentrationCheck = interruptConcentrationAfterDamage(
         db,
         deps.ids,

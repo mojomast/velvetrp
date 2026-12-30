@@ -57,6 +57,7 @@ import {
   type PrivateGenerationDraft,
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
+import { namesNoSinglePerson } from "./crowdNames.js";
 import { appendSentences, pickVariation, type VariationPool } from "./freeformVariation.js";
 
 /** Maximum length of the player-supplied person/role phrase. */
@@ -630,7 +631,7 @@ export interface NamedNewcomer {
   about: string;
 }
 
-/** The name without its article, or null when it is a pronoun, a crowd or nothing at all. */
+/** The name without its article, or null when it is a pronoun, a crowd, a garment or nothing at all. */
 export function newcomerName(raw: string): string | null {
   const name = raw
     .replace(/\s+/g, " ")
@@ -638,7 +639,7 @@ export function newcomerName(raw: string): string | null {
     .replace(LEADING_ARTICLE, "")
     .replace(/^["'`“‘]+|["'`”’.,;:!?]+$/g, "")
     .trim();
-  return /\p{L}/u.test(name) && !NOT_A_PERSON.test(name) ? name : null;
+  return /\p{L}/u.test(name) && !NOT_A_PERSON.test(name) && !namesNoSinglePerson(name) ? name : null;
 }
 
 export interface FreeformNpcRepository {

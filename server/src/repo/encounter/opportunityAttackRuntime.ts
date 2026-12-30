@@ -20,9 +20,11 @@ import {
 } from "./combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "./damageAdjustment.js";
 import { consumeCombatMarker, hasCombatMarker } from "./combatMarkerRuntime.js";
+import { conditionsWhenStruck, woundsHamperAttack } from "./storyWounds.js";
 import { combatantArmorClass } from "./combatantArmorClass.js";
 import { EncounterConflictError } from "./encounterErrors.js";
 import { canonical, digest, recordStateEvent, sealReceipt } from "./actionExecution/shared.js";
+import { knockedOut } from "./actionExecution/survival.js";
 import { primaryAttackStep } from "./monsterTurnPlanner.js";
 import {
   claimReactionBudget,
@@ -289,9 +291,10 @@ export function resolveOpportunityAttacks(
         : null;
     const attackPlan = planDnd5eAttackConditions({
       attacker: [...conditionsFor(db, input.encounterId, reactor.combatant_id, input.round)] as ConditionId[],
-      target: [...conditionsFor(db, input.encounterId, mover.combatant_id, input.round)] as ConditionId[],
+      target: [...conditionsWhenStruck(db, input.campaignId, input.encounterId, mover, input.round)] as ConditionId[],
       kind: "melee",
       attackerExhaustion: reactor.actor_id ? readActorExhaustion(db, input.campaignId, reactor.actor_id) : 0,
+      attackerHampered: woundsHamperAttack(db, input.campaignId, reactor.actor_id),
       attackerBenefit,
       underwaterDisadvantage: underwater?.disadvantage === true,
     });
@@ -333,7 +336,7 @@ export function resolveOpportunityAttacks(
     const hp = Math.max(0, mover.hit_points - absorbed.hitPointDamage);
     const status = mover.actor_id
       ? mover.hit_points > 0 && hp === 0
-        ? "unconscious"
+        ? (knockedOut(db, input.campaignId, input.encounterId, mover.combatant_id) ?? "unconscious")
         : mover.status
       : hp === 0
         ? "defeated"

@@ -5,6 +5,7 @@ import { resolveCampaignRuleset } from "../../../rulesets/campaignBinding.js";
 import { EncounterConflictError } from "../encounterErrors.js";
 import { conditionsFor, movementDenialConditions, readActorExhaustion } from "../combatConditionRuntime.js";
 import { clearHelpedFromSource } from "../combatMarkerRuntime.js";
+import { limpingFeet } from "../storyWounds.js";
 import { clearReadyActionForCombatant, expireReadyActions } from "../reaction/readyActionRuntime.js";
 import type { PersistedCombatTurnEconomy } from "./types.js";
 
@@ -89,7 +90,7 @@ function movementAllowance(db: DatabaseDriver.Database, campaignId: string, comb
         conditionsFor(db, encounter.encounter_id, combatantId, encounter.round_number).has(condition),
       )
       ? 0
-      : allowance;
+      : limpingFeet(db, campaignId, row?.actor_id ?? null, allowance);
   } catch {
     return 0;
   }
