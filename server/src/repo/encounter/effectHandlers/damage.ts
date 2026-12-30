@@ -1,7 +1,9 @@
 import { evaluateDiceExpression } from "../../../dice.js";
+import { dnd5eRollMode } from "../../../rulesets/dnd5e/d20.js";
 import { absorbDamage } from "../combatConditionRuntime.js";
 import { EncounterConflictError } from "../encounterErrors.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "../damageAdjustment.js";
+import { storyWounds, woundsHamperAttack } from "../storyWounds.js";
 import type { EffectContext } from "./types.js";
 import { spellCasterStats, targetArmorClass, targetSaveBonus } from "./spellAttack.js";
 
@@ -16,7 +18,17 @@ export function handleDamageEffect(ctx: EffectContext, effect: any): void {
   if (dnd && action.definition.reference.kind === "spell" && (attackType !== "none" || saveType !== "none")) {
     const caster = spellCasterStats(db, action.campaignId, action.sourceActorId);
     if (!caster) throw new EncounterConflictError("spellcasting ability is unavailable");
-    const natural = deps.rng.integer(1, 21);
+    const d20 = () => deps.rng.integer(1, 21);
+    // Aiming a spell is an attack like any other to a hurt hero, or against one who cannot see it coming.
+    const mode =
+      attackType === "none"
+        ? "normal"
+        : dnd5eRollMode(
+            storyWounds(db, action.campaignId, target.actor_id).includes("blinded") ? 1 : 0,
+            woundsHamperAttack(db, action.campaignId, action.sourceActorId) ? 1 : 0,
+          );
+    const first = d20();
+    const natural = mode === "normal" ? first : (mode === "advantage" ? Math.max : Math.min)(first, d20());
     if (!Number.isInteger(natural) || natural < 1 || natural > 20)
       throw new Error("combat RNG returned an out-of-range d20");
     if (attackType !== "none") {

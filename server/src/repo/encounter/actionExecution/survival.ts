@@ -1,6 +1,7 @@
 import type DatabaseDriver from "better-sqlite3";
 import { dnd5eProficiencyBonus } from "../../../rulesets/index.js";
 import { planDnd5eDyingDamage } from "../../../rulesets/dnd5e/conditions.js";
+import { isDuel } from "../duel.js";
 
 export function survival(db: DatabaseDriver.Database, encounterId: string, combatantId: string) {
   return (
@@ -26,6 +27,17 @@ export function setSurvival(
   ON CONFLICT(encounter_id,combatant_id) DO UPDATE SET successes=excluded.successes,failures=excluded.failures,stable=excluded.stable`,
   ).run(encounterId, combatantId, successes, failures, stable ? 1 : 0);
 }
+/** Between heroes a blow that would kill or leave somebody dying only knocks them out. Null in any other fight. */
+export function knockedOut(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  encounterId: string,
+  combatantId: string,
+): "stable" | null {
+  if (!isDuel(db, campaignId, encounterId)) return null;
+  setSurvival(db, encounterId, combatantId, 0, 0, true);
+  return "stable";
+}
 /**
  * D&D actors remain targetable at zero. Dropping to zero either kills through
  * massive damage or leaves the creature dying; damage while already dying adds
@@ -39,6 +51,9 @@ export function dndDamageStatus(
   options?: Readonly<{ critical?: boolean; withinFiveFeet?: boolean }>,
 ): string {
   if (!target.actor_id) return hitPointsAfter === 0 ? "defeated" : "active";
+  const spared =
+    hitPointsAfter === 0 ? knockedOut(db, target.campaign_id, target.encounter_id, target.combatant_id) : null;
+  if (spared) return spared;
   const prior = survival(db, target.encounter_id, target.combatant_id);
   const plan = planDnd5eDyingDamage({
     actorBacked: true,

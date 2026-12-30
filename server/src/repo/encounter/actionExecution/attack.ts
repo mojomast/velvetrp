@@ -45,6 +45,7 @@ import {
   resolveCombatArmorClassBonus,
 } from "../combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "../damageAdjustment.js";
+import { conditionsWhenStruck, woundsHamperAttack } from "../storyWounds.js";
 import {
   actorStealthModifier,
   consumeCombatMarker,
@@ -356,7 +357,13 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
               hasCombatMarker(db, combatId, current.combatant_id, "hidden");
             const attackerInMelee =
               (ranged || thrown) && hostileWithinFiveFeet(db, combatId, current.combatant_id, current.team);
-            const targetConditions = conditionsFor(db, combatId, target.combatant_id, encounter.round_number);
+            const targetConditions = conditionsWhenStruck(
+              db,
+              encounter.campaign_id,
+              combatId,
+              target,
+              encounter.round_number,
+            );
             const attackPlan = planDnd5eAttackConditions({
               attacker: [...conditionsFor(db, combatId, current.combatant_id, encounter.round_number)] as ConditionId[],
               target: [...targetConditions] as ConditionId[],
@@ -365,6 +372,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
               attackerExhaustion: current.actor_id
                 ? readActorExhaustion(db, encounter.campaign_id, current.actor_id)
                 : 0,
+              attackerHampered: woundsHamperAttack(db, encounter.campaign_id, current.actor_id),
               attackerBenefit,
               attackerInMelee,
               underwaterDisadvantage: underwater?.disadvantage === true,

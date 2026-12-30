@@ -29,11 +29,18 @@ export function skirmish(
 ) {
   let ticks = 0;
   const dice = { high: false };
-  const repo = createRepository({
+  let thrown = 0;
+  const deps = {
     clock: { now: () => new Date(Date.parse(AT) + (options.ticking ? ++ticks : 0)) },
     ids: { nextId: () => `tactics-${++sequence}` },
-    rng: { integer: (min, max) => (dice.high ? max - 1 : min) },
-  });
+    rng: {
+      integer: (min: number, max: number) => {
+        if (min === 1 && max === 21) thrown += 1;
+        return dice.high ? max - 1 : min;
+      },
+    },
+  };
+  const repo = createRepository(deps);
   const campaign = repo.createCampaign(OWNER, { name: "Enemy tactics" });
   repo.installSrdStarterCatalog(OWNER);
   repo.configureSrdStarterCatalog(OWNER, campaign.id, { expectedRevision: 0, idempotencyKey: "pins" });
@@ -161,6 +168,9 @@ export function skirmish(
     combatId,
     actors,
     dice,
+    deps,
+    /** How many d20s the server has thrown so far. */
+    d20s: () => thrown,
     rows,
     hero,
     foes,

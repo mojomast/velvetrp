@@ -26,12 +26,14 @@ import {
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
 import { projectCombatLogRows, type CombatLogRow } from "./encounterRowTypes.js";
+import { storyWounds } from "./storyWounds.js";
 import { buildCombatActionPlans, isDndCombat, readCombatTurnEconomy } from "./combatActionPlan.js";
 import {
   buildUseConsumableLegalActions,
   mayActForConsumable,
   readUseConsumableCommandResult,
 } from "./useConsumableRuntime.js";
+import { fatesOf, isHelpless } from "../worldState/fates.js";
 import { readReactionAvailability } from "./opportunityAttackRuntime.js";
 import { readReadyActions } from "./reaction/readyActionRuntime.js";
 
@@ -379,6 +381,7 @@ export function createEncounterReadRepository(
           identity.kind === "actor"
             ? actorDisplayName(encounter.campaign_id, identity.actorId)
             : (storedCombatantLabel(row.stored_label) ?? enemyDisplayName(identity.template));
+        const wounds = storyWounds(db, encounter.campaign_id, row.actor_id);
         const markers = dndCombat ? combatMarkers(combatId, row.combatant_id) : [];
         return {
           ...identity,
@@ -391,6 +394,7 @@ export function createEncounterReadRepository(
                 conditions: combatConditions(combatId, row.combatant_id, encounter.round_number),
               }
             : {}),
+          ...(dndCombat && wounds.length ? { storyConditions: wounds } : {}),
           ...(markers.length ? { markers } : {}),
           status: row.status,
           ...(row.actor_id !== null && row.survival_successes !== null
@@ -721,8 +725,12 @@ export function createEncounterReadRepository(
       ORDER BY persona.name COLLATE BINARY,actor.id COLLATE BINARY`,
       )
       .all(campaignId, actorId, location, sessionId, location) as Array<{ id: string; name: string }>;
+    // Whoever is out cold or tied up is in no fight; what is done to them is ruled on.
+    const fates = fatesOf(db, campaignId);
     return [
-      ...npcs.map((row) => ({ kind: "npc" as const, id: row.id, name: row.name })),
+      ...npcs
+        .filter((row) => !isHelpless(fates.get(row.id)))
+        .map((row) => ({ kind: "npc" as const, id: row.id, name: row.name })),
       ...actors.map((row) => ({ kind: "actor" as const, id: row.id, name: row.name })),
     ];
   };

@@ -8,6 +8,7 @@ import type { WorldEffect } from "@velvet/contracts";
 import { timelineLineage, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { elapsedMinutes, isNpcAlive, sha } from "./worldEffects.js";
+import { fatesOf } from "./fates.js";
 import { followersOf } from "./partyFollowers.js";
 import { publicNameOf } from "./worldStateNames.js";
 
@@ -68,7 +69,11 @@ export function activePlans(db: DatabaseDriver.Database, campaignId: string): Ac
 /** The plan whose next step is taken now, if one is: the one that has waited longest. */
 export function duePlan(db: DatabaseDriver.Database, campaignId: string, sessionId: string): ActivePlan | null {
   if (!isAutonomousCampaign(db, campaignId)) return null;
-  const plans = activePlans(db, campaignId).filter((plan) => isNpcAlive(db, campaignId, plan.text.npcId));
+  // Whoever is out cold or a captive gets nothing done until they are free again.
+  const held = fatesOf(db, campaignId);
+  const plans = activePlans(db, campaignId).filter(
+    ({ text }) => isNpcAlive(db, campaignId, text.npcId) && !held.has(text.npcId),
+  );
   if (!plans.length) return null;
   const since = db.prepare(
     `SELECT count(*) n FROM adventure_turns turn WHERE turn.campaign_id=? AND turn.session_id=?
@@ -124,6 +129,7 @@ export function planningMaterial(db: DatabaseDriver.Database, campaignId: string
   const busy = new Set([
     ...activePlans(db, campaignId).map((plan) => plan.text.npcId),
     ...followersOf(db, campaignId).map((npc) => npc.id),
+    ...fatesOf(db, campaignId).keys(),
   ]);
   const people = db
     .prepare(

@@ -231,7 +231,7 @@ export function interruptConcentrationAfterDamage(
     )
     .get(campaignId, actor.actor_id) as { effect_id: string } | undefined;
   if (!effect) return null;
-  const forced = ["unconscious", "dead", "defeated"].includes(statusAfter);
+  const forced = ["unconscious", "stable", "dead", "defeated"].includes(statusAfter);
   if (damage <= 0 && !forced) return null;
   const constitution = db
     .prepare(

@@ -1,5 +1,6 @@
 import type DatabaseDriver from "better-sqlite3";
 import { refusalToDeal } from "./deeds.js";
+import { fatesOf, isHelpless } from "./fates.js";
 
 /**
  * Read-only status lookups over world_entity_status. A missing row means the first value of the
@@ -40,7 +41,13 @@ export function shopClosedReason(
       WHERE binding.campaign_id=? AND binding.shop_id=? AND status.status<>'alive' LIMIT 1`,
     )
     .get(campaignId, shopId) as { status: string } | undefined;
-  return unavailable ? `shop's keeper is ${unavailable.status}` : refusalToDeal(db, campaignId, shopId, actorId);
+  if (unavailable) return `shop's keeper is ${unavailable.status}`;
+  const fates = fatesOf(db, campaignId);
+  const keepers = db
+    .prepare("SELECT npc_id id FROM campaign_npc_shop_bindings_v57 WHERE campaign_id=? AND shop_id=?")
+    .all(campaignId, shopId) as { id: string }[];
+  if (keepers.some(({ id }) => isHelpless(fates.get(id)))) return "shop's keeper is in no state to trade";
+  return refusalToDeal(db, campaignId, shopId, actorId);
 }
 
 /** Whether travel may arrive at a location: only a closed location is refused; ruins stay reachable. */

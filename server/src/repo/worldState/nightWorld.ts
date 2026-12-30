@@ -6,6 +6,7 @@ import type DatabaseDriver from "better-sqlite3";
 import type { AttemptRuling, WorldEffect, WorldTime } from "@velvet/contracts";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { keepsNightHours, nightCheck, phaseLine, timeOfDay, waitMinutes } from "./dayNight.js";
+import { fatesOf } from "./fates.js";
 import { followersOf } from "./partyFollowers.js";
 import { activePlans } from "./plans.js";
 import { elapsedMinutes, type AppliedWorldEffect } from "./worldEffects.js";
@@ -48,13 +49,8 @@ export function sleepers(
   const up = new Set([
     ...followersOf(db, campaignId).map((npc) => npc.id),
     ...activePlans(db, campaignId).map((plan) => plan.text.npcId),
-    ...(
-      db
-        .prepare(
-          "SELECT entity_id id FROM world_entity_status WHERE campaign_id=? AND entity_kind='npc' AND status='captured'",
-        )
-        .all(campaignId) as { id: string }[]
-    ).map((row) => row.id),
+    // Whoever is held or beaten has a state of their own.
+    ...fatesOf(db, campaignId).keys(),
   ]);
   return new Set(npcIds.filter((id) => !up.has(id) && !keepsNightHours(...npcWords(db, campaignId, id))));
 }

@@ -14,6 +14,7 @@ import {
 } from "../observations/agentObservationPropagation.js";
 import { createAgentObservationRepository } from "../observations/agentObservationRepo.js";
 import type { Clock, IdGenerator } from "../../runtime.js";
+import { fatesOf, isOutCold } from "./fates.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 /** A judged deed. `killing` is never the model's to claim: it follows from someone actually dying. */
@@ -67,8 +68,9 @@ export const witnessesOf = (
   campaignId: string,
   sessionId: string,
   actorId: string,
-): string[] =>
-  (
+): string[] => {
+  const fates = fatesOf(db, campaignId);
+  return (
     db
       .prepare(
         `SELECT presence.npc_id id FROM campaign_npc_presence_v43 presence
@@ -79,7 +81,8 @@ export const witnessesOf = (
         ORDER BY presence.npc_id LIMIT ?`,
       )
       .all(actorId, campaignId, sessionId, MAX_LISTENERS) as { id: string }[]
-  ).map((row) => row.id);
+  ).flatMap(({ id }) => (isOutCold(fates.get(id)) ? [] : [id]));
+};
 
 const factionsOf = (db: DatabaseDriver.Database, campaignId: string, npcId: string): string[] =>
   (
@@ -365,7 +368,8 @@ export function spreadNewsInTransaction(
   );
   const observations = createAgentObservationRepository(db, scope.deps);
   const heard: { summary: string | null; npcId: string; actorId: string }[] = [];
-  for (const { id: npcId } of listeners)
+  const fates = fatesOf(db, campaignId);
+  for (const { id: npcId } of listeners.filter(({ id }) => !isOutCold(fates.get(id))))
     for (const item of news) {
       const { hop } = knows.get(campaignId, npcId, item.id) as { hop: number | null };
       // Whoever was there made up their mind on the spot.

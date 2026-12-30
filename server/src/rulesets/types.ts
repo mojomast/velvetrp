@@ -215,6 +215,8 @@ export type AttackConditionInput = Readonly<{
   longRange?: boolean;
   /** Exhaustion level 3+ imposes disadvantage on attack rolls. */
   attackerExhaustion?: number;
+  /** Trouble outside the SRD conditions, such as an injured arm, that imposes disadvantage. */
+  attackerHampered?: boolean;
   /** Help or hidden grants advantage on the next attack roll. */
   attackerBenefit?: boolean;
   /** A ranged attack made while a hostile is within 5 feet has disadvantage. */

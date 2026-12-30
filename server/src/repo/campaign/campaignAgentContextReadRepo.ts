@@ -5,6 +5,7 @@ import { CAMPAIGN_COMPANION_CONTEXT_SUPPORTED } from "../../context.js";
 import { buildCombatActionPlans } from "../encounter/combatActionPlan.js";
 import { createNpcPresenceReadRepository } from "../world/npcPresenceReadRepo.js";
 import { createCampaignRoomSessionLifecycleRepository } from "./campaignRoomSessionLifecycleRepo.js";
+import { fatesOf, fateWords } from "../worldState/fates.js";
 import { createHash } from "node:crypto";
 import { createCampaignPlayReadRepository } from "./campaignPlayReadRepo.js";
 import { resolveCampaignRuleset } from "../../rulesets/index.js";
@@ -277,6 +278,7 @@ export function createCampaignAgentContextReadRepository(
           ORDER BY presence.npc_id COLLATE BINARY`,
           )
           .all(campaign, sessionId, audience.kind) as PresentNpcRow[];
+        const fates = fatesOf(db, campaign);
         for (const row of presentNpcs) {
           const publicState = npcPublicStateHttpSchema.parse(
             row.public_state_json ? (JSON.parse(row.public_state_json) as unknown) : { name: row.public_name },
@@ -288,7 +290,9 @@ export function createCampaignAgentContextReadRepository(
               row.location_id !== null &&
               principalVisibleLocationIds.has(row.location_id));
           visibleCast.push(
-            `${publicState.name}${locationVisible && row.location_name ? ` at ${row.location_name}` : ""}.`,
+            `${publicState.name}${locationVisible && row.location_name ? ` at ${row.location_name}` : ""}${
+              fates.has(row.npc_id) ? ` (${fateWords(fates.get(row.npc_id)!)})` : ""
+            }.`,
           );
         }
       }

@@ -136,6 +136,30 @@ describe("people", () => {
   }, 90_000);
 });
 
+describe("crowds", () => {
+  it("are never one person, whether the ruling, an effect or the player names them", async () => {
+    const f = await start();
+    const before = f.here();
+    await f.act("I shoulder past them", [meet("onlookers", "A dozen idlers"), meet("apron")], {
+      scene: {
+        endsAt: null,
+        people: [
+          { name: "crew", about: "Six tired hands" },
+          { name: "Orla", about: "Their boss" },
+        ],
+      },
+    });
+    expect(f.last().rejected.map((entry) => entry.reason)).toEqual([
+      expect.stringMatching(/not somebody/),
+      expect.stringMatching(/not somebody/),
+    ]);
+    expect(f.here().sort()).toEqual([...before, "Orla"].sort());
+    await f.act("I greet the guards", []);
+    expect(f.here().sort()).toEqual([...before, "Orla"].sort());
+    await f.game.app.close();
+  }, 60_000);
+});
+
 describe("places", () => {
   it("puts a place on the map without going there, minutes away, with a way back", async () => {
     const f = await start();
@@ -370,5 +394,13 @@ it("reads names forgivingly and never takes a question for a person", () => {
     expect(refSlug(same)).toBe("yard-foreman");
   expect(newcomerName(" the “yard foreman”. ")).toBe("yard foreman");
   for (const nobody of ["me", "someone", "the crowd", "...", ""]) expect(newcomerName(nobody)).toBeNull();
+  for (const several of ["apron", "crew", "The Others", "onlookers", "guards", "Town Guards", "guards at the gate"])
+    expect(newcomerName(several), several).toBeNull();
+  for (const several of ["a group of sailors", "two old watchmen", "night watch", "dock-hands", "the rest"])
+    expect(newcomerName(several), several).toBeNull();
+  for (const one of ["Halloway", "Silas", "John Masters", "Miss Rivers", "Carmen", "crew boss", "guard captain"])
+    expect(newcomerName(one), one).toBe(one);
+  for (const one of ["captain of the guards", "man in the apron", "hostess", "one of the guards", "Mask"])
+    expect(newcomerName(one), one).toBe(one);
   expect(parseFreeformNpcAddress("I ask who keeps the cask count").ok).toBe(false);
 });

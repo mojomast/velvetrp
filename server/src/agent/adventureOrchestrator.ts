@@ -90,6 +90,7 @@ import {
   isRoutineObservationDeclaration,
   statesConcreteAction,
 } from "./declarationAttempt.js";
+import { namesNoSinglePerson } from "../repo/freeform/crowdNames.js";
 import { travellingParty } from "../repo/worldState/partyTravel.js";
 import { afterHoursPurchase } from "../repo/worldState/nightWorld.js";
 import {
@@ -867,7 +868,12 @@ function privateTurn(repository: Repository, turnId: string): PrivateAdventureTu
 export type CombatDeclarationResult =
   | { status: "no-target" }
   | { status: "started" }
-  | { status: "refused"; targetName: string; code: CombatInitiationFailureCode | "COMBAT_INITIATION_UNEXPECTED" };
+  | {
+      status: "refused";
+      targetName: string;
+      code: CombatInitiationFailureCode | "COMBAT_INITIATION_UNEXPECTED";
+      why?: string;
+    };
 
 /**
  * Materializes and starts combat for one original player declaration that attacks a visible
@@ -891,14 +897,18 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
     return { status: "no-target" };
   }
   if (!target) return { status: "no-target" };
+  const autonomous = isAutonomousCampaign(repository, turn.campaignId);
+  const duel = autonomous && target.kind === "actor" ? startDuelFromDeclaration(repository, turn, target) : null;
+  if (duel?.status === "refused") return duel;
   try {
-    repository.initiateCombatFromTarget(turn.principalId, {
-      campaignId: turn.campaignId,
-      sessionId: turn.sessionId,
-      actorId: turn.actorId,
-      target: target.kind === "npc" ? { kind: "npc", npcId: target.id } : { kind: "actor", actorId: target.id },
-      idempotencyKey: key("initiate-combat", turn.turnId, target.kind, target.id),
-    });
+    if (!duel)
+      repository.initiateCombatFromTarget(turn.principalId, {
+        campaignId: turn.campaignId,
+        sessionId: turn.sessionId,
+        actorId: turn.actorId,
+        target: target.kind === "npc" ? { kind: "npc", npcId: target.id } : { kind: "actor", actorId: target.id },
+        idempotencyKey: key("initiate-combat", turn.turnId, target.kind, target.id),
+      });
   } catch (error) {
     return {
       status: "refused",
@@ -906,7 +916,7 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
       code: error instanceof CombatInitiationError ? error.code : "COMBAT_INITIATION_UNEXPECTED",
     };
   }
-  if (target.kind === "npc" && isAutonomousCampaign(repository, turn.campaignId))
+  if (autonomous)
     try {
       // Whoever is there sees who struck first.
       repository.applyWorldEffects(turn.principalId, {
@@ -916,13 +926,44 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
         origin: "combat",
         sourceId: turn.turnId,
         idempotencyKey: key("attack-witnessed", turn.turnId),
-        effects: [],
-        deed: { actorId: turn.actorId, kind: "violence", npcId: target.id },
+        // Whoever had given up fights again.
+        effects: target.kind === "npc" ? [{ kind: "npc.fate", npcId: target.id, does: "rise" }] : [],
+        deed: { actorId: turn.actorId, kind: "violence", npcId: target.kind === "npc" ? target.id : null },
       });
     } catch {
       // The fight stands even if nobody could be told of it.
     }
   return { status: "started" };
+}
+
+/** A hero turns on another: the same duel an improvised act would start, remembered in the same way. */
+function startDuelFromDeclaration(
+  repository: Repository,
+  turn: PrivateAdventureTurn,
+  target: { id: string; name: string },
+): CombatDeclarationResult {
+  const refused = (why?: string): CombatDeclarationResult => ({
+    status: "refused",
+    targetName: target.name,
+    code: "COMBAT_INITIATION_UNEXPECTED",
+    ...(why ? { why } : {}),
+  });
+  try {
+    const { applied, rejected } = repository.applyWorldEffects(turn.principalId, {
+      campaignId: turn.campaignId,
+      sessionId: turn.sessionId,
+      actorId: turn.actorId,
+      origin: "combat",
+      sourceId: turn.turnId,
+      idempotencyKey: key("initiate-duel", turn.turnId, target.id),
+      effects: [{ kind: "encounter.start", npcId: target.id, struckFirst: true }],
+    });
+    return applied.some(({ effect }) => effect.kind === "encounter.start")
+      ? { status: "started" }
+      : refused(rejected[0]?.playerNotice);
+  } catch {
+    return refused();
+  }
 }
 
 /** A question, speech or a look around takes nobody's turn. */
@@ -940,6 +981,13 @@ function waitingResult(repository: Repository, turn: PrivateAdventureTurn): Adve
 /** Player-readable hold for a refused attack; never echoes internal error text. */
 function combatRefusedHold(refusal: Extract<CombatDeclarationResult, { status: "refused" }>): AdventureHold {
   const name = refusal.targetName;
+  if (refusal.why)
+    return {
+      reason: "combat-refused",
+      message: `Your attack on ${name} did not start a fight. ${refusal.why.replace(/[.]*$/u, ".")}`,
+      suggestedNextStep: "Try something else",
+      suggestedCandidateId: null,
+    };
   const [why, next] =
     refusal.code === "COMBAT_INITIATION_ACTIVE_ENCOUNTER"
       ? ["another fight is already under way", "Finish the current fight first"]
@@ -1022,6 +1070,8 @@ function resolveUnknownPersonDeclaration(
     classification.intent === "materialize-npc" ||
     (classification.intent === "none" && classification.reason === "current-location-unmapped");
   if (!namesUnknownPerson) return null;
+  // Nobody can be the one person called "guards"; whoever steps forward is for the ruling to say.
+  if (autonomous && classification.npcName && namesNoSinglePerson(classification.npcName)) return null;
   let materializedName: string | null = null;
   if (classification.intent === "materialize-npc") {
     try {

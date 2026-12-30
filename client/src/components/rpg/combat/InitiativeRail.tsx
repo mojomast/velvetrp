@@ -1,4 +1,5 @@
 import type { CombatReadResponse, CombatState } from "@velvet/contracts";
+import { combatantConditions } from "./combatantConditions";
 
 type Combatant = CombatReadResponse["combatants"][number] | CombatState["combatants"][number];
 
@@ -20,12 +21,10 @@ function combatantLabel(combatant: Combatant, index: number): string {
       ? `, ${combatant.deathSaves.successes} death save successes and ${combatant.deathSaves.failures} failures`
       : "";
   const temporaryHitPoints = combatant.temporaryHitPoints ?? 0;
-  const conditions = combatant.conditions ?? [];
+  const conditions = combatantConditions(combatant);
   const markers = combatant.markers ?? [];
   const temporary = temporaryHitPoints > 0 ? `, ${temporaryHitPoints} temporary hit points` : "";
-  const conditionText = conditions.length
-    ? `, conditions: ${conditions.map((condition) => condition.condition).join(", ")}`
-    : "";
+  const conditionText = conditions.length ? `, conditions: ${conditions.join(", ")}` : "";
   const markerText = markers.length ? `, benefits: ${markers.join(", ")}` : "";
   return `${identity}, ${combatant.status}, ${combatant.hitPoints} of ${combatant.maximumHitPoints} hit points${temporary}${conditionText}${markerText}${saves}`;
 }

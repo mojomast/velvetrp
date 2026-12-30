@@ -19,6 +19,7 @@ import { actorIdSchema } from "./rpg-characters.js";
 import { diceRollResultSchema } from "./rpg-dice.js";
 import { inventoryEntryIdSchema } from "./inventory.js";
 import { mapPointSchema } from "./tactical-map.js";
+import { actorConditionSchema } from "./world-effects.js";
 
 export const encounterNameSchema = z.string().trim().min(1).max(200);
 
@@ -215,6 +216,8 @@ export const combatantStateSchema = z.discriminatedUnion("kind", [
       maximumHitPoints: z.number().int().min(1).max(1_000_000),
       temporaryHitPoints: z.number().int().min(0).max(1_000_000).optional(),
       conditions: z.array(combatConditionPublicSchema).max(10).optional(),
+      /** Lasting trouble from the story that weighs on this hero's fighting. */
+      storyConditions: z.array(actorConditionSchema).max(actorConditionSchema.options.length).optional(),
       markers: z
         .array(z.enum(["helped", "hidden"]))
         .max(2)
