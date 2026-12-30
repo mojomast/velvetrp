@@ -409,6 +409,23 @@ describe("tricks in combat", () => {
     expect([await again(), await again()]).toEqual(["normal", "disadvantage"]);
   }, 60_000);
 
+  it("is no harder than medium against ordinary people, and a strange name means whoever is closest", async () => {
+    const f = await fixture();
+    f.fight();
+    const value = ruling({
+      kind: "check",
+      check: { ...throwIt, difficulty: "hard" },
+      stunt: { ...sand, target: "Cinder" },
+    });
+    await orchestrateAdventureTurn(
+      f.repo,
+      f.turn("I fling ash at Cinder.").turnId,
+      scripted(f, { ruling: value }).dependencies,
+    );
+    const [hob] = query<{ id: string }>("SELECT combatant_id id FROM combatant WHERE combatant_kind='enemy'");
+    expect(stored().ruling).toMatchObject({ check: { difficulty: "medium" }, stunt: { target: hob!.id } });
+  });
+
   it("is refused without costing the action when it cannot be done", async () => {
     const f = await fixture();
     f.fight();

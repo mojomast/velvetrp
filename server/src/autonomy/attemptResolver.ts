@@ -313,7 +313,7 @@ const TOOL_PARAMETERS = {
 const COMBAT_AUTHORITY = [
   "COMBAT TURN: the acting character is in a fight and this declaration is their action. Anything improvised is allowed: using the scene, tricks, pleading, talking the enemy down, escaping.",
   "Any ruling except conversation, impossible and clarify uses up the action and ends the turn. Plain talk that tries to change nothing is conversation.",
-  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: tripping a clumsy guard is easy, blinding something without eyes is impossible. reach says who can be touched or thrown at this turn. Say what the trick does only in stunt, never as a fact as well.",
+  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: easy against somebody clumsy, on the ground or busy with someone else, medium against most, hard only against the truly formidable; blinding something without eyes is impossible. Several moves in one sentence are one trick and make it no harder. reach says who can be touched or thrown at this turn. Say what the trick does only in stunt, never as a fact as well.",
   "The server alone decides how badly a fighting enemy is hurt and whether they fall. Ordinary attacks, grapples and shoves are exact combat actions, not rulings; swinging a weapon or a chair at somebody is an ordinary attack.",
   'To stop the fight use {"kind":"encounter.end","reason":"surrender|parley|flee"}. It is honoured only in effectsOnSuccess of a check.',
 ].join("\n\n");
@@ -540,7 +540,10 @@ export function fitStunt(turn: PrivateAdventureTurn, ruling: AttemptRuling, canR
   const target =
     foes.find((value) => value.combatantId === stunt.target || refSlug(value.name) === wanted) ??
     foes.find((value) => refSlug(value.name).includes(wanted) || wanted.includes(refSlug(value.name))) ??
-    (foes.length === 1 ? foes[0] : undefined);
+    // A nickname nobody knows ("Cinder" for a beetle) means whoever is closest, unless it names a friend.
+    (encounter.combatants.some((value) => value.team === current.team && refSlug(value.name).includes(wanted))
+      ? undefined
+      : (foes.find((value) => positionOf(turn.campaignId, encounter.encounterId, current, value).canTouch) ?? foes[0]));
   if (!target) return without;
   const position = positionOf(turn.campaignId, encounter.encounterId, current, target);
   const refused = (reason: string): AttemptRuling => ({
@@ -559,16 +562,27 @@ export function fitStunt(turn: PrivateAdventureTurn, ruling: AttemptRuling, canR
     ruling.check ??
     (canRoll ? { ...STUNT_CHECKS[stunt.does], difficulty: "medium" as const, mode: "normal" as const } : null);
   if (!check) return without;
+  const heavy = stunt.does === "hurt" && stunt.heavy && HARD.includes(check.difficulty);
   const seen = knowsTrick(db, encounter.encounterId, target.combatantId, stunt.does);
   const mode = !seen ? check.mode : check.mode === "advantage" ? "normal" : "disadvantage";
-  const hard = ["hard", "very-hard", "nearly-impossible"].includes(check.difficulty);
   return {
     ...ruling,
     kind: "check",
-    check: { ...check, mode },
-    stunt: { ...stunt, target: target.combatantId, heavy: stunt.does === "hurt" && stunt.heavy && hard },
+    check: { ...check, mode, difficulty: fairDifficulty(check.difficulty, heavy, target.maximumHitPoints) },
+    stunt: { ...stunt, target: target.combatantId, heavy },
   };
 }
+
+type Difficulty = NonNullable<AttemptRuling["check"]>["difficulty"];
+const HARD: readonly Difficulty[] = ["hard", "very-hard", "nearly-impossible"];
+/** From here on an opponent is more than a match for an ordinary trick. */
+const FORMIDABLE_HIT_POINTS = 45;
+/**
+ * A trick has to be worth trying beside a plain attack, which most often hits. So one the ruling merely called hard is
+ * medium, unless it would crush somebody or the opponent is formidable. Anything called harder still stays that way.
+ */
+const fairDifficulty = (difficulty: Difficulty, heavy: boolean, targetHitPoints: number): Difficulty =>
+  difficulty === "hard" && !heavy && targetHitPoints < FORMIDABLE_HIT_POINTS ? "medium" : difficulty;
 
 const FATES = new Set(["dead", "captured", "fled"]);
 
@@ -602,7 +616,7 @@ export function fitViolence(
     ruling.check ??
     (canRoll ? { ...STUNT_CHECKS[stunt.does], difficulty: "medium" as const, mode: "normal" as const } : null);
   if (!check) return without;
-  const hard = ["hard", "very-hard", "nearly-impossible"].includes(check.difficulty);
+  const heavy = stunt.does === "hurt" && stunt.heavy && HARD.includes(check.difficulty);
   const settles = (effect: WorldEffect) =>
     effect.kind === "entity.status" &&
     effect.entityKind === "npc" &&
@@ -618,11 +632,11 @@ export function fitViolence(
   return {
     ...ruling,
     kind: "check",
-    check,
+    check: over ? check : { ...check, difficulty: fairDifficulty(check.difficulty, heavy, 0) },
     deed: { ...ruling.deed, npcId: victim.id },
     effectsOnSuccess: over ? ruling.effectsOnSuccess : fought(ruling.effectsOnSuccess),
     effectsOnFailure: fought(ruling.effectsOnFailure),
-    stunt: over ? null : { ...stunt, heavy: stunt.does === "hurt" && stunt.heavy && hard },
+    stunt: over ? null : { ...stunt, heavy },
   };
 }
 
