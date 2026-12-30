@@ -24,7 +24,11 @@ import {
   type ProviderCompletionResult,
 } from "../server/src/provider/index.js";
 import { runSintermarkBuildIntoCampaign } from "../server/src/quickstart/sintermarkBuilder.js";
-import { SINTERMARK_HEROES, SINTERMARK_HERO_PROFILES, type HeroSpec } from "../server/src/quickstart/sintermarkParty.js";
+import {
+  SINTERMARK_HEROES,
+  SINTERMARK_HERO_PROFILES,
+  type HeroSpec,
+} from "../server/src/quickstart/sintermarkParty.js";
 import * as autopilotRead from "../server/src/repo/autopilotReadRepo.js";
 import { closeRepo, createRepository } from "../server/src/repo/index.js";
 import { getRepositoryDatabase } from "../server/src/repo/repoContext.js";
@@ -235,7 +239,9 @@ async function main(): Promise<void> {
       )?.name as string;
     const get = async (url: string, seat?: Seat) => {
       const response = await app.inject({ method: "GET", url, ...(seat ? { headers: { cookie: seat.cookie } } : {}) });
-      return response.statusCode === 200 ? response.json() : { failed: response.statusCode, body: response.body.slice(0, 300) };
+      return response.statusCode === 200
+        ? response.json()
+        : { failed: response.statusCode, body: response.body.slice(0, 300) };
     };
     const room = `/api/rpg/v1/campaigns/${campaignId}/rooms/${sessionId}`;
     const fightNow = () => {
@@ -245,7 +251,10 @@ async function main(): Promise<void> {
     };
     const heroesNow = () =>
       seats.map((seat) => {
-        const health = one("SELECT current,max FROM rpg_actor_resources WHERE actor_id=? AND name='health'", seat.actorId);
+        const health = one(
+          "SELECT current,max FROM rpg_actor_resources WHERE actor_id=? AND name='health'",
+          seat.actorId,
+        );
         return { key: seat.key, place: placeOf(seat), health: health?.current, max: health?.max };
       });
 
@@ -339,7 +348,9 @@ async function main(): Promise<void> {
         tokens: count.tokens - before.tokens,
       };
       turns.push(record);
-      process.stdout.write(`${record.index} ${seat.key} [${kind}] ${declaration}\n   -> ${record.narration.slice(0, 200)}\n`);
+      process.stdout.write(
+        `${record.index} ${seat.key} [${kind}] ${declaration}\n   -> ${record.narration.slice(0, 200)}\n`,
+      );
       return record;
     };
 
@@ -348,7 +359,9 @@ async function main(): Promise<void> {
       const spec = SEATS.find((value) => value.key === seat.key)!;
       const nameOf = (key: string) => SEATS.find((value) => value.key === key)!.name;
       const fight = fightNow();
-      const seen = turns.slice(-9).map((t) => `${nameOf(t.seat)}: ${t.declaration}\nGAME: ${t.narration || "(nothing)"}`);
+      const seen = turns
+        .slice(-9)
+        .map((t) => `${nameOf(t.seat)}: ${t.declaration}\nGAME: ${t.narration || "(nothing)"}`);
       try {
         const { message } = await complete({
           provider: { ...settings, requestTimeoutSeconds: 120, samplers: { ...settings.samplers, maxTokens: 6_000 } },
@@ -398,7 +411,9 @@ async function main(): Promise<void> {
         const fight = fightNow();
         if (!fight) return;
         const current = fight.state.combatants.find((c: any) => c.combatantId === fight.state.currentCombatant) as any;
-        const seat = seats.find((value) => value.actorId === current?.actorId) ?? seats.find((s) => fight.state.combatants.some((c: any) => c.actorId === s.actorId))!;
+        const seat =
+          seats.find((value) => value.actorId === current?.actorId) ??
+          seats.find((s) => fight.state.combatants.some((c: any) => c.actorId === s.actorId))!;
         const at = used.get(seat.key) ?? 0;
         used.set(seat.key, at + 1);
         const briefs = FIGHT_BRIEFS[seat.key];
@@ -413,11 +428,18 @@ async function main(): Promise<void> {
       const seat = seatOf(beat.who);
       const record = await play(seat, await line(seat, beat.intent, beat.line), "beat", beat.intent);
       if (record.hold === "attempt-stakes" || record.hold === "combat-waiting")
-        await play(seat, record.hold === "attempt-stakes" ? "Go ahead, I accept the risk." : await line(seat, beat.intent, beat.line), "beat", beat.intent);
+        await play(
+          seat,
+          record.hold === "attempt-stakes" ? "Go ahead, I accept the risk." : await line(seat, beat.intent, beat.line),
+          "beat",
+          beat.intent,
+        );
       if (beat.to && !fightNow())
         for (const key of [beat.who, ...(beat.with ?? [])]) {
           const other = seatOf(key);
           if (placeOf(other) !== beat.to) await play(other, `I go to ${beat.to}.`, "follow", null);
+          for (let leg = 0; leg < 4 && placeOf(other) !== beat.to && !fightNow(); leg += 1)
+            await play(other, "Continue journey", "follow", null);
           if (fightNow()) await finishFight();
         }
     }
@@ -435,10 +457,14 @@ async function main(): Promise<void> {
       facts,
       npcs,
       relationships: db.prepare("SELECT * FROM campaign_npc_relationships_v32 WHERE campaign_id=?").all(campaignId),
-      places: db.prepare("SELECT location_id id,public_name name FROM campaign_locations_v28 WHERE campaign_id=?").all(campaignId),
+      places: db
+        .prepare("SELECT location_id id,public_name name FROM campaign_locations_v28 WHERE campaign_id=?")
+        .all(campaignId),
     };
     await writeFile(`${out}.json`, JSON.stringify(report), { mode: 0o600 });
-    process.stdout.write(`played ${turns.length} turns, ${count.calls} calls, ${count.tokens} tokens, ${errors.length} errors\n`);
+    process.stdout.write(
+      `played ${turns.length} turns, ${count.calls} calls, ${count.tokens} tokens, ${errors.length} errors\n`,
+    );
   } finally {
     await app.close();
     repository.close();
