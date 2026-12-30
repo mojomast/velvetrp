@@ -4,7 +4,7 @@
 
 VelvetRP is a local-first AI roleplay and campaign RPG application. Start with a single premise, generate a connected world, shape its cast and mysteries, and play through a persistent adventure with an optional AI Dungeon Master. Free-form conversation, tactical play, character sheets, and campaign preparation share one workspace.
 
-[Quick start](#quick-start) · [Your first adventure](#your-first-adventure) · [Features](#feature-tour) · [Screenshots](#screenshots) · [Documentation](#documentation)
+[See it played](#see-it-played) · [Quick start](#quick-start) · [Your first adventure](#your-first-adventure) · [Features](#feature-tour) · [Screenshots](#screenshots) · [Documentation](#documentation)
 
 > The model can propose what happens next. It cannot decide what became true.
 
@@ -13,6 +13,16 @@ Velvet pairs expressive AI narration with server-owned rules and durable records
 ![Velvet's Adventure Table with a shared story, character summary, Story and Map tabs, and one Send action composer](docs/images/adventure-table.png)
 
 *The Adventure Table puts the story and your next action first. Shown with a fictional local demonstration campaign; see [screenshot provenance](#screenshots).*
+
+## See it played
+
+[![A replay page: a snowy town at night above a glowing seam, four heroes standing in three different places, Brannoch's words with the game's reply, and a list of what the world remembers](docs/images/showcase.png)](docs/showcase/index.html)
+
+**One night in the Sintermark** replays a real session: four signed-in players, each with their own hero, and no human game master. A lie told in the afternoon is still travelling at dawn, steam over an old frost sheet floors an enemy, and somebody the players never stopped opens a floodgate.
+
+GitHub shows the page as code, so [download it](https://raw.githubusercontent.com/mojomast/velvetrp/main/docs/showcase/index.html) (save the page) and open it in a browser. The highlights take about nine and a half minutes; you can also step through every turn, with its dice, battle map and changes to the world. A model wrote the players' lines from our scenario; the replies, rolls and consequences are the game's own. The page says exactly how it was made.
+
+How a campaign runs itself: [autonomy guide](docs/autonomy.md).
 
 ## Why Velvet
 
