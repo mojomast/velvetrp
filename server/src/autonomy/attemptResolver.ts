@@ -4,6 +4,7 @@ import {
   attemptDeedSchema,
   attemptFateSchema,
   attemptLawSchema,
+  attemptCaptorSchema,
   attemptPlanSchema,
   attemptRulingSchema,
   attemptStuntSchema,
@@ -48,6 +49,7 @@ import { knowsTrick, stuntPosition, type StuntPosition } from "../repo/encounter
 import { lawAt } from "../repo/worldState/law.js";
 import { ableToFight, fateMoves, fatesOf, fitFate } from "../repo/worldState/fates.js";
 import { fitLaw, LAW_RULE, lawMoves, withLaw } from "./lawAnswers.js";
+import { CAPTOR_RULE, captorMoves, fitCaptor, withCaptor } from "./defeatAnswers.js";
 import { aimedAtHero, aimedOutsideFight } from "./violence.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import { comebackFact, type EarlierChoice } from "../repo/worldState/earlierChoices.js";
@@ -121,6 +123,7 @@ function usableEffects(value: unknown): WorldEffect[] {
       const parsed = worldEffectSchema.safeParse(tidyReferences(entry));
       // Other people's plans are the server's to make and move, and a trick has an answer of its own.
       return parsed.success &&
+        !parsed.data.kind.startsWith("defeat.") &&
         !parsed.data.kind.startsWith("plan.") &&
         !parsed.data.kind.startsWith("fight.") &&
         !parsed.data.kind.startsWith("law.") &&
@@ -225,6 +228,10 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
     .nullable()
     .catch(null)
     .parse(value.law ?? null);
+  value.captor = attemptCaptorSchema
+    .nullable()
+    .catch(null)
+    .parse(value.captor ?? null);
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -1257,6 +1264,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ...(comeback ? [comebackFact(turn.campaignId, comeback.text)] : []),
             ...others,
             ...law.first,
+            ...(fighting ? [] : captorMoves(ruling, context.captor, { failed, won: succeeded })),
             ...fate,
             ...fightEffects(discreetEffects(rest, secrets, succeeded), turn, succeeded),
             ...law.last,
@@ -1327,12 +1335,15 @@ export function attemptRulingRequest(
       held &&
       currentLocation !== null &&
       lawAt(getRepositoryDatabase(), turn.campaignId, turn.sessionId, currentLocation.id).length > 0;
-    const answers = law && !combat ? withLaw(parameters) : parameters;
+    const captor = combat ? undefined : context.captor;
+    const lawful = law && !combat ? withLaw(parameters) : parameters;
+    const answers = captor ? withCaptor(lawful) : lawful;
     const authority = [
       rules,
       ...(held ? [FATE_RULE] : []),
       ...(lawIsHere ? [HAND_OVER_RULE] : []),
       ...(law && !combat ? [LAW_RULE] : []),
+      ...(captor ? [CAPTOR_RULE] : []),
     ].join("\n\n");
     return {
       tool: {
@@ -1473,11 +1484,13 @@ export function recordAttemptRuling(
   const fates = fatesOf(getRepositoryDatabase(), turn.campaignId);
   const fated = combat ? { ...ruled, fate: null } : fitFate(ruled, turn.declaration, here, fates);
   const answered = combat ? { ruling: { ...fated, law: null } } : fitLaw(turn, fated, context?.law, canRoll);
+  const captive =
+    "refusal" in answered ? answered : fitCaptor(turn, answered.ruling, combat ? undefined : context?.captor, canRoll);
   const scene = { people: ableToFight(here, fates, fated.fate), heroes: context?.companions ?? [] };
   const ruling =
-    "refusal" in answered
-      ? refusedAct(fated, answered.refusal)
-      : fitAct(turn, answered.ruling, scene, Boolean(combat), canRoll);
+    "refusal" in captive
+      ? refusedAct(fated, captive.refusal)
+      : fitAct(turn, captive.ruling, scene, Boolean(combat), canRoll);
   repository.recordTurnAttemptRuling(turn.principalId, {
     campaignId: turn.campaignId,
     sessionId: turn.sessionId,

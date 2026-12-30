@@ -8,20 +8,19 @@
 import type { StuntResult } from "../repo/encounter/stunts.js";
 import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
-import { getM15ActorRevision } from "../repo/actorResource/m15Protocol.js";
 import * as read from "../repo/autopilotReadRepo.js";
 import { duelEnding, duelIsOver, settleDuel } from "./heroDuel.js";
 import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
 import { fallOf, laidLowIn } from "../repo/worldState/fates.js";
 import { letLawCatchUp } from "./lawAnswers.js";
+import { letDefeatCatchUp } from "./defeatAnswers.js";
 import { resistedOfficer } from "../repo/worldState/law.js";
 import type { WorldEffect } from "@velvet/contracts";
 
 export const AUTOPILOT_MAX_COMBAT_STEPS = 24;
 const END_KEY = "autopilot-end-combat:";
 const OUTCOME_KEY = "combat-outcome:";
-const RECOVERY_MINUTES = 480;
 
 export interface AutopilotTurn {
   turnId: string;
@@ -251,43 +250,22 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
       effects.push({ kind: "npc.leave", npcId });
   }
   if (defeat) {
-    const victors = combatants.filter((value) => value.team === "enemies" && value.status === "active");
-    const foe = victors[0]!.name;
-    // Whoever resisted the law and lost wakes up in its cells, with nothing left to answer for.
-    const jailed = victors
-      .map((value) => read.npcBehindCombatant(db, campaignId, value.combatantId))
-      .flatMap((npcId) => (npcId && resistedOfficer(db, campaignId, npcId)) || [])[0];
-    const survivors = combatants.filter(
+    const foe = combatants.find((value) => value.team === "enemies" && value.status === "active")!.name;
+    const survivors = combatants.some(
       (value) => value.team === "allies" && value.actorId && ["unconscious", "stable"].includes(value.status),
     );
-    for (const survivor of survivors) {
-      const actorId = survivor.actorId!;
-      if (read.healthOf(db, campaignId, actorId) !== 0) continue;
-      repository.mutateActorResource(gm, {
-        type: "set_actor_resource",
-        campaignId,
-        actorId,
-        resourceId: "health",
-        current: 1,
-        expectedRevision: getM15ActorRevision(db, campaignId, actorId),
-        idempotencyKey: `autopilot-recover:${encounterId}:${actorId}`.slice(0, 128),
+    // Ahead of the rest, so the cut to six effects never drops it.
+    if (survivors) effects.unshift({ kind: "defeat.change", does: "lost", encounterId });
+    else
+      effects.push({
+        kind: "fact.set",
+        subjectKind: "campaign",
+        subjectId: campaignId,
+        predicate: "party-slain",
+        value: `The party was slain by ${foe}`.slice(0, 300),
+        visibility: "public",
+        significance: "major",
       });
-    }
-    const taken = jailed !== undefined && survivors.some((value) => value.actorId === jailed);
-    if (taken) effects.push({ kind: "law.change", does: "come-quietly", actorId: jailed });
-    else if (survivors.length) effects.push({ kind: "time.advance", minutes: RECOVERY_MINUTES });
-    effects.push({
-      kind: "fact.set",
-      subjectKind: "campaign",
-      subjectId: campaignId,
-      predicate: survivors.length ? "party-defeated" : "party-slain",
-      value: (survivors.length
-        ? `The party was defeated by ${foe} and ${taken ? "taken in" : "left for dead"}`
-        : `The party was slain by ${foe}`
-      ).slice(0, 300),
-      visibility: "public",
-      significance: "major",
-    });
   }
   // A death is held against the hero who started the fight. If somebody else did, nobody blames them.
   const slain = effects.flatMap((effect) =>
@@ -307,6 +285,8 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
     effects: effects.slice(0, 6),
     ...(deed ? { deed } : {}),
   });
+  // Whoever had the party's things, or one of them, may just have been beaten.
+  letDefeatCatchUp(repository, campaignId, sessionId, encounterId);
 }
 
 /** Fires clocks and scheduled events for any world time that has passed since the last tick. */
@@ -333,6 +313,7 @@ export function settleRoom(repository: Repository, campaignId: string, sessionId
   tickWorld(repository, campaignId, sessionId);
   advanceCombat(repository, campaignId, sessionId, focusActorId);
   letLawCatchUp(repository, campaignId, sessionId);
+  letDefeatCatchUp(repository, campaignId, sessionId);
 }
 
 /** After a player's combat command: play the opposition's reply before anyone narrates it. */

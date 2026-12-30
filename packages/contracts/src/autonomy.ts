@@ -168,6 +168,10 @@ export const attemptLawSchema = z
   .strict();
 export type AttemptLaw = z.infer<typeof attemptLawSchema>;
 
+/** What the act does about a captor, or whoever has the character's things. */
+export const attemptCaptorSchema = z.object({ answer: z.enum(["escape", "bargain", "pay", "reclaim"]) }).strict();
+export type AttemptCaptor = z.infer<typeof attemptCaptorSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -190,6 +194,7 @@ export const attemptRulingSchema = z
     stunt: attemptStuntSchema.nullish(),
     fate: attemptFateSchema.nullish(),
     law: attemptLawSchema.nullish(),
+    captor: attemptCaptorSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

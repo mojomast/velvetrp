@@ -275,6 +275,19 @@ const lawChange = z
   })
   .strict();
 
+/**
+ * What a lost fight leads to and how the heroes get out of it. The server writes it from who won and from the
+ * ruling's own answer; no list may propose it.
+ */
+const defeatChange = z
+  .object({
+    kind: z.literal("defeat.change"),
+    does: z.enum(["lost", "report", "escape", "bargain", "pay", "reclaim", "failed"]),
+    /** The fight that was lost. */
+    encounterId: resourceIdSchema.nullish(),
+  })
+  .strict();
+
 /** Somebody standing by whom the acting character attacks in the middle of a fight. Only the server adds it. */
 const fightJoin = z.object({ kind: z.literal("fight.join"), npcId: resourceIdSchema }).strict();
 
@@ -330,6 +343,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   npcFate,
   fightJoin,
   lawChange,
+  defeatChange,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

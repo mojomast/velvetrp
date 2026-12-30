@@ -76,6 +76,7 @@ import {
   type FateScope,
 } from "./fates.js";
 import { applyLaw, isLawFact, isWantedFact, lawCatchesUp, recordCrime, type LawScope } from "./law.js";
+import { applyDefeat, isDefeatFact, isDefeatNews, type DefeatScope } from "./defeat.js";
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { duelMemory, duelRefusal } from "./heroDuels.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -724,6 +725,56 @@ const lawScope = (scope: Scope): LawScope => {
   };
 };
 
+/** The same for the module that decides what a lost fight leads to. */
+const defeatScope = (scope: Scope): DefeatScope => {
+  const { db, campaignId, sessionId, origin, actorId } = scope;
+  const attempt = <T>(work: () => T): T | null => {
+    try {
+      return db.transaction(work)();
+    } catch (error) {
+      if (isFatal(error)) throw error;
+      return null;
+    }
+  };
+  return {
+    db,
+    campaignId,
+    sessionId,
+    actorId,
+    origin,
+    write: (subjectKind, subjectId, predicate, value, visibility, major) =>
+      writeFact(scope, {
+        subjectKind,
+        subjectId,
+        predicate,
+        value,
+        visibility,
+        significance: major ? "major" : "minor",
+      }),
+    drop: (kind, id, predicate) => {
+      const fact = activeFact(scope, kind, id, predicate);
+      if (fact) supersede(scope, fact.factId);
+    },
+    perform: (hero, effect) =>
+      attempt(() => applyEffect({ ...scope, actorId: hero, origin: "gm", findGold: Infinity }, effect)),
+    grant: (hero, { quantity, stackable, ...item }) =>
+      attempt(() => {
+        const inventory = createInventoryRepository(db, scope.deps, () => {});
+        for (let left = quantity; left > 0; left -= stackable ? left : 1)
+          inventory.grantItemToActor(gmPrincipal(scope), campaignId, hero, {
+            item: { kind: "item", ...item },
+            stackable,
+            quantity: stackable ? left : 1,
+            expectedRevision: getM15ActorRevision(db, campaignId, hero),
+            idempotencyKey: `fx:${newId(scope.deps)}`,
+          });
+        return true;
+      }) ?? false,
+    heal: (hero, amount) => moveHealth(scope, hero, amount),
+    reject,
+  };
+};
+
 /** What the committed effects show the act to have been, whatever the ruling called it. */
 function committedDeed(deed: DeedInput, applied: readonly AppliedWorldEffect[]): DeedInput {
   for (const { effect } of applied)
@@ -925,6 +976,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isPlanFact(effect)) reject("plans change only through plan effects");
       if (isFateFact(effect)) reject("fates change only through fate effects");
       if (isLawFact(effect) || isWantedFact(effect)) reject("the law changes only through law effects");
+      if (isDefeatFact(effect) || isDefeatNews(effect)) reject("captives change only through what they do");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       if (effect.visibility === "public" && effect.subjectKind === "campaign" && isClueFact(effect.predicate))
@@ -940,6 +992,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isPlanFact(effect)) reject("plans change only through plan effects");
       if (isFateFact(effect)) reject("fates change only through fate effects");
       if (isLawFact(effect) || isWantedFact(effect)) reject("the law changes only through law effects");
+      if (isDefeatFact(effect) || isDefeatNews(effect)) reject("captives change only through what they do");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
@@ -1169,6 +1222,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return applyFate(fateScope(scope), effect);
     case "law.change":
       return applyLaw(lawScope(scope), effect);
+    case "defeat.change":
+      return applyDefeat(defeatScope(scope), effect);
     case "fight.join": {
       const actorId = requireActor(scope);
       const npc = opponentHere(scope, actorId, effect.npcId);
