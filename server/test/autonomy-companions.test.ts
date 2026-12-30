@@ -364,10 +364,11 @@ describe("a hero nobody plays", () => {
         .apply([], ["promise-breaking"])
         .applied.map((entry) => entry.summary)
         .join();
-    // One act takes them past the point of warning, and says why.
+    // They object, then warn, and only then stay behind.
     const first = betray();
     expect(first).toContain("Brenna will not have you break your word");
-    expect(first).toContain("Brenna is close to leaving");
+    expect(first).not.toContain("close to leaving");
+    expect(betray()).toContain("Brenna is close to leaving. Brenna will not have you break your word");
     const party = () => travellingParty(f.db, f.campaign.id, f.room, f.leader);
     expect(party()).toContain(f.ally);
     expect(betray()).toContain("Brenna will not travel on with you: Brenna will not have you break your word");

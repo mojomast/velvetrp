@@ -21,8 +21,8 @@ export const TRUST_TO_HELP = 25;
 /** Turns between two times anybody speaks up, and together before they say what they want. */
 const VOICE_EVERY = 3;
 export const TOGETHER_BEFORE_ASKING = 10;
-/** On top of what any witness thinks; a hero companion has no witness reaction of their own, so more. */
-const AGAINST = { npc: -8, actor: -14 };
+/** Follower: on top of what any witness thinks. Hero: small enough that objecting and threatening to go are two scenes. */
+const AGAINST = { npc: -8, actor: -8 };
 const FOR = 6;
 /** Standing by principle wins people over only so far. */
 const PRAISE_CEILING = 50;
