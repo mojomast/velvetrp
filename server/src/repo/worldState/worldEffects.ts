@@ -1229,7 +1229,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         sourceId: `${scope.commandId}:${newId(scope.deps)}`,
       });
       scope.extra.push(...tick.applied);
-      return `${effect.minutes} minutes pass`;
+      return effect.minutes === 1 ? "1 minute passes" : `${effect.minutes} minutes pass`;
     }
     case "actor.harm":
       return changeHealth(scope, "harm", effect.severity);

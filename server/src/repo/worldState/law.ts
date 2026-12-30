@@ -823,6 +823,21 @@ export function lawScene(
   };
 }
 
+/** Where a hero is wanted in this room, what for and what it costs; public to the players. */
+export const wantedOf = (
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  sessionId: string,
+  actorId: string,
+): { around: string; fine: number; crimes: string }[] =>
+  isAutonomousCampaign(db, campaignId)
+    ? bountiesOf(db, campaignId, sessionId, actorId).map(({ value }) => ({
+        around: placeName(db, campaignId, value.place),
+        fine: value.fine,
+        crimes: crimeWords(value.crimes),
+      }))
+    : [];
+
 /** Who here saw something of this hero's that the law does not know yet. */
 export const witnessesToWinOver = (
   db: DatabaseDriver.Database,

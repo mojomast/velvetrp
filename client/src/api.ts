@@ -33,6 +33,8 @@ import {
   campaignAutonomySchema,
   setCampaignAutonomyRequestSchema,
   worldStateProjectionSchema,
+  tableViewSchema,
+  type TableView,
   storySoFarResponseSchema,
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
@@ -138,6 +140,18 @@ export async function getStorySoFar(campaignId: string, sessionId: string): Prom
     { status: 200, message: "The story so far was not confirmed" },
   );
   return storySoFarResponseSchema.parse(response.body).story;
+}
+/** Everything the play screen shows beside the story, as this hero sees it. */
+export async function getTableView(campaignId: string, sessionId: string, actorId: string): Promise<TableView> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const room = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(sessionId)));
+  const hero = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(actorId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/rooms/${room}/actors/${hero}/table-view`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "The table was not confirmed" },
+  );
+  return tableViewSchema.parse(response.body);
 }
 /** Player-safe living world state (facts, statuses, clocks) for one room. */
 export async function getCampaignWorldState(campaignId: string, sessionId: string): Promise<WorldStateProjection> {
