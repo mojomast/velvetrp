@@ -20,6 +20,7 @@ import {
 } from "./combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "./damageAdjustment.js";
 import { consumeCombatMarker, hasCombatMarker } from "./combatMarkerRuntime.js";
+import { conditionsWhenStruck, woundsHamperAttack } from "./storyWounds.js";
 import { combatantArmorClass } from "./combatantArmorClass.js";
 import { EncounterConflictError } from "./encounterErrors.js";
 import { canonical, digest, recordStateEvent, sealReceipt } from "./actionExecution/shared.js";
@@ -289,10 +290,11 @@ export function resolveOpportunityAttacks(
         : null;
     const attackPlan = planDnd5eAttackConditions({
       attacker: [...conditionsFor(db, input.encounterId, reactor.combatant_id, input.round)] as ConditionId[],
-      target: [...conditionsFor(db, input.encounterId, mover.combatant_id, input.round)] as ConditionId[],
+      target: [...conditionsWhenStruck(db, input.campaignId, input.encounterId, mover, input.round)] as ConditionId[],
       kind: "melee",
       attackerExhaustion: reactor.actor_id ? readActorExhaustion(db, input.campaignId, reactor.actor_id) : 0,
       attackerBenefit,
+      attackerHampered: woundsHamperAttack(db, input.campaignId, reactor.actor_id),
       underwaterDisadvantage: underwater?.disadvantage === true,
     });
     const first = deps.rng.integer(1, 21);

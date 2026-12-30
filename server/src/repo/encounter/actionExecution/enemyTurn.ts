@@ -37,6 +37,7 @@ import {
   interruptConcentrationAfterDamage,
 } from "../combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "../damageAdjustment.js";
+import { conditionsWhenStruck } from "../storyWounds.js";
 import { consumeCombatMarker, hasCombatMarker } from "../combatMarkerRuntime.js";
 import { combatantTerrains, underwaterTerrain, underwaterDamageAdjustment } from "../combatEnvironment.js";
 import { isMonsterKnockdown, planMonsterTurn } from "../monsterTurnPlanner.js";
@@ -248,7 +249,9 @@ export function createExecuteCombatEnemyTurn(db: DatabaseDriver.Database, deps: 
               : null;
             const attackPlan = planDnd5eAttackConditions({
               attacker: [...conditionsFor(db, combatId, current.combatant_id, encounter.round_number)] as ConditionId[],
-              target: [...conditionsFor(db, combatId, target.combatant_id, encounter.round_number)] as ConditionId[],
+              target: [
+                ...conditionsWhenStruck(db, encounter.campaign_id, combatId, target, encounter.round_number),
+              ] as ConditionId[],
               kind: "melee",
               attackerBenefit,
               underwaterDisadvantage: underwater?.disadvantage === true,

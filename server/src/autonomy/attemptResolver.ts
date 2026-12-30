@@ -39,6 +39,7 @@ import {
 import { newcomerName } from "../repo/freeform/freeformNpcRepo.js";
 import { refSlug } from "../repo/worldState/worldEffects.js";
 import { conditionsFor } from "../repo/encounter/combatConditionRuntime.js";
+import { storyWounds } from "../repo/encounter/storyWounds.js";
 import { knowsTrick, stuntPosition, type StuntPosition } from "../repo/encounter/stunts.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import { comebackFact, type EarlierChoice } from "../repo/worldState/earlierChoices.js";
@@ -358,7 +359,7 @@ const RULING_RULES = [
     '{"kind":"encounter.start","npcId"} a present NPC starts a fight',
     '{"kind":"actor.harm","severity":"minor|moderate|serious|deadly"} the acting character is hurt; the server rolls how much',
     '{"kind":"actor.heal","amount":"minor|moderate"} the acting character\'s wounds are tended; only in effectsOnSuccess of a check',
-    '{"kind":"condition.set","actorId","condition":"poisoned|exhausted|frightened|blinded|injured-arm|injured-leg","minutes":number|null} makes related checks harder until it is cured or the time passes',
+    '{"kind":"condition.set","actorId","condition":"poisoned|exhausted|frightened|blinded|injured-arm|injured-leg","minutes":number|null} makes related checks and attack rolls harder, and a bad leg slower in a fight, until it is cured or the time passes',
     '{"kind":"condition.clear","actorId","condition"} the condition is cured',
     '{"kind":"place.introduce","name","about","near":true|false} a place the story brings up, missing from reachableLocations, where the character could go next. near means a few minutes away. Nobody goes there yet',
     '{"kind":"party.travel","destination":"place name","near":true|false} the acting character and their companions go there now; it takes an hour, or a few minutes when near. Use the exact name of a reachable location when one fits; otherwise give a short plain name and the server creates the place, so a place missing from the scene data is never a reason to stay',
@@ -652,7 +653,12 @@ function combatSituation(turn: PrivateAdventureTurn): CombatSituation | null {
     situation: {
       round: encounter.round,
       combatants: encounter.combatants.map((value) => {
-        const conditions = [...conditionsFor(db, encounter.encounterId, value.combatantId, encounter.round)];
+        const conditions = [
+          ...new Set<string>([
+            ...conditionsFor(db, encounter.encounterId, value.combatantId, encounter.round),
+            ...storyWounds(db, turn.campaignId, value.actorId),
+          ]),
+        ];
         const against = value.team !== current.team && value.status === "active";
         const position = against ? positionOf(turn.campaignId, encounter.encounterId, current, value) : null;
         return {

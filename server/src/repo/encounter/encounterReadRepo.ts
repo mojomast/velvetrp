@@ -26,6 +26,7 @@ import {
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
 import { projectCombatLogRows, type CombatLogRow } from "./encounterRowTypes.js";
+import { storyWounds } from "./storyWounds.js";
 import { buildCombatActionPlans, isDndCombat, readCombatTurnEconomy } from "./combatActionPlan.js";
 import {
   buildUseConsumableLegalActions,
@@ -379,6 +380,7 @@ export function createEncounterReadRepository(
           identity.kind === "actor"
             ? actorDisplayName(encounter.campaign_id, identity.actorId)
             : (storedCombatantLabel(row.stored_label) ?? enemyDisplayName(identity.template));
+        const wounds = storyWounds(db, encounter.campaign_id, row.actor_id);
         const markers = dndCombat ? combatMarkers(combatId, row.combatant_id) : [];
         return {
           ...identity,
@@ -391,6 +393,7 @@ export function createEncounterReadRepository(
                 conditions: combatConditions(combatId, row.combatant_id, encounter.round_number),
               }
             : {}),
+          ...(dndCombat && wounds.length ? { storyConditions: wounds } : {}),
           ...(markers.length ? { markers } : {}),
           status: row.status,
           ...(row.actor_id !== null && row.survival_successes !== null
