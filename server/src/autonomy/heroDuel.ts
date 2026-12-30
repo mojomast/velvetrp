@@ -38,6 +38,28 @@ export function duelEnding(combatants: readonly read.AutopilotCombatant[]): { li
   };
 }
 
+/** Heroes who went down and live wake with one hit point, tended by whoever is left standing. */
+export function bringRound(
+  repository: Repository,
+  gm: string,
+  { campaignId, encounterId }: { campaignId: string; encounterId: string },
+  fallen: readonly read.AutopilotCombatant[],
+): void {
+  const db = getRepositoryDatabase();
+  for (const { actorId, status } of fallen) {
+    if (!actorId || status === "dead" || read.healthOf(db, campaignId, actorId) !== 0) continue;
+    repository.mutateActorResource(gm, {
+      type: "set_actor_resource",
+      campaignId,
+      actorId,
+      resourceId: "health",
+      current: 1,
+      expectedRevision: getM15ActorRevision(db, campaignId, actorId),
+      idempotencyKey: `autopilot-recover:${encounterId}:${actorId}`.slice(0, 128),
+    });
+  }
+}
+
 /** Brings the fallen round and lets the attacked remember it. False when this was no duel. */
 export function settleDuel(
   repository: Repository,
@@ -47,20 +69,8 @@ export function settleDuel(
 ): boolean {
   if (!heroesOnly(combatants)) return false;
   const { campaignId, sessionId, encounterId, idempotencyKey } = fight;
-  const db = getRepositoryDatabase();
   const fallen = knockedOut(combatants);
-  for (const { actorId } of fallen) {
-    if (read.healthOf(db, campaignId, actorId!) !== 0) continue;
-    repository.mutateActorResource(gm, {
-      type: "set_actor_resource",
-      campaignId,
-      actorId: actorId!,
-      resourceId: "health",
-      current: 1,
-      expectedRevision: getM15ActorRevision(db, campaignId, actorId!),
-      idempotencyKey: `autopilot-recover:${encounterId}:${actorId}`.slice(0, 128),
-    });
-  }
+  bringRound(repository, gm, fight, fallen);
   const { attackers, attacked } = sides(combatants);
   const down = (hero: read.AutopilotCombatant) => fallen.includes(hero);
   const memories = attacked.flatMap((victim) =>
