@@ -54,6 +54,7 @@ import { elapsedMinutes, refSlug } from "../repo/worldState/worldEffects.js";
 import { fitLaw, LAW_RULE, lawMoves, withLaw } from "./lawAnswers.js";
 import { afterBadLuck } from "./luck.js";
 import { CAPTOR_RULE, captorMoves, fitCaptor, withCaptor } from "./defeatAnswers.js";
+import { withWhereabouts } from "./whereabouts.js";
 import { aimedAtHero, aimedOutsideFight } from "./violence.js";
 import {
   GOAL_RULE,
@@ -299,7 +300,7 @@ const TOOL_PARAMETERS = {
       type: "object",
       properties: {
         endsAt: {
-          type: ["object", "null"],
+          type: "object",
           properties: { name: { type: "string", maxLength: 80 }, near: { type: "boolean" } },
           required: ["name", "near"],
           additionalProperties: false,
@@ -424,7 +425,7 @@ const RULING_RULES = [
     '{"kind":"fact.retract","subjectKind","subjectId","predicate"}',
     '{"kind":"entity.status","entityKind":"npc|location|route|shop","entityId","status"} npc: alive,dead,captured,fled; location: intact,damaged,destroyed,closed; route: open,blocked,destroyed; shop: open,closed',
     '{"kind":"npc.attitude","npcId","actorId","affinity","trust","fear"} each a change from -20 to 20',
-    '{"kind":"npc.move","npcId","locationId"} locationId null means they leave',
+    '{"kind":"npc.move","npcId","locationId"} locationId null means they leave. When the character goes along, endsAt says so too',
     '{"kind":"npc.join","npcId"} a present NPC agrees to come along and travels with the party from now on. Talking someone into it is a check with npc.join in effectsOnSuccess; it is automatic only when they already want to. Asking somebody to come or travel with the party is this, not party.travel: nobody goes anywhere yet. A promise to come along is not real without it',
     '{"kind":"npc.leave","npcId"} a follower stops travelling with the party, by choice or because they are sent away',
     '{"kind":"item.take","itemId","quantity","toActorId":companion id or null} the acting character parts with something from their items: lost, spent, given away, or handed to a companion here',
@@ -447,7 +448,7 @@ const RULING_RULES = [
     '{"kind":"goal.drop","goalId"} the player says the character gives that aim up',
     '{"kind":"money.gain","amount":1-50} the acting character receives coins; only in effectsOnSuccess of a check',
   ].join("\n"),
-  "scene keeps track of where the story is and who is in it. Fill it in for every ruling. endsAt is the place the character is in once the act is done, when that is not currentLocation: down a tunnel, through a gate, inside a house or two streets away are all other places, with near true when it takes minutes and false when it takes an hour or more. Use the exact name of a reachable location when one fits, or a short plain name such as east gallery or timber yard; the server creates it and moves everyone. Use null while they stay, and for a corner, a doorway or a few steps within the same place. When endsAt is set, add no party.travel.",
+  "scene keeps track of where the story is and who is in it. Fill it in for every ruling. endsAt is the place the character is in once the act is done, never null: currentLocation's exact name while they stay, also for a cart, a doorway or a few steps within it. They have left when they go with somebody ('come up with me') or speak from another place ('back at the bell-post I'): down a tunnel, through a gate, inside a house or two streets away are all other places, with near true when it takes minutes and false when it takes an hour or more. Use the exact name of a reachable location when one fits, or a short plain name such as east gallery or timber yard; the server creates it and moves everyone. Beside endsAt add no party.travel.",
   "scene.people are single persons who take part in this act and are missing from presentNpcs, companions and hiddenPresentNpcs, such as the foreman the character speaks to or the lamp-hand who came along: name is what people call them, such as Halloway or tally-keeper, and about says who they are in one sentence. Leave out groups, passers-by nobody deals with, anyone only spoken of, a present person under another name, and a particular person who is elsewhere. In effects you may use such a name wherever an npcId or subjectId is asked for. Put what is true of a person or a place on that person or place, never on another one.",
   "Going somewhere else needs party.travel, at most once, and never together with time.advance for the same walk. A declaration to walk, go or wander somewhere else is party.travel, not a search or a walk that ends where it began. Without it everyone is still where they were.",
   "stunt is what an act does to the one person or beast it is turned against when it works: trip (knocked down), blind (sand, a cloak over the eyes), entangle (a net, a rope, hands bound), frighten (only in a fight), disarm (only somebody armed), push (thrown back about ten feet), hurt (a blow, a burn, a shelf pulled down on them). target is their name, and only somebody in presentNpcs or companions or a stranger; a known person who is elsewhere cannot be struck. touch is true when the character must be right beside them, false for anything thrown, shouted or set off from afar. heavy is only for hurt by something truly crushing, and such a check is hard or worse. Use null when nobody is attacked or hindered by force. Never repeat it as a fact.",
@@ -975,33 +976,16 @@ function sceneEffects(
   });
 }
 
-/**
- * What the ruling's scene changes: the people in it are met whatever the dice say, the character gets somewhere
- * only when the act works, and nobody walks out of a fight this way.
- */
-function sceneChanges(
-  ruling: AttemptRuling,
-  own: readonly WorldEffect[],
-  failed: boolean,
-  fighting: boolean,
-  known: readonly string[],
-  here: string | null,
-): WorldEffect[] {
-  const { endsAt, people } = ruling.scene ?? { endsAt: null, people: [] };
+/** The people in the ruling's scene are met whatever the dice say. */
+function peopleMet(ruling: AttemptRuling, own: readonly WorldEffect[], known: readonly string[]): WorldEffect[] {
+  const people = ruling.scene?.people ?? [];
   const taken = new Set([
     ...known.map(refSlug),
     ...own.flatMap((effect) => (effect.kind === "npc.introduce" ? [refSlug(effect.name)] : [])),
   ]);
-  const met = people
+  return people
     .filter((person) => !taken.has(refSlug(person.name)))
     .map((person): WorldEffect => ({ kind: "npc.introduce", ...person }));
-  const moves =
-    endsAt &&
-    !failed &&
-    !fighting &&
-    refSlug(endsAt.name) !== refSlug(here ?? "") &&
-    !own.some((effect) => effect.kind === "party.travel" || effect.kind === "encounter.start");
-  return [...met, ...(moves ? [{ kind: "party.travel" as const, destination: endsAt.name, near: endsAt.near }] : [])];
 }
 
 /** Writes the ids of people who are here in place of their names, so every later limit recognises them. */
@@ -1262,16 +1246,29 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
               : failureEffects(ruling);
         const succeeded = ruling.kind === "check" && check?.outcome !== "failure";
         const failed = check?.outcome === "failure";
-        const ruled = aimEffects(ruling, chosen, failed);
-        const changes = sceneChanges(
+        const aimed = aimEffects(ruling, chosen, failed);
+        const following = new Set(context.followers.map(({ id }) => id));
+        // The hero gets somewhere only when the act works, and nobody walks out of a fight this way.
+        const ruled =
+          failed || stored.combat
+            ? aimed
+            : withWhereabouts(
+                { db: getRepositoryDatabase(), campaignId: turn.campaignId, here: context.currentLocation },
+                {
+                  ruling,
+                  declaration: spoken.declaration,
+                  effects: aimed,
+                  free: context.presentNpcs.filter((npc) => !npc.state && !npc.asleep && !following.has(npc.id)),
+                  held: context.captor?.held.some(({ actorId }) => actorId === turn.actorId) ?? false,
+                  recruiting: succeeded && asksForCompany(spoken.declaration),
+                },
+              );
+        const changes = peopleMet(
           ruling,
           ruled,
-          failed,
-          Boolean(stored.combat),
           [...context.presentNpcs, ...context.hiddenPresentNpcs, ...context.companions, context.actor].map(
             ({ name }) => name,
           ),
-          context.currentLocation?.name ?? null,
         );
         // A declared wait goes first, so a walk in the same words still ends in the part of the day asked for.
         const wait =
@@ -1279,7 +1276,8 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ? null
             : declaredWait(getRepositoryDatabase(), spoken, ruling, chosen);
         // The journey takes its own time, so the same walk is not counted twice.
-        const timed = wait !== null || changes.some((effect) => effect.kind === "party.travel");
+        const timed =
+          wait !== null || ruled.some((effect) => effect.kind === "party.travel" && !aimed.includes(effect));
         const own = [
           ...(wait ? [wait] : []),
           ...changes,
