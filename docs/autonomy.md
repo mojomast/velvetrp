@@ -197,6 +197,22 @@ In an autonomous campaign, what a hero does in front of people changes how they 
 
 Any other act that needed a roll is remembered by whoever saw it, without judgement. An NPC's allegiance comes from the generated world when it is saved. Campaigns created before this was added have no memberships recorded, so only personal trust applies until the GM adds them.
 
+## The law
+
+In an autonomous campaign, crimes that somebody saw have consequences beyond a bad name. The state is kept as facts on the hero and on whoever comes for them, so a rewind takes it back. No effect list can write it.
+
+- **Crimes.** Theft, destruction, violence and killing are crimes when at least one witness could tell of them. The dead, followers and captives cannot. An unseen deed is none, nor is violence against somebody who started a fight with the heroes, nor a duel between heroes. A victim's death turns the violence before it into one killing.
+- **Telling takes time.** The law hears of it after two completed turns or 30 minutes, whichever comes first. Rounds of a fight do not count. Until then the hero can win a witness over (a regard of 20 or more), frighten them (fear of 40 or more), take them captive, or talk, threaten or bribe them into silence: a won Persuasion, Deception or Intimidation check, or money that changes hands, when the player's words are about keeping quiet. If nobody is left to tell, the crime is forgotten. A witness who is out cold tells once they are up.
+- **Wanted.** Then everybody can read where the hero is wanted, for what and at what fine, under "What changed" and in the World state panel. It holds for the place and for places up to two known roads away. Fines are 10 gold for theft, 20 for destruction, 25 for violence and 100 for a killing. They add up to at most 150, which three days in a cell make up for. A fine shrinks by a tenth every full day without a new crime and is forgotten below 5.
+- **A visit.** Somebody of the law comes while the hero is in that area, at least six turns apart, never into a fight, and only when nothing else comes to the hero that turn. It is a guard, constable or the like from nearby if there is one, else a new "Watch Officer". Two come for a killing. In a campaign whose places were made by hand nobody new can be brought in, so only an existing officer comes.
+- **The answer.** While they wait, the ruling says in `law` what the hero's act answers. Merely asking them something is conversation, and they go on waiting.
+  - `pay` takes the fine and ends the matter. Without enough money nothing happens and they still wait.
+  - `come-quietly` costs a day for every 50 gold, at least a night and at most three days. Stolen goods still in the pack go back, unless they are equipped. Wounds are tended, and other crimes seen in the area are settled too.
+  - `talk-down` is always rolled, once per visit. Won, it halves the fine, or clears one of 25 or less.
+  - `resist` starts a fight with everybody who came. Violence against them is a crime of its own, and killing them ends nothing. If the law wins, the hero wakes up after serving the time, and the matter is closed. After a fight the next visit starts with words again.
+  - `leave`, no answer, or going elsewhere raises the fine by a quarter. The third visit says that they will not be sent away, and leaving then starts the fight.
+- **Handing somebody over.** With an officer present, `fate` offers `hand-over` for a captive who attacked the heroes first or whom public facts call wanted. The captive leaves the story, and the officer trusts the hero more.
+
 ## Party defeat
 
 When no allied hero is left standing in an autonomous campaign, the server ends the fight. If any hero survives, eight hours pass, survivors wake with 1 hit point, and a major public fact records the defeat. If every hero is dead, a major fact records that instead.

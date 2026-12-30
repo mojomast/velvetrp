@@ -4,6 +4,7 @@
  */
 import type DatabaseDriver from "better-sqlite3";
 import { npcBehindCombatant } from "../autopilotReadRepo.js";
+import { comradesOf } from "../worldState/law.js";
 import { followersAt } from "../worldState/partyFollowers.js";
 import {
   campaignInitiative,
@@ -106,7 +107,7 @@ export function enlistNpcInTransaction(
   return combatantId;
 }
 
-/** Adds every follower standing with the party to a fight that is about to start. */
+/** Adds every follower standing with the party to a fight that is about to start, and whoever came with an officer. */
 export function joinFollowersInTransaction(
   db: DatabaseDriver.Database,
   deps: EncounterDependencies,
@@ -145,4 +146,19 @@ export function joinFollowersInTransaction(
       at,
     });
   }
+  // The law does not look on while one of its own is attacked.
+  for (const npcId of [...fighting])
+    for (const npc of npcId ? comradesOf(db, campaignId, sessionId, npcId) : []) {
+      if (fighting.has(npc.id)) continue;
+      fighting.add(npc.id);
+      enlistNpcInTransaction(db, deps, principalId, {
+        campaignId,
+        sessionId,
+        encounterId,
+        actorId: party[0]!,
+        npc,
+        team: "enemies",
+        at,
+      });
+    }
 }

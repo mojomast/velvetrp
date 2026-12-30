@@ -19,6 +19,7 @@ import { openClues, type OpenClue } from "./clues.js";
 import { dueChoice, type EarlierChoice } from "./earlierChoices.js";
 import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type PlanningMaterial } from "./plans.js";
 import { fatesOf, fateWords, isFateFact } from "./fates.js";
+import { isLawFact, lawScene, type LawScene } from "./law.js";
 import { publicNameOf } from "./worldStateNames.js";
 import { sleepers } from "./nightWorld.js";
 
@@ -46,6 +47,8 @@ export interface AttemptContext {
     /** Lasting aims the player has taken on. */
     aims: HeroAim[];
   };
+  /** Somebody of the law who stands before the character and waits for an answer. */
+  law?: LawScene;
   activeClocks: (Named & { filled: number; segments: number; visibility: string })[];
 }
 export interface AttemptNarrationReceipt {
@@ -239,7 +242,9 @@ export function createAttemptRepository(
         sessionId,
         here.map((npc) => npc.id),
       );
+      const law = lawScene(db, campaignId, sessionId, actorId);
       return {
+        ...(law ? { law } : {}),
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
         presentNpcs: npcs(false).map((npc) => {
           const opinion = opinionOf(db, campaignId, npc.id, actorId);
@@ -351,7 +356,8 @@ export function createAttemptRepository(
             (fact) =>
               fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH &&
               !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
-              !isFateFact({ subjectKind: fact.kind, predicate: fact.predicate }),
+              !isFateFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isLawFact({ subjectKind: fact.kind, predicate: fact.predicate }),
           )
           .map((fact): AttemptSecret => ({
             text: fact.value,
