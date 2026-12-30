@@ -428,7 +428,7 @@ export const fatesDuringTurn = (db: DatabaseDriver.Database, turnId: string): st
           AND command.timeline_id=turn.timeline_id AND command.origin IN ('combat','world-tick')
           AND command.occurred_at BETWEEN turn.created_at AND turn.updated_at
         JOIN json_each(command.result_json,'$.applied') applied
-        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal')
+        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change')
           AND json_extract(applied.value,'$.summary') IS NOT NULL ORDER BY command.rowid`,
       )
       .all(turnId) as { summary: string }[]

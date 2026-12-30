@@ -4,6 +4,7 @@ import {
   attemptDeedSchema,
   attemptFateSchema,
   attemptLawSchema,
+  attemptCaptorSchema,
   attemptPlanSchema,
   attemptRulingSchema,
   attemptStuntSchema,
@@ -49,6 +50,7 @@ import { lawAt } from "../repo/worldState/law.js";
 import { ableToFight, fateMoves, fatesOf, fitFate } from "../repo/worldState/fates.js";
 import { fitLaw, LAW_RULE, lawMoves, withLaw } from "./lawAnswers.js";
 import { afterBadLuck } from "./luck.js";
+import { CAPTOR_RULE, captorMoves, fitCaptor, withCaptor } from "./defeatAnswers.js";
 import { aimedAtHero, aimedOutsideFight } from "./violence.js";
 import {
   GOAL_RULE,
@@ -134,6 +136,7 @@ function usableEffects(value: unknown): WorldEffect[] {
       const parsed = worldEffectSchema.safeParse(tidyReferences(entry));
       // Other people's plans are the server's to make and move, and a trick has an answer of its own.
       return parsed.success &&
+        !parsed.data.kind.startsWith("defeat.") &&
         !parsed.data.kind.startsWith("plan.") &&
         !parsed.data.kind.startsWith("fight.") &&
         !parsed.data.kind.startsWith("law.") &&
@@ -241,6 +244,10 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
   // Not asked, not answered: only an answer decides what a fight is about.
   if ("fightGoal" in value) value.fightGoal = tidyFightGoal(value.fightGoal);
   if ("goalStep" in value) value.goalStep = value.goalStep === true;
+  value.captor = attemptCaptorSchema
+    .nullable()
+    .catch(null)
+    .parse(value.captor ?? null);
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -1324,6 +1331,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ...(comeback ? [comebackFact(turn.campaignId, comeback.text)] : []),
             ...others,
             ...law.first,
+            ...(fighting ? [] : captorMoves(ruling, context.captor, { failed, won: succeeded })),
             ...fate,
             ...fought,
             ...law.last,
@@ -1396,7 +1404,9 @@ export function attemptRulingRequest(
       held &&
       currentLocation !== null &&
       lawAt(getRepositoryDatabase(), turn.campaignId, turn.sessionId, currentLocation.id).length > 0;
-    const answers = law && !combat ? withLaw(parameters) : parameters;
+    const captor = combat ? undefined : context.captor;
+    const lawful = law && !combat ? withLaw(parameters) : parameters;
+    const answers = captor ? withCaptor(lawful) : lawful;
     const asks = combat
       ? goalQuestions(turn.campaignId, combat.encounterId)
       : { goal: mayComeToBlows(turn.declaration), step: mayComeToBlows(turn.declaration) };
@@ -1408,6 +1418,7 @@ export function attemptRulingRequest(
       ...(law && !combat ? [LAW_RULE] : []),
       ...(asks.goal ? [GOAL_RULE] : []),
       ...(asks.step ? [STEP_RULE] : []),
+      ...(captor ? [CAPTOR_RULE] : []),
     ].join("\n\n");
     return {
       tool: {
@@ -1548,11 +1559,13 @@ export function recordAttemptRuling(
   const fates = fatesOf(getRepositoryDatabase(), turn.campaignId);
   const fated = combat ? { ...ruled, fate: null } : fitFate(ruled, turn.declaration, here, fates);
   const answered = combat ? { ruling: { ...fated, law: null } } : fitLaw(turn, fated, context?.law, canRoll);
+  const captive =
+    "refusal" in answered ? answered : fitCaptor(turn, answered.ruling, combat ? undefined : context?.captor, canRoll);
   const scene = { people: ableToFight(here, fates, fated.fate), heroes: context?.companions ?? [] };
   const ruling =
-    "refusal" in answered
-      ? refusedAct(fated, answered.refusal)
-      : afterBadLuck(fitAct(turn, answered.ruling, scene, Boolean(combat), canRoll), turn);
+    "refusal" in captive
+      ? refusedAct(fated, captive.refusal)
+      : afterBadLuck(fitAct(turn, captive.ruling, scene, Boolean(combat), canRoll), turn);
   repository.recordTurnAttemptRuling(turn.principalId, {
     campaignId: turn.campaignId,
     sessionId: turn.sessionId,

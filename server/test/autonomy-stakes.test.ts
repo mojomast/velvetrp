@@ -120,7 +120,7 @@ async function start() {
       "SELECT state,result_json result FROM turn_attempt_executions ORDER BY rowid",
     );
   const last = () =>
-    JSON.parse(attempts().at(-1)!.result!) as { result: { check: { outcome: string; total: number } } };
+    JSON.parse(attempts().at(-1)!.result!) as { result: { check: { outcome: string; total: number; dc: number } } };
   return { game, leap, attempts, last };
 }
 

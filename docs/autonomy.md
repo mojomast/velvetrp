@@ -229,7 +229,26 @@ In an autonomous campaign, crimes that somebody saw have consequences beyond a b
 
 ## Party defeat
 
-When no allied hero is left standing in an autonomous campaign, the server ends the fight. If any hero survives, eight hours pass, survivors wake with 1 hit point, and a major public fact records the defeat. If every hero is dead, a major fact records that instead.
+When no allied hero is left standing in an autonomous campaign, the server ends the fight. Fleeing is not a defeat. If every hero is dead, a major fact records that and nothing else happens. Otherwise the server decides once for everybody who fell, from who won, with no model call, and records it in one major public fact. Survivors have 1 hit point, or a quarter of their maximum after a rescue, and eight hours pass (a cell takes its own time). The first of these that fits applies.
+
+1. **The law** (the winner is an officer the hero resisted): the usual sentence, and the bounty is cleared.
+2. **A companion still standing** (a follower at that place who did not fall or turn on the party): carries them to a neighbouring place when there is an open road. Nothing is taken.
+3. **A grudge** (a person the campaign knows who regards a fallen hero at -20 or lower, whose plan a hero set back or stopped, or whom a fallen hero attacked): captivity.
+4. **Anybody else who is a person**: robbery. Each fallen hero loses a third of their coins (at most 100, never the last 5) and at most one spare thing worth 10 gold or less. A robber the campaign does not know takes coins only.
+5. **Beasts and mindless things**: somebody friendly at that place finds them and is owed a favour, else they wake where they fell.
+
+A spare thing is unequipped, mundane gear or a tool. Weapons, armour, magic, casting focuses and ammunition are never taken.
+
+**Captivity.** The captor keeps the hero's spare things at that place and asks for an apology or a price. Nothing blocks movement. While there is something to do about a captive or about taken things, the ruling says in `captor` what the act does:
+
+- `escape` is a check. Won, the captive is free but the things stay behind.
+- `bargain` is a check. Won, the captive is let go with their things, or the things are handed back.
+- `pay` takes the price and returns the things. Without the money it is refused and costs nothing.
+- `reclaim` takes things back, with a check unless whoever has them is beaten.
+
+Another hero standing there can do any of these for the captive. A lost roll while somebody is held costs a day. After three days the captor lets them go, takes the price as far as the purse allows, and returns the things. A captive who walks away by any other means is free, and so is one whose captor is beaten, dead or gone. A captor or robber who is beaten gives up what they had. All of this is kept as facts, so a rewind takes it back, and no effect list can write it.
+
+A defeat can also come back later as an earlier choice.
 
 At every level, a dead character's declaration returns the `campaign-over-for-character` hold, which asks the player to create or choose another character.
 

@@ -21,6 +21,7 @@ import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type
 import { fatesOf, fateWords, isFateFact } from "./fates.js";
 import { isFightGoalFact } from "./fightGoals.js";
 import { isLawFact, lawScene, type LawScene } from "./law.js";
+import { captorScene, isDefeatFact, type CaptorScene } from "./defeat.js";
 import { publicNameOf } from "./worldStateNames.js";
 import { sleepers } from "./nightWorld.js";
 
@@ -50,6 +51,8 @@ export interface AttemptContext {
   };
   /** Somebody of the law who stands before the character and waits for an answer. */
   law?: LawScene;
+  /** Captivity, or things taken, that this character can do something about here. */
+  captor?: CaptorScene;
   activeClocks: (Named & { filled: number; segments: number; visibility: string })[];
 }
 export interface AttemptNarrationReceipt {
@@ -244,8 +247,10 @@ export function createAttemptRepository(
         here.map((npc) => npc.id),
       );
       const law = lawScene(db, campaignId, sessionId, actorId);
+      const captor = captorScene(db, campaignId, sessionId, actorId);
       return {
         ...(law ? { law } : {}),
+        ...(captor ? { captor } : {}),
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
         presentNpcs: npcs(false).map((npc) => {
           const opinion = opinionOf(db, campaignId, npc.id, actorId);
@@ -359,7 +364,8 @@ export function createAttemptRepository(
               !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
               !isFateFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
               !isLawFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
-              !isFightGoalFact({ subjectKind: fact.kind, predicate: fact.predicate }),
+              !isFightGoalFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isDefeatFact({ subjectKind: fact.kind, predicate: fact.predicate }),
           )
           .map((fact): AttemptSecret => ({
             text: fact.value,
