@@ -73,10 +73,23 @@ In an autonomous campaign, people who are not heroes want things and work on the
 - After the first completed turn, and every fifth one after that, the server checks whether fewer than two plans are under way. If so, it makes one background model call for the missing ones. This is the only extra call. With `maxBeatsPerTurn` at 0 no plans are made. A failed call is ignored and tried again at the next check.
 - A plan belongs to one living person outside the party. It has an aim and two to four steps. Each step has what the person really does, which only the ruling sees, a sign that anyone might notice or hear of, and optionally a place it takes them to. A plan with a sign that names somebody hidden is refused.
 - The server takes a plan's next step after five completed turns, or as soon as eight hours of world time have passed since the last one, inside the next improvised act outside a fight. At least two turns lie between any two steps. The sign is told as "Meanwhile: ..." and kept as a public fact, and the truth as a secret one. The last sign is a major fact, so the Director takes notice.
-- The person moves to the step's place, but not while standing beside a hero or travelling with the party. There is no day and night timetable, because the game keeps elapsed time and not the time of day.
+- The person moves to the step's place, but not while standing beside a hero or travelling with the party. Nobody keeps a timetable: night puts people to bed where they are, and moves nobody.
 - A ruling names in `plan` how an act touches a plan. `setback` costs it five more turns, and a second one ends it. `stop` ends it at once after a won roll and is a setback otherwise. `help` takes the next step now. None of them counts when the act fails. Until a sign was seen, or if the person is hidden, the player is told only of "somebody's plans".
 - A plan ends when its owner dies or is captured.
 - Progress is a secret fact with a pointer to the command that made the plan, so a rewind takes back both the steps and the news of them. Rulings and the Director can neither create a plan nor move one through effects.
+
+## Day and night
+
+In an autonomous campaign the server works out the day and hour from the minutes the world has counted; minute 0 is 08:00 on day 1. Dawn is 05:00 to 07:00, day to 18:00, evening to 21:00 and night to 05:00. Nothing is stored, so a rewind turns the sky back by itself.
+
+- The ruling, the narrator, the Director and the plan writer are given `time` (day, clock to the quarter hour, words such as "late evening", and phase) and told to keep to it. The world state route returns it, and the play page shows it under the place name.
+- A turn that carries the world into another part of the day says so under "What changed": "Night falls", "Dawn breaks", "Daylight comes" or "Evening falls".
+- "I wait until morning", "I sleep till dawn" and the like: when the ruling passes time, or simply lets it happen, the server replaces the minutes with its own sum. Morning is 07:00, dawn 05:00, noon 12:00, evening or dusk 18:00, nightfall 21:00, midnight 00:00. It does nothing in a fight or after a failed roll, and only the player's own waiting counts.
+- At night an ordinary shop is shut. Buying from one through the exact vendor tool costs half as much again, and the player is asked first at every autonomy level. A ruling on trade there is a check, to knock somebody up. Inns, taverns, healers and guards never close; they are told apart by the words of the shop's name and the keeper's name and role.
+- At night, prepared people are `asleep` in a ruling's scene, unless they are guards, innkeepers or healers, travel with the party, have a plan under way or are captives. People the story brought in are up. Waking somebody is possible, and they do not thank the hero for it.
+- At night a ruled Stealth check outdoors or in the dark has advantage, and a Perception check that relies on sight has disadvantage; advantage and disadvantage cancel. The receipt says so. Lit rooms are told apart by the words of the place's name and description.
+
+Assisted campaigns have no time of day.
 
 ## Choices that come back
 

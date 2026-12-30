@@ -72,6 +72,7 @@ import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
 import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
 import { WorldStatePanel } from "./WorldStatePanel";
+import { DayTime } from "./DayTime";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
 import type { CampaignAutonomyLevel, CampaignDmHistory, WorldStateProjection } from "@velvet/contracts";
@@ -2430,6 +2431,17 @@ export function CampaignPlayPage({
           headingRef={headingRef}
           campaignName={identity?.id === campaignId ? identity.name : "Adventure room"}
           scene={activeScene}
+          time={
+            api.getCampaignWorldState && (
+              <DayTime
+                key={`${campaignId}:${sessionId}`}
+                campaignId={campaignId}
+                sessionId={sessionId}
+                getCampaignWorldState={api.getCampaignWorldState}
+                refreshKey={`${reconciliationRevision}:${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
+              />
+            )
+          }
           role={role}
           status={
             playBlocker

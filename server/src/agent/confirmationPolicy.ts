@@ -21,6 +21,8 @@ type ProposalPolicyInput = {
   autonomyLevel?: CampaignAutonomyLevel;
   /** Server-derived for item consumes: the healing it will apply, or null when it has no supported effect. */
   consumeHealing?: string | null;
+  /** Server-derived for purchases: the price is the higher one a shut shop asks at night. */
+  afterHours?: boolean;
   at: string;
 };
 
@@ -105,6 +107,7 @@ type ConfirmationOptions = {
   autonomousEnemy?: boolean;
   autonomyLevel?: CampaignAutonomyLevel;
   consumeHealing?: string | null;
+  afterHours?: boolean;
 };
 
 /** Campaign autonomy narrows confirmation to the choices a player would never delegate. */
@@ -124,6 +127,8 @@ export function requiresConfirmationFor(
   if (AUTO_COMMIT_CATEGORIES.includes(category)) return false;
   // Spending an item for nothing is never delegated, at any autonomy level.
   if (category === "important-item-consume" && options.consumeHealing === null) return true;
+  // A higher price than the player expects is told to them first, at every level.
+  if (category === "purchase" && options.afterHours === true) return true;
   if (options.autonomyLevel === "full") return category === "gm-override";
   if (options.autonomyLevel === "autopilot") return AUTOPILOT_CONFIRMED_CATEGORIES.includes(category);
   if (category === "combat-action-consequential" && options.autonomousEnemy === true) return false;
@@ -152,6 +157,7 @@ export function deriveConfirmationPolicy(input: ProposalPolicyInput): Confirmati
     ...(input.autonomousEnemy === undefined ? {} : { autonomousEnemy: input.autonomousEnemy }),
     ...(input.autonomyLevel === undefined ? {} : { autonomyLevel: input.autonomyLevel }),
     ...(input.consumeHealing === undefined ? {} : { consumeHealing: input.consumeHealing }),
+    ...(input.afterHours === undefined ? {} : { afterHours: input.afterHours }),
   });
   const requiredAuthorizer = requiredAuthorizerFor(category);
   const itemLabel =
@@ -224,7 +230,7 @@ export function deriveConfirmationPolicy(input: ProposalPolicyInput): Confirmati
             : category === "important-item-gift"
               ? `Gift ${quantity} ${itemLabel} to ${recipient}.`
               : category === "purchase"
-                ? `Buy from ${vendor} at ${shop}: ${quantity} ${itemLabel} for ${price} ${currency}. Inventory gains the item and the wallet is debited.`
+                ? `${input.afterHours ? "The shop is shut for the night: knocking costs half as much again. " : ""}Buy from ${vendor} at ${shop}: ${quantity} ${itemLabel} for ${price} ${currency}. Inventory gains the item and the wallet is debited.`
                 : category === "currency-transfer"
                   ? `Sell ${quantity} ${itemLabel} to ${vendor} at ${shop} for ${price} ${currency}. Inventory loses the item and the wallet is credited.`
                   : category === "ambiguous-limited-resource-use"

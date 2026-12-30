@@ -19,12 +19,13 @@ import { openClues, type OpenClue } from "./clues.js";
 import { dueChoice, type EarlierChoice } from "./earlierChoices.js";
 import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type PlanningMaterial } from "./plans.js";
 import { publicNameOf } from "./worldStateNames.js";
+import { sleepers } from "./nightWorld.js";
 
 type Named = { id: string; name: string };
 /** Identified entities the resolver may name in effects. Server-side only; never a player projection. */
 export interface AttemptContext {
   currentLocation: Named | null;
-  presentNpcs: (Named & { towardCharacter?: NpcOpinion })[];
+  presentNpcs: (Named & { towardCharacter?: NpcOpinion; asleep?: true })[];
   /** Other heroes standing with the acting character. */
   companions: Named[];
   /** NPCs here who joined the party and travel along; also listed as present. */
@@ -163,7 +164,7 @@ export function createAttemptRepository(
     if (!row) return null;
     if (!isMember(db, principalId, campaignId)) throw new WorldAuthorizationError("campaign membership is required");
     const stored = JSON.parse(row.json) as {
-      result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check">;
+      result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check"> & { night?: string };
       applied: ApplyWorldEffectsResult["applied"];
       rejected?: ApplyWorldEffectsResult["rejected"];
     };
@@ -174,7 +175,11 @@ export function createAttemptRepository(
       summary: stored.result.summary,
       ruling: stored.result.ruling,
       check: stored.result.check,
-      effects: [...visible.map((entry) => entry.summary!), ...refused],
+      effects: [
+        ...(stored.result.night ? [stored.result.night] : []),
+        ...visible.map((entry) => entry.summary!),
+        ...refused,
+      ],
       effectKinds: visible.map((entry) => entry.effect.kind),
       occurredAt: row.at,
     };
@@ -219,11 +224,21 @@ export function createAttemptRepository(
       const following = new Set(followersOf(db, campaignId).map((follower) => follower.id));
       const npcs = (hidden: boolean) =>
         here.filter((npc) => npc.hidden === hidden).map((npc) => ({ id: npc.id, name: npc.name }));
+      const sleeping = sleepers(
+        db,
+        campaignId,
+        sessionId,
+        here.map((npc) => npc.id),
+      );
       return {
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
         presentNpcs: npcs(false).map((npc) => {
           const opinion = opinionOf(db, campaignId, npc.id, actorId);
-          return opinion ? { ...npc, towardCharacter: opinion } : npc;
+          return {
+            ...npc,
+            ...(opinion ? { towardCharacter: opinion } : {}),
+            ...(sleeping.has(npc.id) ? { asleep: true as const } : {}),
+          };
         }),
         companions: companionsOf(db, campaignId, sessionId, actorId),
         followers: npcs(false).filter((npc) => following.has(npc.id)),

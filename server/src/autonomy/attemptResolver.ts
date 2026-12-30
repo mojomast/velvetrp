@@ -16,6 +16,7 @@ import {
   type ScheduledWorldEffect,
   type WorldEffect,
   type WorldStateProjection,
+  type WorldTime,
 } from "@velvet/contracts";
 import { z } from "zod";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "../agent/directToolReasoning.js";
@@ -37,6 +38,7 @@ import {
   type OpenClue,
 } from "../repo/worldState/clues.js";
 import { refSlug } from "../repo/worldState/worldEffects.js";
+import { declaredWait, inTheDark } from "../repo/worldState/nightWorld.js";
 import { conditionsFor } from "../repo/encounter/combatConditionRuntime.js";
 import { knowsTrick, stuntPosition, type StuntPosition } from "../repo/encounter/stunts.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
@@ -1083,9 +1085,9 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
       turn.principalId,
       turn.turnId,
       () => {
-        const rolled = ruling.check
-          ? repository.rollAdventureAttemptCheck(turn.principalId, turn.turnId, ruling.check)
-          : null;
+        const seen =
+          ruling.check && inTheDark(getRepositoryDatabase(), spoken, ruling.check, context.currentLocation?.id ?? null);
+        const rolled = seen ? repository.rollAdventureAttemptCheck(turn.principalId, turn.turnId, seen.check) : null;
         if (ruling.check && !rolled) throw new Error("attempt check is not supported by the sheet");
         // In a fight an action works or it does not; everywhere else a near miss works at a price.
         const narrow = Boolean(rolled && !stored.combat && isNearMiss(ruling, rolled));
@@ -1110,9 +1112,18 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
           ),
           context.currentLocation?.name ?? null,
         );
+        // A declared wait goes first, so a walk in the same words still ends in the part of the day asked for.
+        const wait =
+          failed || stored.combat || startsFight(chosen)
+            ? null
+            : declaredWait(getRepositoryDatabase(), spoken, ruling, chosen);
         // The journey takes its own time, so the same walk is not counted twice.
-        const walks = changes.some((effect) => effect.kind === "party.travel");
-        const own = [...changes, ...ruled.filter((effect) => !(walks && effect.kind === "time.advance"))];
+        const timed = wait !== null || changes.some((effect) => effect.kind === "party.travel");
+        const own = [
+          ...(wait ? [wait] : []),
+          ...changes,
+          ...ruled.filter((effect) => !(timed && effect.kind === "time.advance")),
+        ];
         // The server pays for a sale itself, so the same ruling cannot be paid for it twice.
         const sale = chosen.some((effect) => effect.kind === "item.sell");
         // Newcomers are present too: they are introduced before anything is done with them.
@@ -1165,6 +1176,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             summary: ruling.summary,
             ruling: ruling.kind,
             check,
+            ...(seen?.note ? { night: seen.note } : {}),
             ...(clue.missed ? { missed: clue.missed } : {}),
             ...(mark ? { mark } : {}),
             ...(comeback ? { answers: comeback.answers } : {}),
@@ -1212,6 +1224,11 @@ export interface RulingRequest {
   combat: CombatSituation | null;
 }
 
+const NIGHT_RULES =
+  "Ordinary shops are shut, so trading at one means knocking somebody up and is a check; inns, taverns, healers and guards serve as ever. A person marked asleep is in bed: they answer only once woken, do not thank anyone for it and are harder to win over. Somebody already woken tonight stays up. The server allows for the darkness in checks.";
+const timeRule = (time: WorldTime) =>
+  `time is the day and hour now: keep to this time of day.${time.phase === "night" ? ` ${NIGHT_RULES}` : ""}`;
+
 /**
  * Everything a ruling needs, for the planner's own request (`planner`) or for the standalone call.
  * Null when the scene cannot be read.
@@ -1229,6 +1246,7 @@ export function attemptRulingRequest(
     const state = (audience: "player" | "gm") =>
       repository.getWorldStateForPrompt(OWNER, turn.campaignId, turn.sessionId, audience, focus);
     const combat = combatSituation(turn);
+    const publicState = state("player");
     const authority = lane === "planner" ? PLANNER_AUTHORITY : AUTHORITY;
     return {
       tool: {
@@ -1236,12 +1254,16 @@ export function attemptRulingRequest(
         description: "Submit the ruling for this attempt.",
         parameters: lane === "planner" ? TOOL_PARAMETERS : DEED_TOOL_PARAMETERS,
       },
-      authority: combat ? `${authority}\n\n${COMBAT_AUTHORITY}` : authority,
+      authority: [
+        authority,
+        ...(combat ? [COMBAT_AUTHORITY] : []),
+        ...(publicState.time ? [timeRule(publicState.time)] : []),
+      ].join("\n\n"),
       messages: sceneMessages({
         context,
         sheet,
         campaignId: turn.campaignId,
-        publicState: state("player"),
+        publicState,
         gmState: state("gm"),
         combat,
         clues: repository.getOpenClues(OWNER, turn.turnId),

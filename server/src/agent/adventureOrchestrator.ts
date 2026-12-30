@@ -91,6 +91,7 @@ import {
   statesConcreteAction,
 } from "./declarationAttempt.js";
 import { travellingParty } from "../repo/worldState/partyTravel.js";
+import { afterHoursPurchase } from "../repo/worldState/nightWorld.js";
 import {
   attributeRowsMatter,
   itemRowMatters,
@@ -2356,6 +2357,11 @@ function appendMutationProposal(
   const requiresConfirmation = policyRequiresConfirmation(toolName, {
     autonomousEnemy: snapshot?.audience.kind === "enemy",
     autonomyLevel: repository.getCampaignAutonomy(OWNER, turn.campaignId).level,
+    ...(toolName === "vendor_buy"
+      ? {
+          afterHours: afterHoursPurchase(getRepositoryDatabase(), turn.turnId, String(call.arguments.candidateId)),
+        }
+      : {}),
     ...(toolName === "inventory_item_consume"
       ? {
           consumeHealing: repository.getAdventureInventoryConsumeHealing(
