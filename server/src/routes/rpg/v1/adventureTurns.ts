@@ -2015,7 +2015,7 @@ function narrationTextFromResult(result: ProviderCompletionResult, allowDetails 
 }
 /** Only called on a response {@link narrationTextFromResult} accepted; the entries are validated on record. */
 const narrationDetailsFromResult = (result: ProviderCompletionResult): unknown =>
-  (JSON.parse(result.message.toolCalls![0]!.arguments) as { newDetails?: unknown }).newDetails;
+  (JSON.parse(result.message.toolCalls![0]!.arguments) as { newDetails?: unknown }).newDetails ?? [];
 /** The exact-facts repair instruction for the single bounded gate retry. */
 export function narrationRepairMessage(input: {
   values: readonly NarrationReceipt[];

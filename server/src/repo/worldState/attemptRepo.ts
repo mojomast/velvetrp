@@ -106,7 +106,7 @@ export interface AttemptRepository {
   getPlanningMaterial(principalId: string, campaignId: string, sessionId: string): PlanningMaterial | null;
   /**
    * Applies fact.set effects only where no active fact exists; an existing fact is never superseded. One person and
-   * one place may be introduced along with them.
+   * one place may be introduced along with them, and the hero may be moved to where the narration took them.
    */
   recordMinorFacts(
     principalId: string,
@@ -394,7 +394,10 @@ export function createAttemptRepository(
             AND superseded_at IS NULL`,
           );
           const seen = new Set<string>();
-          const effects = input.effects.slice(0, 4).filter((effect) => {
+          // A journey the prose made comes on top of the details.
+          const journey = input.actorId ? input.effects.filter((effect) => effect.kind === "party.travel") : [];
+          const details = input.effects.filter((effect) => effect.kind !== "party.travel");
+          const kept = details.slice(0, 4).filter((effect) => {
             if (effect.kind === "npc.introduce" || effect.kind === "place.introduce") {
               if (!input.actorId || seen.has(effect.kind)) return false;
               seen.add(effect.kind);
@@ -406,6 +409,7 @@ export function createAttemptRepository(
             seen.add(identity);
             return !known.get(input.campaignId, effect.subjectKind, effect.subjectId, effect.predicate);
           });
+          const effects = [...journey.slice(0, 1), ...kept];
           if (effects.length === 0) return null;
           return applyWorldEffectsInTransaction(db, deps, principalId, {
             campaignId: input.campaignId,
