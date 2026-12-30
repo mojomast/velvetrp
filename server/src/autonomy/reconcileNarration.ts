@@ -10,6 +10,7 @@ import { DIRECT_TOOL_BODY_OVERRIDES } from "../agent/directToolReasoning.js";
 import type { AdventureAgentDependencies } from "../agent/adventureOrchestrator.js";
 import { getPromptPreset } from "../presets.js";
 import { getHarnessSettings, getProviderSettings, type Repository } from "../repo/index.js";
+import { actorHasActiveEncounter } from "../repo/encounter/activeEncounterPolicy.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import { placeInProse } from "./whereabouts.js";
 import { completeWithProvider, type CompletionJsonValue } from "../provider/index.js";
@@ -107,12 +108,13 @@ function newcomer(detail: z.infer<typeof detailSchema>, narration: string): Worl
     : { kind: "place.introduce", name, about, near: true };
 }
 
-/** Where the prose took the hero against the record; a captive does not walk out of a sentence. */
+/** Where the prose took the hero against the record; nobody walks out of captivity or a fight in a sentence. */
 function walkedTo(repository: Repository, turn: PrivateAdventureTurn, narration: string): string | null {
   if (repository.getCampaignAutonomy(OWNER, turn.campaignId).level === "assisted") return null;
   const context = repository.getAttemptContext(OWNER, turn.turnId);
   const here = context?.currentLocation;
   if (!here || context.captor?.held.some(({ actorId }) => actorId === turn.actorId)) return null;
+  if (actorHasActiveEncounter(getRepositoryDatabase(), turn.campaignId, turn.actorId)) return null;
   return placeInProse({ db: getRepositoryDatabase(), campaignId: turn.campaignId, here }, narration);
 }
 
