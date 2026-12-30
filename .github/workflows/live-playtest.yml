@@ -27,8 +27,8 @@ jobs:
       - run: npm ci
       - run: npm run build --workspace @velvet/contracts
       - name: Dry run without a model
-        run: npx tsx scripts/showcase-game.ts --turns=8 --out="$RUNNER_TEMP/dry"
-      - name: Play the showcase
+        run: npm run playtest:autonomy -- --dry-run --turns=3 --out="$RUNNER_TEMP/dry"
+      - name: Play 30 turns
         env:
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
         run: |
@@ -39,12 +39,10 @@ jobs:
           curl -sS -m 90 --fail-with-body http://127.0.0.1:8899/v1/chat/completions -H 'content-type: application/json' \
             -d "{\"model\":\"$PROXY_MODEL\",\"max_tokens\":200,\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" | head -c 600
           echo
-          PROXY_API_KEY=held-by-relay PROXY_BASE_URL=http://127.0.0.1:8899/v1 \
-            timeout 45m npx tsx scripts/showcase-game.ts --live --out="$RUNNER_TEMP/live"
+          PROXY_API_KEY=held-by-relay PROXY_BASE_URL=http://127.0.0.1:8899/v1 npm run playtest:autonomy -- --live \
+            --turns=30 --player=brawler --max-calls=280 --max-tokens=4000000 --max-usd=1 --max-minutes=45 --out="$RUNNER_TEMP/live"
       - name: Print the report
         if: ${{ always() }}
         run: |
           sort "$RUNNER_TEMP/relay.log" | sed -E 's/ after [0-9]+ ms//' | uniq -c || true
-          echo SHOWCASE-BEGIN
-          gzip -9c "$RUNNER_TEMP/live.json" | base64 -w 1000 || true
-          echo SHOWCASE-END
+          cat "$RUNNER_TEMP/live.md" || true
