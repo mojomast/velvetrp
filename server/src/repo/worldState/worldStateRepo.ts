@@ -20,6 +20,7 @@ import { timelineLineage, visibleSummarySql, visibleTurnSql } from "../campaign/
 import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.js";
 import type { DeedInput } from "./deeds.js";
 import { isClueFact } from "./clues.js";
+import { isFateFact } from "./fates.js";
 import { isPlanFact } from "./plans.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -325,7 +326,8 @@ export function createWorldStateRepository(
       }))
       .sort((a, b) => a.rank - b.rank);
     for (const { fact } of facts) {
-      if (isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate })) continue;
+      const internal = { subjectKind: fact.kind, predicate: fact.predicate };
+      if (isPlanFact(internal) || isFateFact(internal)) continue;
       if (state.facts.length >= MAX_FACTS) break;
       const subject = publicNameOf(db, campaignId, fact.kind, fact.id);
       if (!subject || (!all && subject.hidden)) continue;

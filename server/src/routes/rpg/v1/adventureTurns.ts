@@ -61,6 +61,7 @@ import { getPromptPreset } from "../../../presets.js";
 import { adventureNarrationMessages, conversationNarrationMessages } from "../../../agent/adventurePrompt.js";
 import { storedAttemptRuling } from "../../../autonomy/attemptResolver.js";
 import { narrationDetailRequest, recordNarrationDetails } from "../../../autonomy/reconcileNarration.js";
+import { fatesDuringTurn } from "../../../repo/worldState/fates.js";
 import type { AttemptNarrationReceipt } from "../../../repo/index.js";
 import { buildActorStateContext, type ActorStateContext } from "../../../agent/actorStateContext.js";
 import { isRoutineObservationDeclaration } from "../../../agent/declarationAttempt.js";
@@ -516,14 +517,18 @@ function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: str
   try {
     const turn = repo.getAdventureTurn(principalId, turnId);
     if (!turn || !("receiptLinks" in turn)) return [];
-    const changes = turnChanges(narrationReceipts(repo, principalId, turn) ?? []);
+    const db = getRepositoryDatabase();
+    const changes = turnChanges([
+      ...(narrationReceipts(repo, principalId, turn) ?? []),
+      { kind: "attempt", effects: fatesDuringTurn(db, turnId) },
+    ]);
     // Travel and rests say nothing of the sky, so the line comes from the time they recorded.
     const moved = turn.receiptLinks.flatMap(({ commandId }) => [
       commandId,
       ...(repo.getActorJourneyNarrationReceipt(principalId, turn.turnId, commandId)?.path.map((leg) => leg.commandId) ??
         []),
     ]);
-    const daylight = daylightOfCommands(getRepositoryDatabase(), turn.campaignId, moved);
+    const daylight = daylightOfCommands(db, turn.campaignId, moved);
     return daylight ? [...changes, daylight] : changes;
   } catch {
     return [];

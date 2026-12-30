@@ -2,6 +2,7 @@ import {
   attemptClueSchema,
   attemptSceneSchema,
   attemptDeedSchema,
+  attemptFateSchema,
   attemptPlanSchema,
   attemptRulingSchema,
   attemptStuntSchema,
@@ -41,6 +42,7 @@ import { refSlug } from "../repo/worldState/worldEffects.js";
 import { declaredWait, inTheDark } from "../repo/worldState/nightWorld.js";
 import { conditionsFor } from "../repo/encounter/combatConditionRuntime.js";
 import { knowsTrick, stuntPosition, type StuntPosition } from "../repo/encounter/stunts.js";
+import { ableToFight, fateMoves, fatesOf, fitFate } from "../repo/worldState/fates.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
 import { comebackFact, type EarlierChoice } from "../repo/worldState/earlierChoices.js";
 import type { AttemptSecret, WorldMoves } from "../repo/worldState/attemptRepo.js";
@@ -112,7 +114,9 @@ function usableEffects(value: unknown): WorldEffect[] {
     .flatMap((entry) => {
       const parsed = worldEffectSchema.safeParse(tidyReferences(entry));
       // Other people's plans are the server's to make and move, and a trick has an answer of its own.
-      return parsed.success && !parsed.data.kind.startsWith("plan.") && parsed.data.kind !== "fight.stunt"
+      return parsed.success &&
+        !parsed.data.kind.startsWith("plan.") &&
+        !["fight.stunt", "npc.fate"].includes(parsed.data.kind)
         ? [parsed.data]
         : [];
     })
@@ -205,6 +209,10 @@ export function parseAttemptRuling(result: ProviderCompletionResult): AttemptRul
     .nullable()
     .catch(null)
     .parse(value.stunt ?? null);
+  value.fate = attemptFateSchema
+    .nullable()
+    .catch(null)
+    .parse(tidyReferences(value.fate) ?? null);
   // A wordy ruling is still a ruling.
   if (typeof value.summary === "string") value.summary = value.summary.trim().slice(0, 200);
   value.reason = typeof value.reason === "string" ? value.reason.trim().slice(0, 300) : "";
@@ -328,6 +336,27 @@ const DEED_TOOL_PARAMETERS = {
     kind: { type: "string", enum: ["automatic", "check", "impossible", "clarify"] },
   },
 } satisfies typeof TOOL_PARAMETERS;
+
+type RulingParameters = typeof TOOL_PARAMETERS | typeof DEED_TOOL_PARAMETERS;
+/** Asked only while somebody here is out cold, a captive or has given up. */
+const withFate = (parameters: RulingParameters) => ({
+  ...parameters,
+  properties: {
+    ...parameters.properties,
+    fate: {
+      type: ["object", "null"],
+      properties: {
+        npcId: { type: "string" },
+        does: { type: "string", enum: ["bind", "wake", "release", "take-along", "finish"] },
+      },
+      required: ["npcId", "does"],
+      additionalProperties: false,
+    },
+  },
+  required: [...parameters.required, "fate"],
+});
+const FATE_RULE =
+  "fate is what the act does with somebody whose state is out cold, held captive or at the heroes' mercy: bind (made a captive, or a captive left here tied up), wake, release, take-along (they go where the character goes) or finish (killed on purpose). Any of these is a deed, never mere talk, and needs no check unless something else stands in the way. Null when the act does none of them. Never repeat it as an effect. They cannot fight back or walk off, and whoever is out cold notices and says nothing; a captive who is awake can be questioned.";
 
 const RULING_RULES = [
   "kind: conversation = only talk, a question or routine observation that changes nothing. automatic = it simply works, no roll. check = success is uncertain and matters. impossible = it cannot happen in this world (say why in reason). clarify = two readings are equally likely and a wrong guess would cost the player something they cannot get back (reason is the question to ask).",
@@ -1158,6 +1187,8 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
           meddled.length || !moves.duePlanId || comeback || clue.late || fighting || startsFight(scoped)
             ? meddled
             : [{ kind: "plan.change", planId: moves.duePlanId, change: "advance" }];
+        const fate =
+          failed || fighting ? [] : fateMoves(getRepositoryDatabase(), turn.campaignId, ruling.fate, present);
         const mark = markOf(ruling, failed);
         const learned = clue.found ?? clue.late;
         told = learned ? { clue: learned, fact: clueFact(turn.campaignId, learned.text, learned === clue.late) } : null;
@@ -1187,6 +1218,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ...(told ? [told.fact] : []),
             ...(comeback ? [comebackFact(turn.campaignId, comeback.text)] : []),
             ...others,
+            ...fate,
             ...fightEffects(discreetEffects(rest, secrets, succeeded), turn, succeeded),
             // Last of all, because it ends the hero's turn.
             ...stuntEffects(ruling, succeeded && (fighting || startsFight(scoped))),
@@ -1247,12 +1279,15 @@ export function attemptRulingRequest(
       repository.getWorldStateForPrompt(OWNER, turn.campaignId, turn.sessionId, audience, focus);
     const combat = combatSituation(turn);
     const publicState = state("player");
-    const authority = lane === "planner" ? PLANNER_AUTHORITY : AUTHORITY;
+    const rules = lane === "planner" ? PLANNER_AUTHORITY : AUTHORITY;
+    const parameters = lane === "planner" ? TOOL_PARAMETERS : DEED_TOOL_PARAMETERS;
+    const held = !combat && [...context.presentNpcs, ...context.hiddenPresentNpcs].some((npc) => npc.state);
+    const authority = held ? `${rules}\n\n${FATE_RULE}` : rules;
     return {
       tool: {
         name: TOOL,
         description: "Submit the ruling for this attempt.",
-        parameters: lane === "planner" ? TOOL_PARAMETERS : DEED_TOOL_PARAMETERS,
+        parameters: held ? withFate(parameters) : parameters,
       },
       authority: [
         authority,
@@ -1367,9 +1402,12 @@ export function recordAttemptRuling(
 ): void {
   const canRoll = repository.getAdventureAttemptCheckSheet(turn.principalId, turn.turnId) !== null;
   const context = combat ? null : repository.getAttemptContext(OWNER, turn.turnId);
+  const here = [...(context?.presentNpcs ?? []), ...(context?.hiddenPresentNpcs ?? [])];
+  const fates = fatesOf(getRepositoryDatabase(), turn.campaignId);
+  const fated = combat ? { ...ruled, fate: null } : fitFate(ruled, turn.declaration, here, fates);
   const ruling = combat
-    ? fitStunt(turn, ruled, canRoll)
-    : fitViolence(ruled, [...(context?.presentNpcs ?? []), ...(context?.hiddenPresentNpcs ?? [])], canRoll);
+    ? fitStunt(turn, fated, canRoll)
+    : fitViolence(fated, ableToFight(here, fates, fated.fate), canRoll);
   repository.recordTurnAttemptRuling(turn.principalId, {
     campaignId: turn.campaignId,
     sessionId: turn.sessionId,

@@ -18,6 +18,7 @@ import { opinionOf, type NpcOpinion } from "./deeds.js";
 import { openClues, type OpenClue } from "./clues.js";
 import { dueChoice, type EarlierChoice } from "./earlierChoices.js";
 import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type PlanningMaterial } from "./plans.js";
+import { fatesOf, fateWords, isFateFact } from "./fates.js";
 import { publicNameOf } from "./worldStateNames.js";
 import { sleepers } from "./nightWorld.js";
 
@@ -25,13 +26,13 @@ type Named = { id: string; name: string };
 /** Identified entities the resolver may name in effects. Server-side only; never a player projection. */
 export interface AttemptContext {
   currentLocation: Named | null;
-  presentNpcs: (Named & { towardCharacter?: NpcOpinion; asleep?: true })[];
+  presentNpcs: (Named & { towardCharacter?: NpcOpinion; asleep?: true; state?: string })[];
   /** Other heroes standing with the acting character. */
   companions: Named[];
   /** NPCs here who joined the party and travel along; also listed as present. */
   followers: Named[];
   /** GM-only NPCs who are here: never part of anything a player may read. */
-  hiddenPresentNpcs: Named[];
+  hiddenPresentNpcs: (Named & { state?: string })[];
   reachableLocations: (Named & { routeId: string })[];
   actor: {
     id: string;
@@ -222,8 +223,16 @@ export function createAttemptRepository(
       const purse = actorPurse(db, campaignId, actorId);
       const here = present.map(({ id }) => ({ id, ...publicNameOf(db, campaignId, "npc", id)! }));
       const following = new Set(followersOf(db, campaignId).map((follower) => follower.id));
+      const fates = fatesOf(db, campaignId);
       const npcs = (hidden: boolean) =>
-        here.filter((npc) => npc.hidden === hidden).map((npc) => ({ id: npc.id, name: npc.name }));
+        here
+          .filter((npc) => npc.hidden === hidden)
+          .map((npc) => ({
+            id: npc.id,
+            name: npc.name,
+            // Out cold, a captive, or at the heroes' mercy.
+            ...(fates.has(npc.id) ? { state: fateWords(fates.get(npc.id)!) } : {}),
+          }));
       const sleeping = sleepers(
         db,
         campaignId,
@@ -341,7 +350,8 @@ export function createAttemptRepository(
           .filter(
             (fact) =>
               fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH &&
-              !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }),
+              !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isFateFact({ subjectKind: fact.kind, predicate: fact.predicate }),
           )
           .map((fact): AttemptSecret => ({
             text: fact.value,

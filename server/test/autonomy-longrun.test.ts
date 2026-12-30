@@ -330,7 +330,7 @@ describe("long-run autonomy campaign", () => {
     expect(fightTarget, "no present NPC at the fight location").toBeDefined();
 
     // Phase 3: a named, present NPC is attacked and the fight runs to its end.
-    const attack = `I attack ${fightTarget!.name}`;
+    const attack = `I kill ${fightTarget!.name}`;
     const encountersBeforeAttack = query("SELECT count(*) n FROM encounter")[0]!.n as number;
     await step(attack, { tag: "attack" });
     // The attack always creates a fight, but a critical hit can also finish it in this same turn.

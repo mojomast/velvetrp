@@ -262,9 +262,9 @@ describe("combat settlement", () => {
         },
       }),
     );
-    let turn = await say(app, idsOf(f), "I attack Old Hob.", "kill-0");
+    let turn = await say(app, idsOf(f), "I kill Old Hob.", "kill-0");
     for (let round = 1; round < 8 && activeEncounters() > 0; round += 1)
-      turn = await say(app, idsOf(f), "I attack Old Hob.", `kill-${round}`);
+      turn = await say(app, idsOf(f), "I kill Old Hob.", `kill-${round}`);
     expect(turn.all.filter((event) => event.type === "confirmation_required")).toHaveLength(0);
     expect(turn.terminal.outcome).toBe("done");
     expect(turn.terminal.receipts).toHaveLength(1);

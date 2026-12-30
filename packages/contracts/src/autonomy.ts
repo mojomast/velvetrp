@@ -156,6 +156,12 @@ export const attemptStuntSchema = z
   .strict();
 export type AttemptStunt = z.infer<typeof attemptStuntSchema>;
 
+/** What the act does with somebody who is out cold, held captive or has given up. */
+export const attemptFateSchema = z
+  .object({ npcId: resourceIdSchema, does: z.enum(["bind", "wake", "release", "take-along", "finish"]) })
+  .strict();
+export type AttemptFate = z.infer<typeof attemptFateSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -176,6 +182,7 @@ export const attemptRulingSchema = z
     comeback: z.string().trim().min(1).max(280).nullish(),
     plan: attemptPlanSchema.nullish(),
     stunt: attemptStuntSchema.nullish(),
+    fate: attemptFateSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

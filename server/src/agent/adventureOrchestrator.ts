@@ -916,7 +916,8 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
         origin: "combat",
         sourceId: turn.turnId,
         idempotencyKey: key("attack-witnessed", turn.turnId),
-        effects: [],
+        // Whoever had given up fights again.
+        effects: [{ kind: "npc.fate", npcId: target.id, does: "rise" }],
         deed: { actorId: turn.actorId, kind: "violence", npcId: target.id },
       });
     } catch {

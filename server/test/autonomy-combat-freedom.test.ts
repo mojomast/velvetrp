@@ -709,7 +709,7 @@ describe("durable NPC link", () => {
     dice.heroHigh = true;
     const provider = scripted(f, { plan: attackPlan });
     for (let round = 0; round < 8 && activeEncounters() > 0; round += 1)
-      await say(f, provider.dependencies, "I press the attack.", `twin-${round}`);
+      await say(f, provider.dependencies, "I press the attack to kill him.", `twin-${round}`);
 
     expect(activeEncounters()).toBe(0);
     expect(f.repo.isNpcAvailable(f.campaign.id, fought!)).toBe(false);
@@ -898,7 +898,10 @@ describe("people who travel with the hero", () => {
     });
     advanceCombat(f.repo, f.campaign.id, f.session.id, f.actorId);
     expect(activeEncounters()).toBe(0);
-    expect(alive(f, f.npc.npcId)).toBe(false);
+    // A blow by hand with no word of killing leaves him out cold.
+    expect(query("SELECT value_text value FROM world_facts WHERE predicate='fate' AND superseded_at IS NULL")).toEqual([
+      { value: "Old Hob is out cold" },
+    ]);
     expect(alive(f, mira.npcId)).toBe(true);
     expect(travelling(mira.npcId)).toBe(true);
   });

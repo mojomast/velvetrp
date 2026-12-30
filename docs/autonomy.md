@@ -75,7 +75,7 @@ In an autonomous campaign, people who are not heroes want things and work on the
 - The server takes a plan's next step after five completed turns, or as soon as eight hours of world time have passed since the last one, inside the next improvised act outside a fight. At least two turns lie between any two steps. The sign is told as "Meanwhile: ..." and kept as a public fact, and the truth as a secret one. The last sign is a major fact, so the Director takes notice.
 - The person moves to the step's place, but not while standing beside a hero or travelling with the party. Nobody keeps a timetable: night puts people to bed where they are, and moves nobody.
 - A ruling names in `plan` how an act touches a plan. `setback` costs it five more turns, and a second one ends it. `stop` ends it at once after a won roll and is a setback otherwise. `help` takes the next step now. None of them counts when the act fails. Until a sign was seen, or if the person is hidden, the player is told only of "somebody's plans".
-- A plan ends when its owner dies or is captured.
+- A plan waits while its owner is out cold or held (see below), and ends when they die or are captured for good.
 - Progress is a secret fact with a pointer to the command that made the plan, so a rewind takes back both the steps and the news of them. Rulings and the Director can neither create a plan nor move one through effects.
 
 ## Day and night
@@ -91,6 +91,18 @@ In an autonomous campaign the server works out the day and hour from the minutes
 
 Assisted campaigns have no time of day.
 
+## Beaten, bound and spared
+
+In an autonomous campaign a brawl need not be a killing. What becomes of a beaten person is one secret fact on them, `fate-state`, which no effect can write and nobody is shown, so a rewind takes it back.
+
+- **Out cold.** A person brought to 0 by a melee blow or a trick is out cold instead of dead. They die when the player's words on that turn say so (kill, murder, finish him, cut her throat), or when the last blow was a shot, a throw, a spell or a crushing trick. Followers' and allied heroes' melee blows follow the same rule. Beasts, undead, constructs and nameless monsters die as before. If the party loses the fight, its opponents look after their own.
+- They stay where they fell and cannot act, fight, trade, join or notice anything. Attacking somebody who is out cold or tied up starts no fight: it is a killing when the player means it, and otherwise only rough handling that onlookers judge.
+- They come round after an hour of world time, or when roused, and trust the hero who beat them less and fear them more. If no hero is there by then, they are up and free, and only the game master is told. If one is, they are awake but still at the heroes' mercy until the heroes leave.
+- **At the heroes' mercy.** The same goes for an enemy who surrenders in a fight. Attacking one who is awake and unbound starts the fight again.
+- **Captives.** Somebody out cold or who gave up can be bound. `captured` through a won check in a ruling makes a captive too, instead of taking the person out of the story. A captive stays where they are and can be questioned once awake. They travel only when taken along, and then fight for nobody.
+- While somebody here is in such a state, the ruling sees it as their `state` and answers one more question, `fate`: `bind`, `wake`, `release`, `take-along` or `finish`. The server applies it when the act works. `bind` on a captive who was taken along leaves them behind, tied up. `finish` is a killing, with its witnesses. `release` is a kindness, and leaves a mark that can come back later.
+- A plan waits while its owner is out cold or held, and ends only when they die or are captured for good.
+
 ## Choices that come back
 
 - A ruling writes in `mark` what an act leaves behind that somebody could bring up later, such as a promise, a debt, a theft or somebody helped. If it names a deed but no mark, the summary of the act is kept. A failed act leaves no mark, unless it was a harmful deed. The player is not told.
@@ -100,7 +112,7 @@ Assisted campaigns have no time of day.
 
 ## What changed
 
-Under each finished turn the story page lists what it changed, such as money, wounds, belongings, attitudes, places, quests and news. The lines come from the turn's committed receipts, in the `changes` field of the transcript, and hold only what players may know. A turn that changed nothing shows no list, and blows in a fight stay with the combat receipts.
+Under each finished turn the story page lists what it changed, such as money, wounds, belongings, attitudes, places, quests and news. The lines come from the turn's committed receipts, in the `changes` field of the transcript, and hold only what players may know. A turn that changed nothing shows no list. Blows in a fight stay with the combat receipts, but who was left out cold is listed.
 
 ## The story so far
 
@@ -130,7 +142,7 @@ The guardrails are these:
 
 - Every effect is checked against a strict schema. A list holds at most six effects. A scheduled event may carry at most three effects, none of which can take or gain items, move money, change wounds, travel or start a fight.
 - Each effect runs in its own savepoint. An invalid effect is rejected with a reason and the valid effects still apply.
-- An NPC can be made `dead` or `captured` by a ruling only through the success effects of a check. Anywhere else, including inside a scheduled event, the server drops the status.
+- An NPC can be made `dead` or `captured` by a ruling only through the success effects of a check. Anywhere else, including inside a scheduled event, the server drops the status. The exception is somebody already at the heroes' mercy, whose `fate` needs no roll.
 - Below `full`, a ruling cannot take an important item: one that is equipped, magical, or priced at 10 gold or more. Every dropped or given item counts as `important-item-loss` in the confirmation policy; this narrower definition applies only to rulings. The catalog records no rarity, so rare items are caught by their magic binding or price. The receipt says the character still has the item and asks the player to drop or give it explicitly. At `full` it is taken.
 - A gained item is matched by its words to an ordinary catalogue item, so a stolen dagger is a dagger in the pack that can be equipped, dropped, given or sold. Magic items are never matched. A label that says the thing is broken, fake or only a part of something is not matched either.
 - What the catalogue does not know becomes a keepsake: a plain public fact on its owner. It has no bonuses, but it is counted, and a ruling can sell it, hand it over or lose it. A `fact.set` or `fact.retract` about what a character carries is refused, so belongings change only through item effects.
@@ -225,7 +237,7 @@ The full contract is in the [API reference](api.md).
 - Turning away from an opponent within 5 feet lets them strike once as a reaction, with a fist if they hold no melee weapon. A hero struck down on the way loses the attack and the rest of the turn. Disengage prevents it. Only where a move starts and ends is checked, not the squares it passes.
 - If walls seal two fighters apart, distance is not enforced between them, so a fight can always finish. Fights without a map, and every assisted campaign, do not enforce distance.
 - Followers standing with the party join when a fight starts, on its side, with the stat block their role gives them. The server plays their turns, enemies may target them, and a failed morale check makes them flee (never surrender), which ends their time with the party. One who falls recovers after the fight. They stay out of a duel between heroes, and one the party attacks fights against it.
-- When a fight ends, rewards are claimed once and a defeated enemy NPC is marked dead.
+- When a fight ends, rewards are claimed once and a defeated enemy NPC is dead or out cold (see Beaten, bound and spared).
 - Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.
 - A thinking enemy at a quarter of its hit points or less, whose side is outnumbered or has lost its leader, makes one server-rolled morale check (d20, 10 or more holds). On a failure it flees, or surrenders if it is the last one standing. A surrender ends the fight with the enemy alive; only defeated enemies pay rewards. Mindless creatures never break, and beasts only flee, and only with a way out.
 - Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check.

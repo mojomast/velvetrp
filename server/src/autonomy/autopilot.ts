@@ -12,6 +12,7 @@ import { getM15ActorRevision } from "../repo/actorResource/m15Protocol.js";
 import * as read from "../repo/autopilotReadRepo.js";
 import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
+import { fallOf, laidLowIn } from "../repo/worldState/fates.js";
 import type { WorldEffect } from "@velvet/contracts";
 
 export const AUTOPILOT_MAX_COMBAT_STEPS = 24;
@@ -229,8 +230,10 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
     // Someone who fell fighting for the party is tended to, like any of its heroes.
     if (enemy.kind !== "enemy" || enemy.team !== "enemies" || !["defeated", "dead"].includes(enemy.status)) continue;
     const npcId = read.npcBehindCombatant(db, campaignId, enemy.combatantId);
-    if (npcId && repository.isNpcAvailable(campaignId, npcId))
-      effects.push({ kind: "entity.status", entityKind: "npc", entityId: npcId, status: "dead" });
+    if (!npcId || !repository.isNpcAvailable(campaignId, npcId)) continue;
+    const fall = fallOf(db, { campaignId, sessionId, encounterId, combatantId: enemy.combatantId, npcId });
+    // The winners look after their own.
+    if (!defeat || fall.kind !== "npc.fate") effects.push(fall);
   }
   // Someone the party fought and spared does not walk on with them as if nothing had happened.
   const followers = new Set(followersOf(db, campaignId).map((follower) => follower.id));
@@ -361,6 +364,8 @@ export interface CombatFact {
   hit: string[];
   /** Names the prose must say went down. */
   fell: string[];
+  /** Somebody the prose must not call dead. */
+  lives?: string;
 }
 
 /** Compact, player-safe facts describing what the driver resolved during this turn. */
@@ -386,6 +391,8 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
             [],
             beaten.map((value) => value.name),
           );
+        for (const name of laidLowIn(db, campaignId, `${OUTCOME_KEY}${receipt.encounterId}`))
+          facts.push({ line: `${name} is out cold, not dead.`, hit: [], fell: [], lives: name });
         continue;
       }
       const { resolution, movement, stunt } = receipt.result as {
@@ -457,13 +464,20 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
 const FALL_WORDS =
   /\b(?:falls?|fell|fallen|drops?|dropped|collapses?|collapsed|crumples?|crumpled|down|slain|dies|died|dead|unconscious|defeated|lifeless)\b/iu;
 
-/** True when the prose leaves out somebody who was hit or who went down. */
+const DEATH_WORDS = /\b(?:slain|dies|died|dead|lifeless|corpse|killed|kills)\b/iu;
+const NOT_DEAD = /\b(?:not|n['’]t|never|isn['’]t|hardly|nearly|almost|half)[\s-]+(?:quite\s+)?(?:dead|killed)\b/giu;
+
+/** True when the prose leaves out somebody who was hit or who went down, or calls somebody dead who is not. */
 export function proseOmitsCombatFacts(prose: string, facts: readonly CombatFact[], selfName: string | null): boolean {
   const sentences = prose.toLocaleLowerCase("en-US").split(/(?<=[.!?])\s+|\n+/u);
   const mentions = (sentence: string, name: string) =>
     sentence.includes(name.toLocaleLowerCase("en-US")) || (name === selfName && /\byou(?:r)?\b/u.test(sentence));
   return facts.some(
     (fact) =>
+      (fact.lives !== undefined &&
+        sentences.some(
+          (sentence) => mentions(sentence, fact.lives!) && DEATH_WORDS.test(sentence.replace(NOT_DEAD, " ")),
+        )) ||
       fact.hit.some((name) => !sentences.some((sentence) => mentions(sentence, name))) ||
       fact.fell.some((name) => !sentences.some((sentence) => mentions(sentence, name) && FALL_WORDS.test(sentence))),
   );
