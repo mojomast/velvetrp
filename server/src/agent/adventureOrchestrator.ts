@@ -918,8 +918,8 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
   }
   if (autonomous)
     try {
-      // Whoever is there sees who struck first.
-      repository.applyWorldEffects(turn.principalId, {
+      // Whoever is there sees who struck first. The server records it, whoever's hero it was.
+      repository.applyWorldEffects(OWNER, {
         campaignId: turn.campaignId,
         sessionId: turn.sessionId,
         actorId: turn.actorId,
@@ -949,7 +949,7 @@ function startDuelFromDeclaration(
     ...(why ? { why } : {}),
   });
   try {
-    const { applied, rejected } = repository.applyWorldEffects(turn.principalId, {
+    const { applied, rejected } = repository.applyWorldEffects(OWNER, {
       campaignId: turn.campaignId,
       sessionId: turn.sessionId,
       actorId: turn.actorId,

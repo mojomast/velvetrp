@@ -54,6 +54,7 @@ import {
   type CombatFact,
 } from "../../../autonomy/autopilot.js";
 import { directorAtRest, scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
+import { gmPrincipalOf } from "../../../repo/autopilotReadRepo.js";
 import type { Repository } from "../../../repo/index.js";
 import { completeWithProvider, completeWithProviderStreaming, ProviderHttpError } from "../../../provider/index.js";
 import { createNarrationPreviewer } from "../../../agent/narrationPreview.js";
@@ -2746,11 +2747,13 @@ function publicNarrationContext(repo: Repo & Repository, principalId: string, tu
       )
     : snapshot.visibleCast;
   const presentNpcs = repo.getAdventureNarrationPresentNpcs(principalId, turn.turnId);
+  // What somebody remembers is the game master's to read. Players hear only the part they would be told.
+  const keeper = gmPrincipalOf(getRepositoryDatabase(), turn.campaignId) ?? principalId;
   const npcKnowledge = presentNpcs
     .map(({ npcId, name }) => ({
       name,
       entries: repo
-        .listAgentKnowledge(principalId, {
+        .listAgentKnowledge(keeper, {
           campaignId: turn.campaignId,
           agentKind: "npc",
           agentId: npcId,
