@@ -14,6 +14,8 @@ import { duelEnding, duelIsOver, settleDuel } from "./heroDuel.js";
 import { attackerOf, type DeedInput } from "../repo/worldState/deeds.js";
 import { followersOf } from "../repo/worldState/partyFollowers.js";
 import { fallOf, laidLowIn } from "../repo/worldState/fates.js";
+import { letLawCatchUp } from "./lawAnswers.js";
+import { resistedOfficer } from "../repo/worldState/law.js";
 import type { WorldEffect } from "@velvet/contracts";
 
 export const AUTOPILOT_MAX_COMBAT_STEPS = 24;
@@ -249,7 +251,12 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
       effects.push({ kind: "npc.leave", npcId });
   }
   if (defeat) {
-    const foe = combatants.find((value) => value.team === "enemies" && value.status === "active")!.name;
+    const victors = combatants.filter((value) => value.team === "enemies" && value.status === "active");
+    const foe = victors[0]!.name;
+    // Whoever resisted the law and lost wakes up in its cells, with nothing left to answer for.
+    const jailed = victors
+      .map((value) => read.npcBehindCombatant(db, campaignId, value.combatantId))
+      .flatMap((npcId) => (npcId && resistedOfficer(db, campaignId, npcId)) || [])[0];
     const survivors = combatants.filter(
       (value) => value.team === "allies" && value.actorId && ["unconscious", "stable"].includes(value.status),
     );
@@ -266,14 +273,16 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
         idempotencyKey: `autopilot-recover:${encounterId}:${actorId}`.slice(0, 128),
       });
     }
-    if (survivors.length) effects.push({ kind: "time.advance", minutes: RECOVERY_MINUTES });
+    const taken = jailed !== undefined && survivors.some((value) => value.actorId === jailed);
+    if (taken) effects.push({ kind: "law.change", does: "come-quietly", actorId: jailed });
+    else if (survivors.length) effects.push({ kind: "time.advance", minutes: RECOVERY_MINUTES });
     effects.push({
       kind: "fact.set",
       subjectKind: "campaign",
       subjectId: campaignId,
       predicate: survivors.length ? "party-defeated" : "party-slain",
       value: (survivors.length
-        ? `The party was defeated by ${foe} and left for dead`
+        ? `The party was defeated by ${foe} and ${taken ? "taken in" : "left for dead"}`
         : `The party was slain by ${foe}`
       ).slice(0, 300),
       visibility: "public",
@@ -285,7 +294,7 @@ function settleOutcome(repository: Repository, campaignId: string, sessionId: st
     effect.kind === "entity.status" && effect.status === "dead" ? [effect.entityId] : [],
   );
   const deed = slain.flatMap((npcId): DeedInput[] => {
-    const actorId = attackerOf(db, campaignId, sessionId, npcId);
+    const actorId = attackerOf(db, campaignId, sessionId, npcId) ?? resistedOfficer(db, campaignId, npcId);
     return actorId ? [{ actorId, kind: "killing", npcId }] : [];
   })[0];
   repository.applyWorldEffects(gm, {
@@ -323,6 +332,7 @@ export function tickWorld(repository: Repository, campaignId: string, sessionId:
 export function settleRoom(repository: Repository, campaignId: string, sessionId: string, focusActorId: string): void {
   tickWorld(repository, campaignId, sessionId);
   advanceCombat(repository, campaignId, sessionId, focusActorId);
+  letLawCatchUp(repository, campaignId, sessionId);
 }
 
 /** After a player's combat command: play the opposition's reply before anyone narrates it. */

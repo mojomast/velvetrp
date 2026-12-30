@@ -21,6 +21,7 @@ import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.j
 import type { DeedInput } from "./deeds.js";
 import { isClueFact } from "./clues.js";
 import { isFateFact } from "./fates.js";
+import { isLawFact, isWantedFact } from "./law.js";
 import { isPlanFact } from "./plans.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -327,13 +328,13 @@ export function createWorldStateRepository(
       .sort((a, b) => a.rank - b.rank);
     for (const { fact } of facts) {
       const internal = { subjectKind: fact.kind, predicate: fact.predicate };
-      if (isPlanFact(internal) || isFateFact(internal)) continue;
+      if (isPlanFact(internal) || isFateFact(internal) || isLawFact(internal)) continue;
       if (state.facts.length >= MAX_FACTS) break;
       const subject = publicNameOf(db, campaignId, fact.kind, fact.id);
       if (!subject || (!all && subject.hidden)) continue;
       push(state.facts, {
         subject: subject.name,
-        predicate: isClueFact(fact.predicate) ? "clue" : fact.predicate,
+        predicate: isClueFact(fact.predicate) ? "clue" : isWantedFact(internal) ? "wanted" : fact.predicate,
         value: fact.value,
       });
     }

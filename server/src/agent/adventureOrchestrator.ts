@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { systemOneShadowQueue } from "./systemOneShadow.js";
 import { policyRequiresConfirmation } from "./confirmationPolicy.js";
+import { facesOfficer } from "../autonomy/lawAnswers.js";
 import { advanceCombat, deadActorHold, isCombatTurnOf, settleRoom, waitingTurnHold } from "../autonomy/autopilot.js";
 import {
   AGENT_TOOL_REGISTRY_VERSION,
@@ -927,7 +928,13 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
         sourceId: turn.turnId,
         idempotencyKey: key("attack-witnessed", turn.turnId),
         // Whoever had given up fights again.
-        effects: target.kind === "npc" ? [{ kind: "npc.fate", npcId: target.id, does: "rise" }] : [],
+        effects:
+          target.kind === "npc"
+            ? [
+                { kind: "npc.fate", npcId: target.id, does: "rise" },
+                ...(facesOfficer(turn, target.id) ? [{ kind: "law.change" as const, does: "resist" as const }] : []),
+              ]
+            : [],
         deed: { actorId: turn.actorId, kind: "violence", npcId: target.kind === "npc" ? target.id : null },
       });
     } catch {
