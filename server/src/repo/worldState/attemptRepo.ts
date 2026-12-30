@@ -19,7 +19,10 @@ import { openClues, type OpenClue } from "./clues.js";
 import { dueChoice, type EarlierChoice } from "./earlierChoices.js";
 import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type PlanningMaterial } from "./plans.js";
 import { fatesOf, fateWords, isFateFact } from "./fates.js";
+import { isFightGoalFact } from "./fightGoals.js";
+import { dueWant, isCompanionFact } from "./companions.js";
 import { isLawFact, lawScene, type LawScene } from "./law.js";
+import { captorScene, isDefeatFact, type CaptorScene } from "./defeat.js";
 import { publicNameOf } from "./worldStateNames.js";
 import { sleepers } from "./nightWorld.js";
 
@@ -49,6 +52,8 @@ export interface AttemptContext {
   };
   /** Somebody of the law who stands before the character and waits for an answer. */
   law?: LawScene;
+  /** Captivity, or things taken, that this character can do something about here. */
+  captor?: CaptorScene;
   activeClocks: (Named & { filled: number; segments: number; visibility: string })[];
 }
 export interface AttemptNarrationReceipt {
@@ -243,8 +248,10 @@ export function createAttemptRepository(
         here.map((npc) => npc.id),
       );
       const law = lawScene(db, campaignId, sessionId, actorId);
+      const captor = captorScene(db, campaignId, sessionId, actorId);
       return {
         ...(law ? { law } : {}),
+        ...(captor ? { captor } : {}),
         currentLocation: locationId ? { id: locationId, name: name(campaignId, "location", locationId) } : null,
         presentNpcs: npcs(false).map((npc) => {
           const opinion = opinionOf(db, campaignId, npc.id, actorId);
@@ -294,14 +301,15 @@ export function createAttemptRepository(
     getWorldMoves(principalId, turnId) {
       guard();
       const turn = db
-        .prepare("SELECT campaign_id campaignId,session_id sessionId FROM adventure_turns WHERE id=?")
-        .get(turnId) as { campaignId: string; sessionId: string } | undefined;
+        .prepare("SELECT campaign_id campaignId,session_id sessionId,actor_id actorId FROM adventure_turns WHERE id=?")
+        .get(turnId) as { campaignId: string; sessionId: string; actorId: string } | undefined;
       if (!turn || !isMember(db, principalId, turn.campaignId)) return { plans: [], duePlanId: null, choice: null };
-      const { campaignId, sessionId } = turn;
+      const { campaignId, sessionId, actorId } = turn;
       return {
         plans: planBriefs(db, campaignId),
         duePlanId: duePlan(db, campaignId, sessionId)?.planId ?? null,
-        choice: dueChoice(db, campaignId, sessionId),
+        // A companion's wish waits for a quiet moment, and comes back the same way.
+        choice: dueChoice(db, campaignId, sessionId) ?? dueWant(db, campaignId, sessionId, actorId),
       };
     },
     getPlanningMaterial(principalId, campaignId, sessionId) {
@@ -357,7 +365,10 @@ export function createAttemptRepository(
               fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH &&
               !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
               !isFateFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
-              !isLawFact({ subjectKind: fact.kind, predicate: fact.predicate }),
+              !isLawFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isFightGoalFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isDefeatFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isCompanionFact({ subjectKind: fact.kind, predicate: fact.predicate }),
           )
           .map((fact): AttemptSecret => ({
             text: fact.value,

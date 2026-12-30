@@ -232,6 +232,8 @@ const fightStunt = z
     does: stuntKindSchema,
     touch: z.boolean(),
     heavy: z.boolean(),
+    /** The target is too far off for it, so the character only runs toward them this turn. */
+    run: z.boolean().optional(),
   })
   .strict();
 
@@ -275,8 +277,93 @@ const lawChange = z
   })
   .strict();
 
+/**
+ * What a lost fight leads to and how the heroes get out of it. The server writes it from who won and from the
+ * ruling's own answer; no list may propose it.
+ */
+const defeatChange = z
+  .object({
+    kind: z.literal("defeat.change"),
+    does: z.enum(["lost", "report", "escape", "bargain", "pay", "reclaim", "failed"]),
+    /** The fight that was lost. */
+    encounterId: resourceIdSchema.nullish(),
+  })
+  .strict();
+
 /** Somebody standing by whom the acting character attacks in the middle of a fight. Only the server adds it. */
 const fightJoin = z.object({ kind: z.literal("fight.join"), npcId: resourceIdSchema }).strict();
+
+/** An opponent who is out of a fight that goes on without them. Only the server adds it. */
+const fightLeave = z.object({ kind: z.literal("fight.leave"), npcId: resourceIdSchema }).strict();
+
+/** What a fight is about besides blows. */
+export const fightGoalSchema = z
+  .object({
+    kind: z.enum(["hold", "stop", "protect", "reach", "break"]),
+    /** A short order to the players, such as "Hold the door". */
+    text: text(60),
+    rounds: z.number().int().min(3).max(6),
+    /** Whom to protect, or who leads the enemies: an id, or a name while the server has not looked them up. */
+    npcId: text(160).nullable(),
+  })
+  .strict();
+export type FightGoal = z.infer<typeof fightGoalSchema>;
+/** The server sets a fight's goal from the ruling's own answer and keeps count; no list may propose it. */
+const fightGoal = z
+  .object({
+    kind: z.literal("fight.goal"),
+    does: z.enum(["set", "step", "round", "met", "failed", "over"]),
+    /** For `set`: null means a plain brawl, which is a decision too. */
+    goal: fightGoalSchema.nullish(),
+    /** The fight it is about, when that is no longer the running one. */
+    encounterId: resourceIdSchema.optional(),
+    /** For `step`: the round in which the act was made. */
+    round: z.number().int().min(1).optional(),
+  })
+  .strict();
+
+/** What a companion can stand for or against. Most are judged deeds; the last two the server reads for itself. */
+export const principleTagSchema = z.enum([
+  "theft",
+  "violence",
+  "killing",
+  "threat",
+  "kindness",
+  "destruction",
+  "promise-breaking",
+  "sparing",
+]);
+export type PrincipleTag = z.infer<typeof principleTagSchema>;
+/**
+ * What a companion is like and what becomes of it. The server writes these itself; no list may propose one.
+ */
+const companionChange = z
+  .object({
+    kind: z.literal("companion.change"),
+    does: z.enum(["learn", "voice", "help", "ask"]),
+    companionKind: z.enum(["npc", "actor"]),
+    companionId: resourceIdSchema,
+    principles: z
+      .array(
+        z
+          .object({
+            line: text(100),
+            for: z.array(principleTagSchema).max(4),
+            against: z.array(principleTagSchema).max(4),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(3)
+      .optional(),
+    want: text(100).optional(),
+    skills: z.array(text(20)).max(3).optional(),
+    /** The principle said aloud. */
+    line: text(100).optional(),
+    /** How they asked for what they want. */
+    text: text(300).optional(),
+  })
+  .strict();
 
 const immediateEffects = [
   factSet,
@@ -329,7 +416,11 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   fightStunt,
   npcFate,
   fightJoin,
+  fightLeave,
+  fightGoal,
   lawChange,
+  defeatChange,
+  companionChange,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

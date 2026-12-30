@@ -147,6 +147,7 @@ export const combatReadsHttpRoutes: FastifyPluginAsync<CombatReadsHttpOptions> =
           "turnEconomy",
           "reactionAvailability",
           "readyActions",
+          "goal",
           "revision",
         ]);
         if (
@@ -165,6 +166,7 @@ export const combatReadsHttpRoutes: FastifyPluginAsync<CombatReadsHttpOptions> =
             turnEconomy: combat.turnEconomy,
             reactionAvailability: combat.reactionAvailability,
             readyActions: combat.readyActions,
+            goal: combat.goal,
             revision: combat.revision,
           }),
         );

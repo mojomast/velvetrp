@@ -26,6 +26,7 @@ import {
 import type { Clock, IdGenerator } from "../../runtime.js";
 import { evaluateActorTravelPolicy } from "../world/actorTravelPolicy.js";
 import { executeActorTravelInTransaction } from "../world/internal.js";
+import { walkedAhead } from "../world/sharedRoad.js";
 import { verifyExactCandidateIssuanceBatch } from "./issuanceVerifier.js";
 import {
   ExactCandidateAuthorizationError,
@@ -870,6 +871,12 @@ export function createExactCandidateRepository(
               expectedRevision: revision,
               idempotencyKey: worldKey,
             },
+            walkedAhead(db, {
+              campaignId: owner.campaign_id,
+              sessionId: owner.session_id,
+              actorId: owner.actor_id,
+              way: [boundary.candidate.privateParameters.connectionId],
+            }) !== null,
           );
           const binding = {
             candidateId: boundary.candidate.candidateId,

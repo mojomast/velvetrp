@@ -15,6 +15,7 @@ import {
   EncounterUnavailableError,
 } from "../encounterErrors.js";
 import type { EncounterLifecycleSnapshot } from "../encounterReadRepo.js";
+import { isGoalMet } from "../../worldState/fightGoals.js";
 import { endDndCombatTurn, isDndCombat } from "../combatActionPlan.js";
 import {
   advanceRevision,
@@ -217,6 +218,8 @@ export function createEndCombat(db: DatabaseDriver.Database, deps: EncounterWrit
                   .all(combatId) as Array<{ actor_id: string }>
               ).map((value) => value.actor_id)
             : [];
+        // Whoever did what they set out to do has beaten those who still stand, too.
+        const beaten = isGoalMet(db, row.campaign_id, combatId) ? "IN ('defeated','active')" : "='defeated'";
         const defeatedEnemies = db
           .prepare(
             `SELECT provenance.pack_id,provenance.pack_version,provenance.definition_id,
@@ -225,7 +228,7 @@ export function createEndCombat(db: DatabaseDriver.Database, deps: EncounterWrit
         JOIN rpg_catalog_definitions definition ON definition.pack_id=provenance.pack_id
           AND definition.pack_version=provenance.pack_version AND definition.kind='enemy-template'
           AND definition.definition_id=provenance.definition_id
-        WHERE combatant.encounter_id=? AND combatant.team='enemies' AND combatant.status='defeated'
+        WHERE combatant.encounter_id=? AND combatant.team='enemies' AND combatant.status ${beaten}
         ORDER BY combatant.combatant_id`,
           )
           .all(combatId) as any[];
@@ -233,7 +236,7 @@ export function createEndCombat(db: DatabaseDriver.Database, deps: EncounterWrit
           db
             .prepare(
               `SELECT count(*) count FROM combatant WHERE encounter_id=?
-        AND combatant_kind='enemy' AND team='enemies' AND status='defeated'`,
+        AND combatant_kind='enemy' AND team='enemies' AND status ${beaten}`,
             )
             .get(combatId) as { count: number }
         ).count;

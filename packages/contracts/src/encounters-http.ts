@@ -363,6 +363,8 @@ export const combatStateSchema = z
     turnEconomy: combatTurnEconomySchema.nullable().optional(),
     reactionAvailability: z.array(combatReactionAvailabilitySchema).max(128).optional(),
     readyActions: z.array(combatReadyActionSchema).max(128).optional(),
+    /** What the fight is about and how far it has come, in words; absent in a plain fight. */
+    goal: z.string().min(1).max(160).optional(),
     revision: revisionSchema,
   })
   .strict()
@@ -481,6 +483,8 @@ export const combatReadResponseSchema = z
     turnEconomy: combatTurnEconomySchema.nullable().optional(),
     reactionAvailability: z.array(combatReactionAvailabilitySchema).max(128).optional(),
     readyActions: z.array(combatReadyActionSchema).max(128).optional(),
+    /** What the fight is about and how far it has come, in words; absent in a plain fight. */
+    goal: z.string().min(1).max(160).optional(),
     revision: revisionSchema,
   })
   .strict()

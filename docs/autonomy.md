@@ -105,12 +105,36 @@ In an autonomous campaign a brawl need not be a killing. What becomes of a beate
 - While somebody here is in such a state, the ruling sees it as their `state` and answers one more question, `fate`: `bind`, `wake`, `release`, `take-along` or `finish`. The server applies it when the act works. `bind` on a captive who was taken along leaves them behind, tied up. `finish` is a killing, with its witnesses. `release` is a kindness, and leaves a mark that can come back later.
 - A plan waits while its owner is out cold or held, and ends only when they die or are captured for good.
 
+## What a fight is about
+
+In an autonomous campaign a fight can have one goal besides blows. It belongs to the fight, not to one hero, so the acts of every player count.
+
+- The first ruling in a fight, or one on words that may start a fight, decides it in `fightGoal`. Most fights are plain brawls (null), and nobody asks again. A plan of somebody in the fight or an aim of the hero that is at stake is a reason for a goal. An exact attack is not a ruling, so the question waits for the first improvised act. A duel has no goal.
+- `hold`: stay standing for the given rounds (3 to 6). `stop`: three won acts undo what the enemies are doing before the rounds are over; a lone hero gets at least five. `reach`: three won acts bring the heroes to a thing or away. `protect`: a person who is here must not go down; they stand with the heroes from then on and can be struck. `break`: when the named leader is down, the others give up; it needs at least two enemies. A goal that makes no sense here, such as protecting somebody who is absent, leaves a plain brawl.
+- `goalStep` says whether an act works toward `hold`, `stop` or `reach`. It counts only on a won check, and a trick only when it lands. For `hold` it is worth one more round, once a round.
+- The server counts. "Hold the door: round 2 of 4" appears under "What changed", on the combat page beside the round, and in what the ruling and the narrator are given.
+- **Met.** The fight ends as won even while enemies stand, and they pay like beaten ones. After `hold` and `reach` they draw off to a neighbouring place; after `stop` and `break` they are at the heroes' mercy. A plan of somebody who fought ends after `stop` and suffers a setback otherwise. Winning the fight by blows meets an open goal too. A truce or a defeat drops it.
+- **Failed.** When the rounds for `stop` run out or the protected person goes down, a major public fact says so and the fight goes on.
+- The goal and its count are one secret fact per fight, which no effect list can write and a rewind takes back.
+
 ## Choices that come back
 
 - A ruling writes in `mark` what an act leaves behind that somebody could bring up later, such as a promise, a debt, a theft or somebody helped. If it names a deed but no mark, the summary of the act is kept. A failed act leaves no mark, unless it was a harmful deed. The player is not told.
 - After five completed turns the oldest mark is offered to the ruling as `earlierChoice`. The ruling answers in `comeback` how it returns in this very moment, and the server records and tells it: "An earlier choice comes back: ...". If the moment is wrong the ruling leaves it out, and it is offered again next turn. Each choice returns once, at least five turns lie between two returns, and after 40 turns it is forgotten.
 - Nothing returns in a fight. Only one thing comes to the hero unasked in a turn: an earlier choice first, then an old clue, then somebody's plan.
 - Marks and returns are read from the attempts on the visible timeline, so a rewind undoes both.
+
+## Companions
+
+In an autonomous campaign the people who travel with a hero stand for something. A companion is a follower, or a hero standing with them whom nobody plays. A hero another player controls, or one who has taken a turn, is a person and never a companion.
+
+- Each gets two or three principles, one want and up to three skills, once. The plan writer's `world-plans-v1` call describes whoever has none yet, at its usual times, even when both plans are taken. A principle is tagged with the deeds it is for or against: theft, violence, killing, threat, kindness, destruction, promise-breaking and sparing. Until then a follower goes by the first deed they saw the hero do. All of this is secret until it is said aloud.
+- The server decides how they take a judged deed. Releasing somebody counts as sparing; betraying, or breaking a word or promise in the player's own words, counts as promise-breaking. Against a principle costs 8 trust beyond what any witness takes away (14 for a hero companion, whose trust is kept beside their principles). Upholding one adds 6, up to 50. Only one companion says something, at most once in three turns, and what was said becomes public.
+- Below `full`, a killing in cold blood, or robbing or attacking somebody helpless, is first objected to by a companion whose principle forbids it, through the same confirmation as grave danger. "Go ahead" does it and costs their trust.
+- At -10 trust they warn that they are close to leaving. A follower at -20 leaves at the next loss of trust after that warning, saying why, and a hero companion stays behind instead of travelling on. Nobody leaves without the warning.
+- At 25 or higher a companion who is there helps unasked, once a day each, with a roll their skills or principles fit: it has advantage, and "What changed" says so. Not in a fight.
+- After ten turns together their want comes back the way an earlier choice does, when no earlier choice is due. It is added to the hero's aims as "Help ...", which may be given up like any aim. Achieving it adds 20 trust.
+- The world state panel lists each companion's voiced principles and one word: devoted, friendly, wary or close to leaving.
 
 ## What changed
 
@@ -155,8 +179,9 @@ The guardrails are these:
 - A condition is a public fact about the character. It removes advantage from, or puts disadvantage on, the checks it hampers in later rulings. It ends when cured or when its time runs out. It counts in fights too (see Combat on autopilot), but not yet in the exact SRD check tool.
 - A payment is settled before the ruling's other effects. If it is refused, none of them happen, and the receipt says why. The character must be able to afford it. Below `full`, a payment over 10 is refused unless the player's own words name the amount in digits.
 - `party.travel` moves the character and the companions standing with them, unless another person plays that companion. A name that matches a place next door goes there. A new name creates a public place with a road each way. A turn holds one journey and nobody can leave during a fight. It takes an hour, or 10 minutes to a place the server made close by (`near`). A name that matches a hidden place is refused without saying so.
-- An NPC who has joined comes along on every trip, in the same commit as the journey. They refuse to join once their view of the hero is -20 or lower (see Witnesses and reputation), they leave once their own trust is that low, and they leave if they die, are captured, flee or fight the party. A party holds at most six. If the player asks someone who is there to come along and the roll succeeds, the server records it even when the ruling leaves it out. Followers standing with the party fight beside it (see below).
+- An NPC who has joined comes along on every trip, in the same commit as the journey. They refuse to join once their view of the hero is -20 or lower (see Witnesses and reputation), once their own trust is that low they are warned about and then leave (see Companions), and they leave if they die, are captured, flee or fight the party. A party holds at most six. If the player asks someone who is there to come along and the roll succeeds, the server records it even when the ruling leaves it out. Followers standing with the party fight beside it (see below).
 - Companions come along on ordinary trips too. "I go to the market", which the server resolves without planning, and a route the model picks both move the whole party in one journey. On a direct trip the hero goes alone if a companion may not take that road.
+- Heroes of different players travel by their own turns. A hero who takes exactly the way another hero took on one turn, and stood at its start when that hero left, walks with them: the journey costs no further world time, and the receipt says that they arrive together. The other hero must have arrived within the last six completed turns.
 - During a fight a ruling can pass at most 5 minutes. Longer rests, meals and waits are refused with a reason.
 - A declaration that states a deed is always ruled on. If the model calls it conversation, it is asked once more without that option, so a repeated stunt is rolled again.
 - The narrator may not state a dice total unless the server rolled one. An arrival scene that never names the place is kept, and the server adds the name.
@@ -216,7 +241,26 @@ In an autonomous campaign, crimes that somebody saw have consequences beyond a b
 
 ## Party defeat
 
-When no allied hero is left standing in an autonomous campaign, the server ends the fight. If any hero survives, eight hours pass, survivors wake with 1 hit point, and a major public fact records the defeat. If every hero is dead, a major fact records that instead.
+When no allied hero is left standing in an autonomous campaign, the server ends the fight. Fleeing is not a defeat. If every hero is dead, a major fact records that and nothing else happens. Otherwise the server decides once for everybody who fell, from who won, with no model call, and records it in one major public fact. Survivors have 1 hit point, or a quarter of their maximum after a rescue, and eight hours pass (a cell takes its own time). The first of these that fits applies.
+
+1. **The law** (the winner is an officer the hero resisted): the usual sentence, and the bounty is cleared.
+2. **A companion still standing** (a follower at that place who did not fall or turn on the party): carries them to a neighbouring place when there is an open road. Nothing is taken.
+3. **A grudge** (a person the campaign knows who regards a fallen hero at -20 or lower, whose plan a hero set back or stopped, or whom a fallen hero attacked): captivity.
+4. **Anybody else who is a person**: robbery. Each fallen hero loses a third of their coins (at most 100, never the last 5) and at most one spare thing worth 10 gold or less. A robber the campaign does not know takes coins only.
+5. **Beasts and mindless things**: somebody friendly at that place finds them and is owed a favour, else they wake where they fell.
+
+A spare thing is unequipped, mundane gear or a tool. Weapons, armour, magic, casting focuses and ammunition are never taken.
+
+**Captivity.** The captor keeps the hero's spare things at that place and asks for an apology or a price. Nothing blocks movement. While there is something to do about a captive or about taken things, the ruling says in `captor` what the act does:
+
+- `escape` is a check. Won, the captive is free but the things stay behind.
+- `bargain` is a check. Won, the captive is let go with their things, or the things are handed back.
+- `pay` takes the price and returns the things. Without the money it is refused and costs nothing.
+- `reclaim` takes things back, with a check unless whoever has them is beaten.
+
+Another hero standing there can do any of these for the captive. A lost roll while somebody is held costs a day. After three days the captor lets them go, takes the price as far as the purse allows, and returns the things. A captive who walks away by any other means is free, and so is one whose captor is beaten, dead or gone. A captor or robber who is beaten gives up what they had. All of this is kept as facts, so a rewind takes it back, and no effect list can write it.
+
+A defeat can also come back later as an earlier choice.
 
 At every level, a dead character's declaration returns the `campaign-over-for-character` hold, which asks the player to create or choose another character.
 
@@ -258,13 +302,13 @@ The full contract is in the [API reference](api.md).
 - When a fight ends, rewards are claimed once and a defeated enemy NPC is dead or out cold (see Beaten, bound and spared).
 - Enemies never strike a downed hero while another can be attacked. Beasts, undead and mindless creatures go for the nearest, then most recent, attacker; goblins and cunning humanoids for the hero most likely to fall, then the lowest AC; leaders and brutes for whoever has dealt the most damage. Autonomous enemies leave the fallen alone.
 - A thinking enemy at a quarter of its hit points or less, whose side is outnumbered or has lost its leader, makes one server-rolled morale check (d20, 10 or more holds). On a failure it flees, or surrenders if it is the last one standing. A surrender ends the fight with the enemy alive; only defeated enemies pay rewards. Mindless creatures never break, and beasts only flee, and only with a way out.
-- Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check.
+- Free text works in combat. A ruling spends the hero's action. A surrender, parley or escape needs a successful check. A won act that takes the last opponent out of the fight ends it even when the ruling forgot to say so: they were captured, fled, left or joined the party, or the player's words asked a lone opponent to stop or give up and a Persuasion, Deception or Intimidation check was won. One of several leaves the fight while the others go on. Tying up somebody who is already prone, held or down to half their hit points makes them a captive.
 - What the story did to a hero weighs on them in a fight. While poisoned, exhausted, frightened, blinded or nursing an injured arm, their attack rolls have disadvantage, which cancels against advantage as usual. A blinded hero is also struck with advantage, and an injured leg halves their movement from the start of their turn, rounded down to 5 feet. The conditions are read from the public facts at each roll, so a cure works at once. The ruling sees them, and the combat page lists them beside the fight's own conditions (`storyConditions`).
 - A clever move against an opponent is a trick, and the ruling names it in `stunt`: whom it is aimed at, what it does, and whether the hero must be beside them. It is always rolled, and only a won roll lands it. Through the target's next turn, `trip` leaves it prone, `blind` blinded, `entangle` restrained and `frighten` frightened, and `disarm` leaves it with bare hands. `push` throws it back ten feet, or knocks it down when something is in the way. `hurt` deals damage the server rolls: 1d6, or 2d10 for something crushing if the check was hard or worse. That damage can win the fight.
 - Violence against a person who is here starts a fight, whatever the dice say: the ruling names it as its `deed`, the server rolls it and adds the fight. The hero struck first and acts first, so on a won roll the trick or blow (`hurt` when none was named) lands at once. A roll that kills or captures somebody outright still does so without a fight.
 - Violence in the middle of a fight against somebody present who is not in it draws them in on the enemies' side, with an initiative of their own and a token a few steps from the hero. A won trick lands on them. At most three people join a fight this way. A threat draws nobody in, and nobody joins a duel. A blow at somebody who fights beside the hero is refused. Every refusal tells the player why and keeps the action.
 - Violence against another hero of the party, by an improvised act or by a plain "I attack Brenna", starts a duel with the attacker up first. It does so only if autopilot would play that hero for this player, as described for allied heroes above. A hero whom somebody else plays is never fought this way, and the player is told so. The server plays the attacked hero. A duel goes to the knock-out: a hero at 0 hit points is stable whatever the blow, and it ends as soon as one side has nobody standing. An hour later whoever fell wakes with 1 hit point. The attacked hero remembers it as a public fact, which also says how it ended.
-- The hero steps to where the trick can be done, as for an attack: beside the target, or within 30 feet and in sight. If their movement does not reach, or there is no weapon to knock away, the player is told and keeps the action. A check the ruling calls hard is rolled as medium, so that a trick is worth trying beside a plain attack, unless it would crush somebody or the opponent has 45 hit points or more. An opponent who has seen the same trick in this fight is harder to catch with it again.
+- The hero steps to where the trick can be done, as for an attack: beside the target, or within 30 feet and in sight. If their movement does not reach, they run toward the opponent instead, which takes the whole turn and no roll, and the player is told. If running brings them no closer, or there is no weapon to knock away, the player is told and keeps the action. A check the ruling calls hard is rolled as medium, so that a trick is worth trying beside a plain attack, unless it would crush somebody or the opponent has 45 hit points or more. An opponent who has seen the same trick in this fight is harder to catch with it again.
 - Except through such a trick, a ruling cannot hurt a fighting enemy, and it can never declare one dead.
 
 ## Known limits

@@ -58,6 +58,8 @@ export function executeTravelInTransaction<Result>(
     discoveries: ActorTravelResult["discoveries"];
     receipt: Receipt;
   }) => Result,
+  /** The clock has counted this way already, for the hero walking alongside. */
+  alongside = false,
 ): Result {
   if (!db.inTransaction) throw new Error("actor travel requires a caller-owned transaction");
   const sessionId = resourceIdSchema.parse(sessionIdInput),
@@ -134,7 +136,7 @@ export function executeTravelInTransaction<Result>(
   const expedition = db
     .prepare("SELECT elapsed_minutes FROM world_expeditions_v60 WHERE campaign_id=? AND session_id=?")
     .get(command.campaignId, sessionId) as { elapsed_minutes: number } | undefined;
-  const minutes = travelMinutes(db, command.campaignId, command.locationConnectionId);
+  const minutes = alongside ? 0 : travelMinutes(db, command.campaignId, command.locationConnectionId);
   const elapsedAfter = (expedition?.elapsed_minutes ?? 0) + minutes;
   const discoveries = policy.positions.map((position) => {
     const existing = db
@@ -331,6 +333,7 @@ export function executeActorTravelInTransaction(
   sessionId: string,
   actorIdInput: string,
   input: ActorTravelCommandRequest,
+  alongside = false,
 ): ActorTravelResult {
   const actorId = resourceIdSchema.parse(actorIdInput),
     intent = actorTravelCommandRequestSchema.parse(input);
@@ -368,5 +371,6 @@ export function executeActorTravelInTransaction(
       });
       return { campaignId: command.campaignId, sessionId: exactSession, locations, discoveries, receipt };
     },
+    alongside,
   );
 }

@@ -21,8 +21,11 @@ import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.j
 import type { DeedInput } from "./deeds.js";
 import { isClueFact } from "./clues.js";
 import { isFateFact } from "./fates.js";
+import { isDefeatFact } from "./defeat.js";
 import { isLawFact, isWantedFact } from "./law.js";
 import { isPlanFact } from "./plans.js";
+import { isFightGoalFact } from "./fightGoals.js";
+import { isCompanionFact, isPrincipleFact, partyCards } from "./companions.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
@@ -328,13 +331,24 @@ export function createWorldStateRepository(
       .sort((a, b) => a.rank - b.rank);
     for (const { fact } of facts) {
       const internal = { subjectKind: fact.kind, predicate: fact.predicate };
-      if (isPlanFact(internal) || isFateFact(internal) || isLawFact(internal)) continue;
+      if (
+        [isPlanFact, isFateFact, isLawFact, isFightGoalFact, isDefeatFact, isCompanionFact].some((hidden) =>
+          hidden(internal),
+        )
+      )
+        continue;
       if (state.facts.length >= MAX_FACTS) break;
       const subject = publicNameOf(db, campaignId, fact.kind, fact.id);
       if (!subject || (!all && subject.hidden)) continue;
       push(state.facts, {
         subject: subject.name,
-        predicate: isClueFact(fact.predicate) ? "clue" : isWantedFact(internal) ? "wanted" : fact.predicate,
+        predicate: isClueFact(fact.predicate)
+          ? "clue"
+          : isWantedFact(internal)
+            ? "wanted"
+            : isPrincipleFact(fact.predicate)
+              ? "principle"
+              : fact.predicate,
         value: fact.value,
       });
     }
@@ -381,10 +395,12 @@ export function createWorldStateRepository(
           ORDER BY location.actor_id LIMIT 1`,
         )
         .get(campaignId, sessionId, principalId) as { actorId: string; locationId: string } | undefined;
-      return getWorldStateForPrompt(principalId, campaignId, sessionId, "player", {
+      const state = getWorldStateForPrompt(principalId, campaignId, sessionId, "player", {
         actorId: focus?.actorId ?? null,
         locationId: focus?.locationId ?? null,
       });
+      const companions = partyCards(db, campaignId, sessionId, principalId);
+      return companions.length ? { ...state, companions } : state;
     },
     isNpcAvailable(campaignId, npcId) {
       guard();

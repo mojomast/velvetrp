@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resourceIdSchema, utcIsoTimestampSchema } from "./domain-primitives.js";
-import { stuntKindSchema, worldEffectListSchema } from "./world-effects.js";
+import { fightGoalSchema, stuntKindSchema, worldEffectListSchema } from "./world-effects.js";
 
 export const campaignAutonomyLevelSchema = z.enum(["assisted", "autopilot", "full"]);
 export type CampaignAutonomyLevel = z.infer<typeof campaignAutonomyLevelSchema>;
@@ -37,6 +37,16 @@ export const worldTimeSchema = z
 export type WorldTime = z.infer<typeof worldTimeSchema>;
 
 /** Player-safe projection of living world state: public names only, never identifiers of hidden things. */
+/** One member of the party as the players see them: what they have said they stand for, and how they feel. */
+export const companionCardSchema = z
+  .object({
+    name: z.string(),
+    feeling: z.enum(["devoted", "friendly", "wary", "close to leaving"]),
+    principles: z.array(z.string()),
+  })
+  .strict();
+export type CompanionCard = z.infer<typeof companionCardSchema>;
+
 export const worldStateProjectionSchema = z
   .object({
     facts: z.array(z.object({ subject: z.string(), predicate: z.string(), value: z.string() }).strict()).max(40),
@@ -58,6 +68,8 @@ export const worldStateProjectionSchema = z
     ),
     /** Absent in an assisted campaign. */
     time: worldTimeSchema.optional(),
+    /** Only on the players' own view of a room, and only when somebody travels with them. */
+    companions: z.array(companionCardSchema).optional(),
   })
   .strict();
 export type WorldStateProjection = z.infer<typeof worldStateProjectionSchema>;
@@ -168,6 +180,10 @@ export const attemptLawSchema = z
   .strict();
 export type AttemptLaw = z.infer<typeof attemptLawSchema>;
 
+/** What the act does about a captor, or whoever has the character's things. */
+export const attemptCaptorSchema = z.object({ answer: z.enum(["escape", "bargain", "pay", "reclaim"]) }).strict();
+export type AttemptCaptor = z.infer<typeof attemptCaptorSchema>;
+
 export const attemptRulingSchema = z
   .object({
     kind: attemptRulingKindSchema,
@@ -190,6 +206,11 @@ export const attemptRulingSchema = z
     stunt: attemptStuntSchema.nullish(),
     fate: attemptFateSchema.nullish(),
     law: attemptLawSchema.nullish(),
+    /** What the fight is about. Null is a plain brawl; absent means that nobody asked. */
+    fightGoal: fightGoalSchema.nullish(),
+    /** Whether the act works toward the goal the fight already has. */
+    goalStep: z.boolean().optional(),
+    captor: attemptCaptorSchema.nullish(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

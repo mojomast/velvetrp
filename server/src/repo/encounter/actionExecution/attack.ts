@@ -59,6 +59,7 @@ import {
   movementLeft,
   planMovement,
   readBattlefield,
+  standUpInTransaction,
   type MovementEvidence,
 } from "../combatReach.js";
 import { combatantTerrains, underwaterTerrain, underwaterDamageAdjustment } from "../combatEnvironment.js";
@@ -91,6 +92,7 @@ import { endConcentrationOnCondition } from "../concentration/concentrationRunti
 import { persistTurnAdvance, planTurnAdvance } from "./turn.js";
 import {
   pushedTo,
+  runToward,
   STUNT_CONDITIONS,
   stuntDice,
   stuntExpiry,
@@ -206,7 +208,10 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
         if (stunt && (!stuntTarget || plan.kind !== "end-turn"))
           throw new EncounterConflictError("stunt target is unavailable");
         let stuntMove = null;
-        if (stunt && stuntField) {
+        if (stunt?.run) {
+          stuntMove = stuntField && runToward(db, stuntField, current.combatant_id, stunt.targetId, stunt.touch);
+          if (!stuntMove) throw new EncounterConflictError("stunt target cannot be approached");
+        } else if (stunt && stuntField) {
           stuntMove = planMovement(stuntField, current.combatant_id).strike(
             stunt.targetId,
             stuntReach(stunt.touch),
@@ -217,7 +222,11 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
         const move =
           stuntMove ??
           (plan.kind === "dash" ? plan.moves?.values().next().value : plan.moves?.get(command.targetIds[0]!));
-        if (plan.kind === "dash") extendMovementByDash(db, combatId, current.combatant_id);
+        if (plan.kind === "dash" || stunt?.run) {
+          // Getting up costs half the ordinary speed, so it comes before the run doubles it.
+          if (move?.feet) standUpInTransaction(db, combatId, current.combatant_id);
+          extendMovementByDash(db, combatId, current.combatant_id);
+        }
         if (move?.feet) {
           movementCommandId = id(deps);
           movement = moveCombatantInTransaction(db, deps, readBattlefield(db, encounter.campaign_id, combatId)!, {
@@ -775,7 +784,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
         }
         let stuntResult: StuntResult | null = null;
         if (stunt) {
-          stuntResult = { targetId: stunt.targetId, does: stunt.does, landed: movement?.fell !== true };
+          stuntResult = { targetId: stunt.targetId, does: stunt.does, landed: !stunt.run && movement?.fell !== true };
+          if (movement?.fell) stuntResult.fell = true;
           if (stuntResult.landed && stunt.does === "hurt") {
             const die = stuntDice(stunt.heavy);
             const rolls = Array.from({ length: die.count }, () => deps.rng.integer(1, die.sides + 1));

@@ -72,13 +72,33 @@ export function WorldStatePanel({
 }
 
 function WorldStateBody({ value }: { value: WorldStateProjection }) {
-  const empty = value.facts.length === 0 && value.statuses.length === 0 && value.clocks.length === 0;
+  const companions = value.companions ?? [];
+  const empty = [value.facts, value.statuses, value.clocks, companions].every((list) => list.length === 0);
   if (empty)
     return (
       <p>Nothing has been settled in the world yet. Facts, statuses and clocks appear here as play establishes them.</p>
     );
   return (
     <>
+      {companions.length > 0 && (
+        <>
+          <h5>Your companions</h5>
+          <ul>
+            {companions.map((companion, index) => (
+              <li key={`${companion.name}:${index}`}>
+                <span className="world-state-subject">{companion.name}</span> <small>({companion.feeling})</small>
+                {companion.principles.length > 0 && (
+                  <ul>
+                    {companion.principles.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {value.facts.length > 0 && (
         <>
           <h5>Known facts</h5>

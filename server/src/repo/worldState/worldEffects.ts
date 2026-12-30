@@ -17,10 +17,11 @@ import { createActorResourceReadRepository } from "../actorResource/actorResourc
 import { createActorResourceWriteRepository } from "../actorResource/actorResourceWriteRepo.js";
 import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
 import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
-import { combatantsOf, npcBehindCombatant } from "../autopilotReadRepo.js";
+import { activeEncounterOf, combatantsOf, npcBehindCombatant } from "../autopilotReadRepo.js";
 import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
-import { joinBystanderInTransaction } from "../encounter/joinFight.js";
+import { joinBystanderInTransaction, leaveFightInTransaction } from "../encounter/joinFight.js";
+import { stuntPosition } from "../encounter/stunts.js";
 import { createEncounterRepository } from "../encounterRepo.js";
 import { createInventoryRepository, InventoryCapacityError } from "../inventoryRepo.js";
 import { getM15ActorRevision } from "../actorResource/m15Protocol.js";
@@ -28,6 +29,7 @@ import { createNpcPresenceRepository } from "../world/npcPresenceRepo.js";
 import { createWorldWriteRepository, type WorldDependencies } from "../world/worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError, WorldUnavailableError } from "../world/worldErrors.js";
 import { executeActorTravelInTransaction } from "../world/actorTravelTransaction.js";
+import { walkedAhead } from "../world/sharedRoad.js";
 import { companionsOf, knownPlace, locationOfActor, travellingParty, wayTo, type KnownPlace } from "./partyTravel.js";
 import { MAX_FOLLOWERS, TRAVELS_WITH, TRUST_TO_LEAVE, followersAt, followersOf } from "./partyFollowers.js";
 import { tellDaylight } from "./nightWorld.js";
@@ -47,7 +49,23 @@ import {
   salePrice,
   worthOf,
 } from "./loot.js";
-import { giveUpAim, reachStep, takeOnAim, type GoalScope } from "./heroGoals.js";
+import { aimsOf, giveUpAim, reachStep, takeOnAim, type GoalScope } from "./heroGoals.js";
+import {
+  askerOf,
+  changeCompanion,
+  companionsBeside,
+  HELPED_WITH_WANT,
+  isCompanionFact,
+  isPrincipleFact,
+  reactToDeed,
+  rememberHelp,
+  staysToWarn,
+  tendCompanions,
+  whyLeaving,
+  type Companion,
+  type CompanionScope,
+} from "./companions.js";
+import { timeOfDay } from "./dayNight.js";
 import { clueSummary, isClueFact } from "./clues.js";
 import { comebackSummary, isComebackFact } from "./earlierChoices.js";
 import {
@@ -76,6 +94,8 @@ import {
   type FateScope,
 } from "./fates.js";
 import { applyLaw, isLawFact, isWantedFact, lawCatchesUp, recordCrime, type LawScope } from "./law.js";
+import { applyFightGoal, isFightGoalFact, type FightGoalScope } from "./fightGoals.js";
+import { applyDefeat, isDefeatFact, isDefeatNews, type DefeatScope } from "./defeat.js";
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { duelMemory, duelRefusal } from "./heroDuels.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -317,6 +337,8 @@ const UNSTATED_PAYMENT_LIMIT = 10;
 interface Scope {
   /** Set once this command has moved the party. */
   travelled?: boolean;
+  /** Set when a trick of this command came to nothing. */
+  trickFailed?: boolean;
   /** Gold the character may come by in goods for free with this command. */
   findGold: number;
   /** Whether progress toward an aim still earns experience: a won roll does, once. */
@@ -605,13 +627,15 @@ function shiftAttitude(
   const actor = named(scope, "actor", effect.actorId);
   if (
     activeFact(scope, "npc", effect.npcId, TRAVELS_WITH)?.value === actor.name &&
-    trustIn(scope, effect.npcId, effect.actorId) <= TRUST_TO_LEAVE
+    trustIn(scope, effect.npcId, effect.actorId) <= TRUST_TO_LEAVE &&
+    !staysToWarn(companionScope(scope), effect.npcId, effect.trust)
   ) {
+    const why = whyLeaving(scope.db, scope.campaignId, { kind: "npc", id: effect.npcId, ...npc });
     partWays(scope, effect.npcId);
     if (!npc.hidden)
       scope.extra.push({
         effect: { kind: "npc.attitude", ...effect },
-        summary: `${npc.name} no longer travels with ${actor.name}`,
+        summary: `${npc.name} no longer travels with ${actor.name}${why}`,
       });
   }
 }
@@ -634,6 +658,42 @@ const deedScope = (scope: Scope): Parameters<typeof witnessDeedInTransaction>[0]
     );
   },
 });
+
+/** The same for the module that knows what companions stand for. */
+const companionScope = (scope: Scope): CompanionScope => ({
+  db: scope.db,
+  campaignId: scope.campaignId,
+  sessionId: scope.sessionId,
+  commandId: scope.commandId,
+  write: (subjectKind, subjectId, predicate, value, visibility) =>
+    writeFact(scope, { subjectKind, subjectId, predicate, value, visibility, significance: "minor" }),
+  drop: (kind, id, predicate) => {
+    const fact = activeFact(scope, kind, id, predicate);
+    if (fact) supersede(scope, fact.factId);
+  },
+  shift: (npcId, actorId, by) => shiftAttitude(scope, { npcId, actorId, ...by }),
+});
+
+/** A line about the company, listed with the other changes. */
+const companyLine = (summary: string): AppliedWorldEffect => ({
+  effect: { kind: "companion.change", does: "voice", companionKind: "npc", companionId: "party" },
+  summary,
+});
+
+/** Takes note of new companions and of anybody close to leaving; the lines go under "What changed". */
+function tend(scope: Scope, applied: AppliedWorldEffect[]): void {
+  for (const summary of tendCompanions(companionScope(scope), scope.actorId)) applied.push(companyLine(summary));
+  applied.push(...scope.extra.splice(0));
+}
+
+/** Somebody who asked for help and got it remembers. */
+function thankFor(scope: Scope, aimId: string): void {
+  const who = askerOf(scope.db, scope.campaignId, aimId);
+  if (!who || aimsOf(scope.db, scope.campaignId, requireActor(scope)).some((aim) => aim.id === aimId)) return;
+  if (who.kind === "npc") shiftAttitude(scope, { npcId: who.id, actorId: requireActor(scope), ...HELPED_WITH_WANT });
+  else rememberHelp(companionScope(scope), who);
+  if (!who.hidden) scope.extra.push(companyLine(`${who.name} will not forget that you helped`));
+}
 
 /** The same for the module that decides what becomes of the beaten. */
 const fateScope = (scope: Scope, now = elapsedMinutes(scope.db, scope.campaignId, scope.sessionId)): FateScope => ({
@@ -720,6 +780,56 @@ const lawScope = (scope: Scope): LawScope => {
       return hurt || injuries.length > 0;
     },
     surrender: (npcId) => surrenderToLaw(fateScope(scope), npcId),
+    reject,
+  };
+};
+
+/** The same for the module that decides what a lost fight leads to. */
+const defeatScope = (scope: Scope): DefeatScope => {
+  const { db, campaignId, sessionId, origin, actorId } = scope;
+  const attempt = <T>(work: () => T): T | null => {
+    try {
+      return db.transaction(work)();
+    } catch (error) {
+      if (isFatal(error)) throw error;
+      return null;
+    }
+  };
+  return {
+    db,
+    campaignId,
+    sessionId,
+    actorId,
+    origin,
+    write: (subjectKind, subjectId, predicate, value, visibility, major) =>
+      writeFact(scope, {
+        subjectKind,
+        subjectId,
+        predicate,
+        value,
+        visibility,
+        significance: major ? "major" : "minor",
+      }),
+    drop: (kind, id, predicate) => {
+      const fact = activeFact(scope, kind, id, predicate);
+      if (fact) supersede(scope, fact.factId);
+    },
+    perform: (hero, effect) =>
+      attempt(() => applyEffect({ ...scope, actorId: hero, origin: "gm", findGold: Infinity }, effect)),
+    grant: (hero, { quantity, stackable, ...item }) =>
+      attempt(() => {
+        const inventory = createInventoryRepository(db, scope.deps, () => {});
+        for (let left = quantity; left > 0; left -= stackable ? left : 1)
+          inventory.grantItemToActor(gmPrincipal(scope), campaignId, hero, {
+            item: { kind: "item", ...item },
+            stackable,
+            quantity: stackable ? left : 1,
+            expectedRevision: getM15ActorRevision(db, campaignId, hero),
+            idempotencyKey: `fx:${newId(scope.deps)}`,
+          });
+        return true;
+      }) ?? false,
+    heal: (hero, amount) => moveHealth(scope, hero, amount),
     reject,
   };
 };
@@ -924,7 +1034,10 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       if (isPlanFact(effect)) reject("plans change only through plan effects");
       if (isFateFact(effect)) reject("fates change only through fate effects");
+      if (isFightGoalFact(effect)) reject("the goal of a fight changes only through goal effects");
+      if (isCompanionFact(effect) || isPrincipleFact(effect.predicate)) reject("companions speak for themselves");
       if (isLawFact(effect) || isWantedFact(effect)) reject("the law changes only through law effects");
+      if (isDefeatFact(effect) || isDefeatNews(effect)) reject("captives change only through what they do");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       writeFact(scope, effect);
       if (effect.visibility === "public" && effect.subjectKind === "campaign" && isClueFact(effect.predicate))
@@ -939,7 +1052,10 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       if (isKeepsakeFact(effect)) reject("belongings change only through item effects");
       if (isPlanFact(effect)) reject("plans change only through plan effects");
       if (isFateFact(effect)) reject("fates change only through fate effects");
+      if (isFightGoalFact(effect)) reject("the goal of a fight changes only through goal effects");
+      if (isCompanionFact(effect) || isPrincipleFact(effect.predicate)) reject("companions speak for themselves");
       if (isLawFact(effect) || isWantedFact(effect)) reject("the law changes only through law effects");
+      if (isDefeatFact(effect) || isDefeatNews(effect)) reject("captives change only through what they do");
       const subject = named(scope, effect.subjectKind, effect.subjectId);
       const prior = activeFact(scope, effect.subjectKind, effect.subjectId, effect.predicate);
       if (!prior) return reject("there is no such fact");
@@ -1036,7 +1152,23 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     case "goal.step": {
       const told = reachStep(goalScope(scope), heroName(scope), effect.goalId, effect.stepId, scope.aimPays);
       scope.aimPays = false;
+      thankFor(scope, effect.goalId);
       return told;
+    }
+    case "companion.change": {
+      if (!isAutonomousCampaign(db, campaignId) || scope.origin === "reconcile") reject("companions are the server's");
+      return changeCompanion(
+        {
+          ...companionScope(scope),
+          day: timeOfDay(elapsedMinutes(db, campaignId, scope.sessionId)).day,
+          takeAim: (title) => {
+            const told = takeOnAim(goalScope(scope), heroName(scope), title, [title]);
+            return { told, id: aimsOf(db, campaignId, requireActor(scope)).find((aim) => aim.title === title)!.id };
+          },
+        },
+        effect,
+        reject,
+      );
     }
     case "goal.drop":
       return giveUpAim(goalScope(scope), heroName(scope), effect.goalId);
@@ -1169,6 +1301,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return applyFate(fateScope(scope), effect);
     case "law.change":
       return applyLaw(lawScope(scope), effect);
+    case "defeat.change":
+      return applyDefeat(defeatScope(scope), effect);
     case "fight.join": {
       const actorId = requireActor(scope);
       const npc = opponentHere(scope, actorId, effect.npcId);
@@ -1182,6 +1316,20 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
     }
     case "fight.stunt":
       return performStunt(scope, effect);
+    case "fight.goal":
+      return applyFightGoal(fightGoalScope(scope), effect);
+    case "fight.leave": {
+      const fight = activeEncounterOf(db, campaignId, scope.sessionId) ?? reject("there is no fight");
+      const leaving = fight.combatants.find(
+        ({ kind, team, combatantId }) =>
+          kind === "enemy" && team === "enemies" && npcBehindCombatant(db, campaignId, combatantId) === effect.npcId,
+      );
+      leaveFightInTransaction(db, combatDeps(scope), {
+        encounterId: fight.encounterId,
+        combatantId: leaving?.combatantId ?? reject("there is no such opponent"),
+      });
+      return `${leaving!.name} is out of the fight`;
+    }
     case "encounter.end": {
       const encounter = db
         .prepare(
@@ -1238,16 +1386,59 @@ function startDuel(scope: Scope, actorId: string, targetId: string): string {
   return `${attacker!.name} and ${attacked!.name} come to blows`;
 }
 
+/** The same for the module that keeps the goal of a fight. */
+const fightGoalScope = (scope: Scope): FightGoalScope => ({
+  db: scope.db,
+  campaignId: scope.campaignId,
+  sessionId: scope.sessionId,
+  origin: scope.origin,
+  trickFailed: scope.trickFailed ?? false,
+  write: (predicate, value, visibility, major) =>
+    writeFact(scope, {
+      subjectKind: "campaign",
+      subjectId: scope.campaignId,
+      predicate,
+      value,
+      visibility,
+      significance: major ? "major" : "minor",
+    }),
+  drop: (predicate) => {
+    const fact = activeFact(scope, "campaign", scope.campaignId, predicate);
+    if (fact) supersede(scope, fact.factId);
+  },
+  changePlan: (planId, change) => changePlan(scope, { kind: "plan.change", planId, change }),
+  shelter: (reference) => {
+    const { db, campaignId, sessionId, actorId } = scope;
+    const here = actorId && actorLocation(scope, actorId);
+    const known = publicNameOf(db, campaignId, "npc", reference);
+    const npc = known ? { id: reference, ...known } : findByName(scope, "npc", reference);
+    if (!here || !npc || npc.hidden || !isNpcAlive(db, campaignId, npc.id) || !isPresentAt(scope, npc.id, here))
+      return null;
+    try {
+      return db.transaction(() => {
+        requireFree(fateScope(scope), npc.id);
+        const input = { campaignId, sessionId, actorId: actorId!, npc: { id: npc.id, name: npc.name } };
+        return joinBystanderInTransaction(db, combatDeps(scope), gmPrincipal(scope), input, "allies");
+      })();
+    } catch (error) {
+      if (isFatal(error)) throw error;
+      return null;
+    }
+  },
+  reject,
+});
+
 /** Lands a trick through the combat engine, which ends the hero's turn with it. */
 function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, { kind: "fight.stunt" }>): string {
   const encounter = scope.db
     .prepare(
-      `SELECT encounter.encounter_id id,root.revision FROM encounter
+      `SELECT encounter.encounter_id id,root.revision,current.combatant_id hero FROM encounter
       JOIN combat_mutation_revisions_v27 root ON root.encounter_id=encounter.encounter_id
       JOIN combatant current ON current.combatant_id=encounter.current_turn_combatant_id
       WHERE encounter.campaign_id=? AND encounter.session_id=? AND encounter.status='active' AND current.actor_id=?`,
     )
-    .get(scope.campaignId, scope.sessionId, scope.actorId) as { id: string; revision: number } | undefined;
+    .get(scope.campaignId, scope.sessionId, scope.actorId) as
+    { id: string; revision: number; hero: string } | undefined;
   if (!encounter) return reject("it is not the character's turn in a fight");
   // The opening blow of a fight names the person, who had no place in it yet.
   const target = combatantsOf(scope.db, encounter.id).find(
@@ -1258,14 +1449,23 @@ function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, 
       (value.kind === "enemy" && npcBehindCombatant(scope.db, scope.campaignId, value.combatantId) === stunt.targetId),
   );
   if (!target) return reject("there is no such opponent");
+  const position = stuntPosition(scope.db, scope.campaignId, encounter.id, encounter.hero, {
+    combatantId: target.combatantId,
+    isStatBlock: target.kind === "enemy",
+  });
+  const run = stunt.run || (!(stunt.touch ? position.canTouch : position.canThrowAt) && position.canRun);
   const done = encounters(scope).performStunt(gmPrincipal(scope), encounter.id, {
     ...stunt,
+    ...(run ? { run } : {}),
     targetId: target.combatantId,
     expectedRevision: encounter.revision,
     idempotencyKey: `autopilot-stunt:${newId(scope.deps)}`,
   });
+  scope.trickFailed = !done.landed;
   const { name } = target;
-  if (!done.landed) return `${named(scope, "actor", scope.actorId!).name} goes down before reaching ${name}`;
+  const hero = named(scope, "actor", scope.actorId!).name;
+  if (run && !done.fell) return `${hero} runs toward ${name}, who was too far off for more this turn`;
+  if (!done.landed) return `${hero} goes down before reaching ${name}`;
   switch (done.does) {
     case "trip":
       return `${name} is knocked to the ground`;
@@ -1790,11 +1990,13 @@ function travel(scope: Scope, destination: string, near: boolean): string {
     .filter((follower) => !named(scope, "npc", follower.id).hidden)
     .map((follower) => follower.name);
   let arrived: string;
+  let ahead: string | null = null;
   if (place) {
     if (place.id === from) return reject("the party is already there", `${name} is already at ${here}`);
     // A known place further off is reached over the roads in between.
     const way = place.hidden ? null : place.connectionId ? [place.connectionId] : wayTo(db, campaignId, from, place.id);
     if (!way) return reject("no open route leads there", lost);
+    ahead = walkedAhead(db, { campaignId, sessionId, actorId, way });
     const revision =
       (
         db
@@ -1803,12 +2005,20 @@ function travel(scope: Scope, destination: string, near: boolean): string {
       )?.revision ?? 0;
     try {
       way.forEach((connectionId, leg) =>
-        executeActorTravelInTransaction(db, deps, gmPrincipal(scope), sessionId, actorId, {
-          connectionId,
-          partyActorIds: party,
-          expectedRevision: revision + leg,
-          idempotencyKey: `fx:${newId(deps)}`,
-        }),
+        executeActorTravelInTransaction(
+          db,
+          deps,
+          gmPrincipal(scope),
+          sessionId,
+          actorId,
+          {
+            connectionId,
+            partyActorIds: party,
+            expectedRevision: revision + leg,
+            idempotencyKey: `fx:${newId(deps)}`,
+          },
+          ahead !== null,
+        ),
       );
     } catch (error) {
       if (error instanceof WorldUnavailableError) reject("the route is not passable", lost);
@@ -1829,7 +2039,7 @@ function travel(scope: Scope, destination: string, near: boolean): string {
   }
   scope.travelled = true;
   const others = [...party.slice(1).map((id) => named(scope, "actor", id).name), ...followers];
-  return `${[name, ...others].join(" and ")} ${others.length ? "travel" : "travels"} to ${arrived}`;
+  return `${[name, ...others].join(" and ")} ${others.length ? "travel" : "travels"} to ${arrived}${ahead ? `, together with ${ahead}` : ""}`;
 }
 
 /** Errors that indicate a defect or storage failure must abort the whole command. */
@@ -1914,8 +2124,12 @@ function judge(
   witnesses: readonly string[],
   locationId: string | null,
   applied: AppliedWorldEffect[],
+  /** The companions who stood with the hero before the act. */
+  beside: readonly Companion[],
 ): void {
   const loot = applied.find(({ effect }) => effect.kind === "item.gain")?.effect;
+  // Companions first, so that anybody who leaves over this can say why.
+  applied.push(...reactToDeed(companionScope(scope), deed, beside, witnesses).map(companyLine));
   const { summary, npcIds } = witnessDeedInTransaction(deedScope(scope), deed, {
     witnesses,
     locationId,
@@ -2011,6 +2225,7 @@ export function applyWorldEffectsInTransaction(
     const { deed } = input;
     const witnesses = deed ? witnessesOf(db, campaignId, sessionId, deed.actorId) : [];
     const scene = deed ? actorLocation(scope, deed.actorId) : null;
+    const beside = deed ? companionsBeside(db, campaignId, sessionId, deed.actorId) : [];
     // What was bought happens only if it was paid for, so the price is settled first and as one sum.
     const price = input.effects.reduce((sum, effect) => sum + (effect.kind === "money.pay" ? effect.amount : 0), 0);
     if (price > 0) applyEach(scope, [{ kind: "money.pay", amount: price }], applied, rejected);
@@ -2020,8 +2235,11 @@ export function applyWorldEffectsInTransaction(
     if (rejected.length) rejected.push(...rest.map((effect) => ({ effect, reason: "the payment was not made" })));
     else {
       applyEach(scope, rest, applied, rejected);
-      if (deed) judge(scope, committedDeed(deed, applied), witnesses, scene, applied);
+      if (deed) judge(scope, committedDeed(deed, applied), witnesses, scene, applied, beside);
     }
+    // Nobody reads the changes of a command that only writes down what a companion is like or said.
+    if (!input.effects.length || input.effects.some((effect) => effect.kind !== "companion.change"))
+      tend(scope, applied);
     tellDaylight(db, campaignId, sessionId, began, applied);
     insertCommand(scope, origin, input.idempotencyKey, request, { applied, rejected });
     return { commandId: scope.commandId, applied, rejected, replayed: false };
@@ -2122,6 +2340,7 @@ function runTick(db: DatabaseDriver.Database, deps: WorldStateDependencies, inpu
         applied.push({ effect: { kind: "law.change", does: "report" }, summary });
       applied.push(...scope.extra.splice(0));
     }
+    tend(scope, applied);
     const result = { applied, rejected, fired, completedClocks };
     insertCommand(scope, "world-tick", key, canonical({ sessionId, fromMinutes, toMinutes, sourceId }), result);
     return { ...result, commandId: scope.commandId, replayed: false };

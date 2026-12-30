@@ -7,6 +7,7 @@ import type DatabaseDriver from "better-sqlite3";
 import type { WorldEffect } from "@velvet/contracts";
 import { timelineLineage, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
+import { defeatMarks } from "./defeat.js";
 import { worldSlug } from "./worldEffects.js";
 
 /** Turns before a choice may come back, and between two that do. */
@@ -58,10 +59,13 @@ export function dueChoice(db: DatabaseDriver.Database, campaignId: string, sessi
   const told = new Set(rows.flatMap((row) => (row.returned && row.answers ? [row.answers] : [])));
   const latest = rows.findIndex((row) => row.returned);
   if (latest >= 0 && latest + 1 < TURNS_BEFORE_RETURN) return null;
+  // A defeat is left behind like any choice, on the turn it happened.
+  const defeats = defeatMarks(db, campaignId);
   // The newest completed turn is one turn ago.
   for (let index = Math.min(rows.length, FORGOTTEN_AFTER) - 1; index >= TURNS_BEFORE_RETURN - 1; index -= 1) {
     const row = rows[index]!;
-    if (row.mark && !told.has(row.turnId)) return { turnId: row.turnId, text: row.mark, turnsAgo: index + 1 };
+    const mark = defeats.get(row.turnId) ?? row.mark;
+    if (mark && !told.has(row.turnId)) return { turnId: row.turnId, text: mark, turnsAgo: index + 1 };
   }
   return null;
 }
