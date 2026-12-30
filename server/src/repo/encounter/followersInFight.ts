@@ -53,6 +53,59 @@ export function linkNpcCombatant(
   );
 }
 
+/** Puts a person of the campaign into a fight as the stat block their role gives them; null for one who cannot fight. */
+export function enlistNpcInTransaction(
+  db: DatabaseDriver.Database,
+  deps: EncounterDependencies,
+  principalId: string,
+  input: {
+    campaignId: string;
+    sessionId: string;
+    encounterId: string;
+    /** The hero on whose account they fight. */
+    actorId: string;
+    npc: { id: string; name: string };
+    team: "allies" | "enemies";
+    at: string;
+  },
+): string | null {
+  const { campaignId, sessionId, encounterId, actorId, npc, team, at } = input;
+  let template: ReturnType<typeof resolveNpcCombatProfile>["template"];
+  try {
+    template = resolveNpcCombatProfile(db, principalId, campaignId, npc.id).template;
+  } catch (error) {
+    // Someone with no way to fight stays out of it.
+    if (error instanceof NpcCombatProfileError) return null;
+    throw error;
+  }
+  const definition = enemyDefinition(db, campaignId, template);
+  if (!definition) return null;
+  const combatantId = id(deps);
+  db.prepare(
+    `INSERT INTO combatant(combatant_id,encounter_id,campaign_id,actor_id,combatant_kind,team,initiative,
+      initiative_tiebreaker,hit_points,maximum_hit_points,status,state_revision,created_at,updated_at)
+    VALUES(?,?,?,NULL,'enemy',?,?,?,?,?,'active',0,?,?)`,
+  ).run(
+    combatantId,
+    encounterId,
+    campaignId,
+    team,
+    campaignInitiative(db, deps, campaignId, null),
+    deps.rng.integer(0, 1000001),
+    definition.maximumHitPoints,
+    definition.maximumHitPoints,
+    at,
+    at,
+  );
+  db.prepare(
+    `INSERT INTO encounter_enemy_provenance_v31
+    (combatant_id,encounter_id,campaign_id,pack_id,pack_version,kind,definition_id)
+    VALUES(?,?,?,?,?,'enemy-template',?)`,
+  ).run(combatantId, encounterId, campaignId, template.packId, template.packVersion, template.definitionId);
+  linkNpcCombatant(db, { campaignId, sessionId, encounterId, actorId, combatantId, npcId: npc.id, name: npc.name, at });
+  return combatantId;
+}
+
 /** Adds every follower standing with the party to a fight that is about to start. */
 export function joinFollowersInTransaction(
   db: DatabaseDriver.Database,
@@ -82,45 +135,13 @@ export function joinFollowersInTransaction(
   for (const follower of places.flatMap((place) => followersAt(db, campaignId, sessionId, place.id, party))) {
     if (fighting.has(follower.id)) continue;
     fighting.add(follower.id);
-    let template: ReturnType<typeof resolveNpcCombatProfile>["template"];
-    try {
-      template = resolveNpcCombatProfile(db, principalId, campaignId, follower.id).template;
-    } catch (error) {
-      // Someone with no way to fight stays out of it.
-      if (error instanceof NpcCombatProfileError) continue;
-      throw error;
-    }
-    const definition = enemyDefinition(db, campaignId, template);
-    if (!definition) continue;
-    const combatantId = id(deps);
-    db.prepare(
-      `INSERT INTO combatant(combatant_id,encounter_id,campaign_id,actor_id,combatant_kind,team,initiative,
-        initiative_tiebreaker,hit_points,maximum_hit_points,status,state_revision,created_at,updated_at)
-      VALUES(?,?,?,NULL,'enemy','allies',?,?,?,?,'active',0,?,?)`,
-    ).run(
-      combatantId,
-      encounterId,
-      campaignId,
-      campaignInitiative(db, deps, campaignId, null),
-      deps.rng.integer(0, 1000001),
-      definition.maximumHitPoints,
-      definition.maximumHitPoints,
-      at,
-      at,
-    );
-    db.prepare(
-      `INSERT INTO encounter_enemy_provenance_v31
-      (combatant_id,encounter_id,campaign_id,pack_id,pack_version,kind,definition_id)
-      VALUES(?,?,?,?,?,'enemy-template',?)`,
-    ).run(combatantId, encounterId, campaignId, template.packId, template.packVersion, template.definitionId);
-    linkNpcCombatant(db, {
+    enlistNpcInTransaction(db, deps, principalId, {
       campaignId,
       sessionId,
       encounterId,
       actorId: party[0]!,
-      combatantId,
-      npcId: follower.id,
-      name: follower.name,
+      npc: follower,
+      team: "allies",
       at,
     });
   }

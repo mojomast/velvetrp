@@ -19,6 +19,8 @@ import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
 import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
 import { combatantsOf, npcBehindCombatant } from "../autopilotReadRepo.js";
 import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
+import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
+import { joinBystanderInTransaction } from "../encounter/joinFight.js";
 import { createEncounterRepository } from "../encounterRepo.js";
 import { createInventoryRepository, InventoryCapacityError } from "../inventoryRepo.js";
 import { getM15ActorRevision } from "../actorResource/m15Protocol.js";
@@ -58,6 +60,7 @@ import {
   type PlanProgress,
 } from "./plans.js";
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
+import { duelMemory, duelRefusal } from "./heroDuels.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export interface SceneOf {
@@ -272,6 +275,7 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "item.gain",
   "item.sell",
   "encounter.start",
+  "fight.join",
   "actor.harm",
   "actor.heal",
   "money.pay",
@@ -730,12 +734,8 @@ const isPresentAt = (scope: Scope, npcId: string, locationId: string): boolean =
       .get(scope.campaignId, scope.sessionId, npcId, locationId),
   );
 
-const encounters = (scope: Scope) =>
-  createEncounterRepository(
-    scope.db,
-    { clock: scope.deps.clock, ids: scope.deps.ids, rng: scope.deps.rng ?? systemRuntime.rng },
-    () => {},
-  );
+const combatDeps = ({ deps }: Scope) => ({ clock: deps.clock, ids: deps.ids, rng: deps.rng ?? systemRuntime.rng });
+const encounters = (scope: Scope) => createEncounterRepository(scope.db, combatDeps(scope), () => {});
 
 const REFERENCED = { npc: "campaign_npcs_v28", location: "campaign_locations_v28", faction: "campaign_factions_v28" };
 type Referenced = keyof typeof REFERENCED;
@@ -1027,12 +1027,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return movePurse(scope, effect.amount);
     case "encounter.start": {
       const actorId = requireActor(scope);
-      const npc = named(scope, "npc", effect.npcId);
-      if (!isNpcAlive(db, campaignId, effect.npcId)) reject("NPC is not available");
-      const location = actorLocation(scope, actorId);
-      if (location === null || !isPresentAt(scope, effect.npcId, location))
-        reject("NPC is not at the character's location");
-      partWays(scope, effect.npcId);
+      if (publicNameOf(db, campaignId, "actor", effect.npcId)) return startDuel(scope, actorId, effect.npcId);
+      const npc = opponentHere(scope, actorId, effect.npcId);
       encounters(scope).initiateCombatFromTarget(gmPrincipal(scope), {
         campaignId,
         sessionId: scope.sessionId,
@@ -1042,6 +1038,17 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         idempotencyKey: `fx:${newId(scope.deps)}`,
       });
       return npc.hidden ? null : `Combat begins with ${npc.name}`;
+    }
+    case "fight.join": {
+      const actorId = requireActor(scope);
+      const npc = opponentHere(scope, actorId, effect.npcId);
+      joinBystanderInTransaction(db, combatDeps(scope), gmPrincipal(scope), {
+        campaignId,
+        sessionId: scope.sessionId,
+        actorId,
+        npc: { id: effect.npcId, name: npc.name },
+      });
+      return npc.hidden ? null : `${npc.name} joins the fight against ${named(scope, "actor", actorId).name}`;
     }
     case "fight.stunt":
       return performStunt(scope, effect);
@@ -1063,6 +1070,37 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
   }
 }
 
+/** Somebody present and free to fight, who no longer travels with the hero now that it comes to blows. */
+function opponentHere(scope: Scope, actorId: string, npcId: string) {
+  const npc = named(scope, "npc", npcId);
+  if (!isNpcAlive(scope.db, scope.campaignId, npcId)) reject("NPC is not available");
+  const location = actorLocation(scope, actorId);
+  if (location === null || !isPresentAt(scope, npcId, location)) reject("NPC is not at the character's location");
+  partWays(scope, npcId);
+  return npc;
+}
+
+/** One hero turns on another, strikes first, and is remembered for it. */
+function startDuel(scope: Scope, actorId: string, targetId: string): string {
+  const { db, campaignId, sessionId } = scope;
+  if (!isAutonomousCampaign(db, campaignId)) reject("NPC does not exist in this campaign");
+  const refusal = duelRefusal(db, campaignId, sessionId, actorId, targetId);
+  if (refusal) reject("the heroes may not fight", refusal);
+  const [attacker, attacked] = [actorId, targetId].map((id) => ({ id, name: named(scope, "actor", id).name }));
+  if (actorHealth(db, campaignId, targetId)?.current === 0)
+    reject("the hero is down", `${attacked!.name} is in no state to fight`);
+  encounters(scope).initiateCombatFromTarget(gmPrincipal(scope), {
+    campaignId,
+    sessionId,
+    actorId,
+    target: { kind: "actor", actorId: targetId },
+    struckFirst: true,
+    idempotencyKey: `fx:${newId(scope.deps)}`,
+  });
+  writeFact(scope, duelMemory(attacker!, attacked!, "begun"));
+  return `${attacker!.name} and ${attacked!.name} come to blows`;
+}
+
 /** Lands a trick through the combat engine, which ends the hero's turn with it. */
 function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, { kind: "fight.stunt" }>): string {
   const encounter = scope.db
@@ -1078,6 +1116,7 @@ function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, 
   const target = combatantsOf(scope.db, encounter.id).find(
     (value) =>
       value.combatantId === stunt.targetId ||
+      value.actorId === stunt.targetId ||
       refSlug(value.name) === refSlug(stunt.targetId) ||
       (value.kind === "enemy" && npcBehindCombatant(scope.db, scope.campaignId, value.combatantId) === stunt.targetId),
   );

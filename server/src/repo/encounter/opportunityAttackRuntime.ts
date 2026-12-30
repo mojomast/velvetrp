@@ -24,6 +24,7 @@ import { conditionsWhenStruck, woundsHamperAttack } from "./storyWounds.js";
 import { combatantArmorClass } from "./combatantArmorClass.js";
 import { EncounterConflictError } from "./encounterErrors.js";
 import { canonical, digest, recordStateEvent, sealReceipt } from "./actionExecution/shared.js";
+import { knockedOut } from "./actionExecution/survival.js";
 import { primaryAttackStep } from "./monsterTurnPlanner.js";
 import {
   claimReactionBudget,
@@ -293,8 +294,8 @@ export function resolveOpportunityAttacks(
       target: [...conditionsWhenStruck(db, input.campaignId, input.encounterId, mover, input.round)] as ConditionId[],
       kind: "melee",
       attackerExhaustion: reactor.actor_id ? readActorExhaustion(db, input.campaignId, reactor.actor_id) : 0,
-      attackerBenefit,
       attackerHampered: woundsHamperAttack(db, input.campaignId, reactor.actor_id),
+      attackerBenefit,
       underwaterDisadvantage: underwater?.disadvantage === true,
     });
     const first = deps.rng.integer(1, 21);
@@ -335,7 +336,7 @@ export function resolveOpportunityAttacks(
     const hp = Math.max(0, mover.hit_points - absorbed.hitPointDamage);
     const status = mover.actor_id
       ? mover.hit_points > 0 && hp === 0
-        ? "unconscious"
+        ? (knockedOut(db, input.campaignId, input.encounterId, mover.combatant_id) ?? "unconscious")
         : mover.status
       : hp === 0
         ? "defeated"
