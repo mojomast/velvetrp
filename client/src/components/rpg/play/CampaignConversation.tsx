@@ -8,6 +8,7 @@ import type { ChatMessage } from "../../../api";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ConversationText, SpeakerName } from "./ConversationText";
 import { SentSheetContext } from "./SheetContextList";
+import { TurnChanges } from "./TurnChanges";
 
 export interface CampaignConversationProps {
   transcript: readonly AdventureTurnTranscriptEntry[];
@@ -22,6 +23,8 @@ export interface CampaignConversationProps {
   /** Public Director narration joins the main story; private proposals never enter this feed. */
   directorHistory?: CampaignDmHistory | null;
   emptyState?: ReactNode;
+  /** Shown once after the history, for a player who comes back. */
+  recap?: ReactNode;
   storyMode?: boolean;
   visible?: boolean;
 }
@@ -41,6 +44,7 @@ export function CampaignConversation({
   canPrefill,
   directorHistory,
   emptyState,
+  recap,
   storyMode = false,
   visible = true,
 }: CampaignConversationProps) {
@@ -65,6 +69,13 @@ export function CampaignConversation({
   const confirmation = [...liveEvents].reverse().find((event) => event.type === "confirmation_required");
   const terminal = [...liveEvents].reverse().find((event) => event.type === "terminal");
   const latestStatus = [...liveEvents].reverse().find((event) => event.type === "agent_status");
+  // A preview is shown only until any authoritative text or a terminal event exists for this turn.
+  const latestPreview = [...liveEvents].reverse().find((event) => event.type === "narration_preview");
+  const settled =
+    terminal !== undefined ||
+    liveEvents.some((event) => event.type === "narration_delta") ||
+    (current?.turn.turnId === activeTurn?.turnId && Boolean(current?.narrationStatus.text));
+  const preview = !settled && latestPreview?.type === "narration_preview" ? latestPreview.payload.text : "";
   const authoredOpening =
     legacyMessages.length > 0 &&
     legacyMessages[0].role === "system" &&
@@ -90,6 +101,7 @@ export function CampaignConversation({
           <div className="conversation-exchange dm">
             <SpeakerName identity="dungeon-master" name="Dungeon Master" />
             <ConversationText text={entry.narration} kind="narration" />
+            <TurnChanges changes={entry.changes} />
             <time dateTime={entry.completedAt}>{new Date(entry.completedAt).toLocaleString()}</time>
           </div>
         </article>
@@ -176,6 +188,8 @@ export function CampaignConversation({
             {entry.content}
           </div>
         ))}
+        {/* After the history, where a returning player is reading, and only once the history is there. */}
+        {(transcriptState === "ready" || transcript.length > 0) && recap}
         {transcriptState === "ready" &&
           transcript.length === 0 &&
           legacyMessages.length === 0 &&
@@ -209,8 +223,14 @@ export function CampaignConversation({
                   {receipts.length} mechanic {receipts.length === 1 ? "receipt" : "receipts"} committed.
                 </p>
               )}
-              {narration ? (
-                <ConversationText text={narration} kind="narration" />
+              {preview ? (
+                // Silent inside the polite log: only the final text, a new node, is announced.
+                <div key="preview" className="live-narration-preview" aria-live="off">
+                  <ConversationText text={preview} kind="narration" />
+                  <p className="live-narration-placeholder">Still writing...</p>
+                </div>
+              ) : narration ? (
+                <ConversationText key="final" text={narration} kind="narration" />
               ) : (
                 <p className="live-narration-placeholder">Awaiting narration...</p>
               )}

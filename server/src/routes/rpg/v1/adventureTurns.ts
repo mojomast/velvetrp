@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { daylightOfCommands } from "../../../repo/worldState/nightWorld.js";
+import { getRepositoryDatabase } from "../../../repo/repoContext.js";
 import { campaignPublicContext } from "../../../context.js";
 import {
   adventureTurnConfirmRequestSchema,
@@ -43,10 +45,25 @@ import {
   type AdventureAgentDependencies,
   type AdventureHold,
 } from "../../../agent/adventureOrchestrator.js";
+import {
+  advanceCombat,
+  combatFacts,
+  deadActorHold,
+  proseOmitsCombatFacts,
+  tickWorld,
+  type CombatFact,
+} from "../../../autonomy/autopilot.js";
+import { directorAtRest, scheduleAutopilotBackground } from "../../../autonomy/autopilotBackground.js";
+import { gmPrincipalOf } from "../../../repo/autopilotReadRepo.js";
 import type { Repository } from "../../../repo/index.js";
-import { completeWithProvider, ProviderHttpError } from "../../../provider/index.js";
+import { completeWithProvider, completeWithProviderStreaming, ProviderHttpError } from "../../../provider/index.js";
+import { createNarrationPreviewer } from "../../../agent/narrationPreview.js";
 import { getPromptPreset } from "../../../presets.js";
 import { adventureNarrationMessages, conversationNarrationMessages } from "../../../agent/adventurePrompt.js";
+import { storedAttemptRuling } from "../../../autonomy/attemptResolver.js";
+import { narrationDetailRequest, recordNarrationDetails } from "../../../autonomy/reconcileNarration.js";
+import { fatesDuringTurn } from "../../../repo/worldState/fates.js";
+import type { AttemptNarrationReceipt } from "../../../repo/index.js";
 import { buildActorStateContext, type ActorStateContext } from "../../../agent/actorStateContext.js";
 import { isRoutineObservationDeclaration } from "../../../agent/declarationAttempt.js";
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "../../../agent/turnBudget.js";
@@ -54,10 +71,12 @@ import { createNarrationTurnBudgetPolicy, narrationTurnBudgetKey } from "../../.
 import { DIRECT_TOOL_BODY_OVERRIDES } from "../../../agent/directToolReasoning.js";
 import type {
   CompletionFunctionTool,
+  CompletionJsonValue,
   CompletionMessage,
   ProviderCompletionInput,
   ProviderCompletionResult,
 } from "../../../provider/index.js";
+import { turnChanges } from "./turnChanges.js";
 
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Repo = Pick<
@@ -134,7 +153,7 @@ type NarrationReceipt =
       outcome:
         | {
             kind: "damage";
-            damageType: "physical" | "bludgeoning" | "piercing" | "slashing";
+            damageType: string;
             requested: number;
             applied: number;
             hit: boolean;
@@ -164,6 +183,7 @@ type NarrationReceipt =
       roundAfter: number;
     }
   | { kind: "travel"; destination: string }
+  | ({ kind: "attempt" } & Omit<AttemptNarrationReceipt, "occurredAt">)
   | {
       kind: "journey";
       destination: string;
@@ -172,6 +192,7 @@ type NarrationReceipt =
       interruption: string | null;
       legs: number;
       elapsedMinutes: number;
+      arrivedWith?: string;
     }
   | {
       kind: "inventory";
@@ -180,6 +201,7 @@ type NarrationReceipt =
       quantity: number;
       slot: string | null;
       recipient: string | null;
+      healing?: { rolled: number; applied: number; healthBefore: number; healthAfter: number };
     }
   | {
       kind: "commerce";
@@ -254,6 +276,8 @@ type NarrationResult = {
   turn: PrivateAdventureTurn;
   text: string;
   source: "provider-assisted" | "deterministic-fallback";
+  /** The accepted response's own newDetails, when this request's provider text is the one that settled. */
+  details?: unknown;
 };
 export type NarrationHoldReason = AdventureHold["reason"];
 export type NarrationOutcome =
@@ -273,6 +297,9 @@ export type NarrationDebugFields = {
   repairAttempted: boolean;
 };
 const narrationDebugByTurn = new Map<string, NarrationDebugFields>();
+/** Why a turn's narration was kept or replaced; for diagnostics such as the live playtest report. */
+export const narrationDebugFor = (turnId: string): NarrationDebugFields | null =>
+  narrationDebugByTurn.get(turnId) ?? null;
 const MAX_NARRATION_DEBUG_ENTRIES = 2_000;
 function recordNarrationDebug(turnId: string, fields: NarrationDebugFields): NarrationDebugFields {
   if (!narrationDebugByTurn.has(turnId) && narrationDebugByTurn.size >= MAX_NARRATION_DEBUG_ENTRIES) {
@@ -322,11 +349,15 @@ export function conversationNarrationEligible(
  * claims are rejected. Naming the current location is deliberately not required, because pure
  * dialogue should not be forced to restate the scene just to be accepted.
  */
-export function conversationNarrationMatches(text: string, currentLocation: string | null = null): boolean {
+export function conversationNarrationMatches(
+  text: string,
+  currentLocation: string | null = null,
+  combatResults: readonly string[] = [],
+): boolean {
   void currentLocation;
   if (!text || text.length > CONVERSATION_NARRATION_MAX_CHARACTERS) return false;
   if (text.split(/\s+/).filter(Boolean).length > CONVERSATION_NARRATION_MAX_WORDS) return false;
-  return providerNarrationMatchesReceipts(text, [], null);
+  return providerNarrationMatchesReceipts(text, [], null, null, combatResults);
 }
 const NARRATION_TOOL_PARAMETERS: CompletionFunctionTool["parameters"] = {
   type: "object",
@@ -337,7 +368,7 @@ const NARRATION_TOOL_PARAMETERS: CompletionFunctionTool["parameters"] = {
 function narrationReceipts(
   repo: Repo & Repository,
   principalId: string,
-  turn: PrivateAdventureTurn,
+  turn: Pick<PrivateAdventureTurn, "turnId" | "campaignId" | "receiptLinks">,
 ): NarrationReceipt[] | null {
   const values: NarrationReceipt[] = [];
   for (const link of turn.receiptLinks) {
@@ -359,6 +390,12 @@ function narrationReceipts(
       values.push({ kind: "mechanic", event: { type: event.type, data } });
       continue;
     }
+    const attempt = repo.getAttemptNarrationReceipt?.(principalId, turn.campaignId, link.commandId);
+    if (attempt) {
+      const { occurredAt: _occurredAt, ...facts } = attempt;
+      values.push({ kind: "attempt", ...facts });
+      continue;
+    }
     const travel = repo.getExactCandidateTravelNarrationReceipt(principalId, turn.turnId, link.commandId);
     if (travel) {
       values.push({ kind: "travel", destination: travel.destination });
@@ -374,6 +411,7 @@ function narrationReceipts(
         interruption: journey.interruption ? journey.interruption.event.summary : null,
         legs: journey.path.length,
         elapsedMinutes: journey.elapsedMinutes,
+        ...(journey.arrivedWith ? { arrivedWith: journey.arrivedWith } : {}),
       });
       continue;
     }
@@ -386,6 +424,7 @@ function narrationReceipts(
         quantity: inventory.quantity,
         slot: inventory.slot,
         recipient: inventory.recipient,
+        ...(inventory.healing ? { healing: inventory.healing } : {}),
       });
       continue;
     }
@@ -475,6 +514,28 @@ function narrationReceipts(
     });
   }
   return values;
+}
+/** What one turn changed, for the story page. The story is still the story when this cannot be told. */
+function changesOfTurn(repo: Repo & Repository, principalId: string, turnId: string): string[] {
+  try {
+    const turn = repo.getAdventureTurn(principalId, turnId);
+    if (!turn || !("receiptLinks" in turn)) return [];
+    const db = getRepositoryDatabase();
+    const changes = turnChanges([
+      ...(narrationReceipts(repo, principalId, turn) ?? []),
+      { kind: "attempt", effects: fatesDuringTurn(db, turnId) },
+    ]);
+    // Travel and rests say nothing of the sky, so the line comes from the time they recorded.
+    const moved = turn.receiptLinks.flatMap(({ commandId }) => [
+      commandId,
+      ...(repo.getActorJourneyNarrationReceipt(principalId, turn.turnId, commandId)?.path.map((leg) => leg.commandId) ??
+        []),
+    ]);
+    const daylight = daylightOfCommands(db, turn.campaignId, moved);
+    return daylight ? [...changes, daylight] : changes;
+  } catch {
+    return [];
+  }
 }
 const NARRATION_HOLD_TEXT =
   "You stay where you are; nothing has changed yet. Whatever you meant to do is still ahead of you.";
@@ -698,6 +759,8 @@ export function holdNarrationIsWarranted(
   declaration: string,
   presentNpcNames: readonly string[] = [],
 ): boolean {
+  // A refused attack was already recognised as one, even for verbs outside the intent vocabulary.
+  if (hold.reason === "combat-refused" || hold.reason === "attempt-stakes") return true;
   return Boolean(hold.suggestedNextStep) && declarationNamesConcreteAction(declaration, presentNpcNames);
 }
 
@@ -720,7 +783,13 @@ export function deliberateHoldNarration(
   presentNpcNames: readonly string[] = [],
   context?: NarrationFallbackContext,
 ): string | null {
-  if (!hold || !declarationNamesConcreteAction(declaration, presentNpcNames)) return null;
+  if (!hold) return null;
+  if (hold.reason === "combat-refused") return holdNarration(hold);
+  // A ruled refusal or question is the turn's answer whatever the declaration's wording.
+  if (["attempt-impossible", "attempt-clarify", "attempt-stakes"].includes(hold.reason)) return hold.message;
+  // Whose turn it is matters whatever was declared, and a fight may just have started.
+  if (hold.reason === "combat-waiting") return hold.message;
+  if (!declarationNamesConcreteAction(declaration, presentNpcNames)) return null;
   if (holdNarrationIsWarranted(hold, declaration, presentNpcNames)) return holdNarration(hold);
   if (!values.length) return null;
   const mergedContext: NarrationFallbackContext = { ...context };
@@ -732,17 +801,31 @@ export function deliberateHoldNarration(
 function checkReceiptProse(value: Extract<NarrationReceipt, { kind: "check" }>): string {
   const subject = value.skill ?? value.ability;
   const difficulty = value.difficulty ? `${value.difficulty} ` : "";
-  return `Your ${subject} check comes to ${value.total} against ${difficulty}DC ${value.dc}: ${value.outcome}.`;
+  return `Your ${subject} check comes to ${value.total} against ${difficulty}DC ${value.dc}: ${(value.outcome as string) === "partial" ? "a narrow success, at a cost" : value.outcome}.`;
 }
+
+/** `partial` reads to a narrator like a half failure, so it is told what the word means. */
+const plainOutcome = (value: NarrationReceipt): object =>
+  value.kind === "attempt" && value.check?.outcome === "partial"
+    ? { ...value, check: { ...value.check, outcome: "success at a cost" } }
+    : value;
 
 /** Receipt-only prose retained for every provider and settings failure lane. */
 function composeNarration(values: readonly NarrationReceipt[]): string {
   if (values.length === 0) return NARRATION_HOLD_TEXT;
   const facts = values.map((value) => {
     if (value.kind === "travel") return `You arrive at ${value.destination}.`;
+    if (value.kind === "attempt")
+      return [
+        value.summary.replace(/(?<![.!?])$/, "."),
+        ...(value.check ? [checkReceiptProse({ kind: "check", ...value.check } as never)] : []),
+        ...value.effects.map((effect) => effect.replace(/(?<![.!?])$/, ".")),
+        ...(value.check?.outcome === "failure" && value.effects.length === 0 ? ["It does not work."] : []),
+      ].join(" ");
     if (value.kind === "journey") {
       if (value.status === "interrupted")
         return `The journey stops at ${value.currentLocation}; ${value.destination} remains pending.${value.interruption ? ` ${value.interruption}` : ""} Continue the journey when you are ready.`;
+      if (value.arrivedWith) return `You arrive at ${value.currentLocation} together with ${value.arrivedWith}.`;
       return `You arrive at ${value.currentLocation} after ${value.legs} leg${value.legs === 1 ? "" : "s"} of travel (${value.elapsedMinutes} minutes).`;
     }
     if (value.kind === "inventory") {
@@ -750,6 +833,12 @@ function composeNarration(values: readonly NarrationReceipt[]): string {
       if (value.action === "unequip")
         return `You unequip ${value.quantity} ${value.itemLabel} from the ${value.slot} slot.`;
       if (value.action === "gift") return `You give ${value.quantity} ${value.itemLabel} to ${value.recipient}.`;
+      if (value.action === "consume" && value.healing) {
+        const { applied, healthBefore, healthAfter } = value.healing;
+        return applied === 0
+          ? `You consume ${value.quantity} ${value.itemLabel}; you are already at full health, so it restores 0 hit points.`
+          : `You consume ${value.quantity} ${value.itemLabel}; it restores ${applied} hit points (${healthBefore} to ${healthAfter}).`;
+      }
       if (value.action === "consume")
         return `You consume ${value.quantity} ${value.itemLabel}; only its removal from inventory is established, with no item effect.`;
       return `You drop ${value.quantity} ${value.itemLabel}.`;
@@ -1004,13 +1093,24 @@ function receiptNarrationFacts(value: NarrationReceipt): { labels: string[]; num
   switch (value.kind) {
     case "travel":
       return { labels: present(value.destination), numbers: [] };
+    case "attempt":
+      return {
+        labels: present(value.summary, ...value.effects),
+        numbers: value.check ? [value.check.total, value.check.dc] : [],
+      };
     case "journey":
       return {
         labels: present(value.currentLocation, value.destination, value.interruption),
         numbers: [value.legs, value.elapsedMinutes],
       };
     case "inventory":
-      return { labels: present(value.itemLabel, value.slot, value.recipient), numbers: [value.quantity] };
+      return {
+        labels: present(value.itemLabel, value.slot, value.recipient),
+        numbers: [
+          value.quantity,
+          ...(value.healing ? [value.healing.applied, value.healing.healthBefore, value.healing.healthAfter] : []),
+        ],
+      };
     case "commerce":
       return {
         labels: present(value.itemLabel, value.vendorLabel, value.shopLabel, value.currencyLabel),
@@ -1106,6 +1206,19 @@ function receiptNarrationFacts(value: NarrationReceipt): { labels: string[]; num
     }
   }
 }
+/** Below this many words a draft is a placeholder, not a scene worth keeping. */
+const ARRIVAL_SCENE_MIN_WORDS = 25;
+/**
+ * A full arrival scene that merely never names the place is kept, and the server closes it with the
+ * committed destination. Everything else about the draft still has to pass the gate.
+ */
+export function withArrivalProse(text: string, values: readonly NarrationReceipt[]): string {
+  const travels = values.filter((value) => value.kind === "travel");
+  const [travel] = travels;
+  if (!travel || travels.length !== 1 || mentionsFact(text, travel.destination)) return text;
+  if (text.split(/\s+/).filter(Boolean).length < ARRIVAL_SCENE_MIN_WORDS) return text;
+  return `${text}\n\nYou have arrived at ${travel.destination}.`;
+}
 /**
  * The bounded grounding repair is only worth a provider call when the rejected draft already
  * references at least one committed fact — a receipt label/value or the current location — so it
@@ -1151,6 +1264,29 @@ function hpStatusMatchesActorState(text: string, actorState: ActorStateContext |
   if (matches.length === 0) return false;
   return matches.every((match) => Number(match[1]) === health.current && Number(match[2]) === health.max);
 }
+const itemHealing = (values: readonly NarrationReceipt[]) =>
+  values.flatMap((value) => (value.kind === "inventory" && value.healing ? [value.healing] : []));
+/** Prose about a healing item may state only the committed amounts; a restored amount must be the applied one. */
+function itemHealingGrounded(
+  normalized: string,
+  values: readonly NarrationReceipt[],
+  actorState: ActorStateContext | null,
+): boolean {
+  const healed = itemHealing(values);
+  if (healed.length === 0) return false;
+  const applied = new Set(healed.map((value) => value.applied));
+  const allowed = new Set([
+    ...healed.flatMap((value) => [value.applied, value.healthBefore, value.healthAfter]),
+    ...values.flatMap((value) => (value.kind === "inventory" ? [value.quantity] : [])),
+    ...(actorState?.health ? [actorState.health.max] : []),
+  ]);
+  return (
+    [...normalized.matchAll(/\b\d+\b/g)].every((match) => allowed.has(Number(match[0]))) &&
+    [...normalized.matchAll(/\b(?:regain|restore|recover|heal)(?:s|ed|ing)?\s+(?:you\s+)?(?:for\s+)?(\d+)\b/g)].every(
+      (match) => applied.has(Number(match[1])),
+    )
+  );
+}
 const currencyNumberPattern =
   /\b(?:gold|coins?|currency|credits?)\b.{0,24}?\d|\d.{0,24}?\b(?:gold|coins?|currency|credits?)\b/;
 const levelNumberPattern = /\blevels?\b.{0,12}?\d|\d.{0,12}?\blevels?\b/;
@@ -1169,15 +1305,55 @@ const hyphenatedItemPattern =
 // to a space in normalizedNarration, so a directive such as "what it asks of you: walk the hill
 // track" would otherwise read as "you walk" and reject grounded narration.
 const travelClaimPattern =
-  /\b(?:you|the party|the group)\s+(?:arrive|arrives|arrived|reach|reaches|reached|enter|enters|entered|travel|travels|traveled|journey|journeys|journeyed|leave|leaves|left|walk|walks|walked|head|heads|headed|ride|rides|rode|march|marches|marched|set out|sets out|set off|sets off|make for|makes for|made for)\b/;
+  /\b(?:you|the party|the group)\s+(?:arrive|arrives|arrived|(?:reach|reaches|reached)(?!\s+(?:for|out|into|toward|towards|down|up|across|over|under|behind|past|inside|back)\b)|enter|enters|entered|travel|travels|traveled|journey|journeys|journeyed|leave|leaves|left|walk|walks|walked|head|heads|headed|ride|rides|rode|march|marches|marched|set out|sets out|set off|sets off|make for|makes for|made for)\b/;
 // Any explicit arrival target in provider prose must still be the committed destination. Broadened
 // to include idiomatic arrival framings while keeping the destination as the captured tail.
 const ARRIVAL_TARGET_PATTERN =
-  /\b(?:arriv(?:e|es|ed|ing|al)|reach(?:es|ed)?|enter(?:s|ed)?|step(?:s|ped)?\s+(?:onto|into|through|inside)|come(?:s)?\s+(?:to|into)|came\s+(?:to|into)|return(?:s|ed)?\s+to|back\s+(?:at|in)|lead(?:s)?\s+(?:you|the party)\s+(?:to|into)|bring(?:s)?\s+(?:you|the party)\s+(?:to|into))\s+(?:the\s+|a\s+|an\s+)?([^.!?;\n]{1,200})/gi;
+  /\b(?:arriv(?:e|es|ed|ing|al)(?:\s+(?:back|[a-z]+ly))?(?=\s+(?:at|in|into|on|to)\b)|reach(?:es|ed)?|enter(?:s|ed)?|step(?:s|ped)?\s+(?:onto|into|through|inside)|come(?:s)?\s+(?:to|into)|came\s+(?:to|into)|return(?:s|ed)?\s+to|(?<!\b(?:look|looks|looking|glance|glances|glancing|stare|stares|staring|gaze|gazes)\s)back\s+(?:at|in)|lead(?:s)?\s+(?:you|the party)\s+(?:to|into)|bring(?:s)?\s+(?:you|the party)\s+(?:to|into))\s+(?:the\s+|a\s+|an\s+)?([^.!?;\n]{1,200})/gi;
+/** What the narrator asserts, without what somebody says: "I don't take your last coin" sells nothing. */
+const withoutSpeech = (text: string): string => text.replace(/"[^"]*"|“[^”]*”/g, " ");
+/** Lower-cased words, keeping hyphens, which the acquisition check reads as item names. */
+const transactionWords = (text: string): string =>
+  text
+    .toLocaleLowerCase("en-US")
+    .replace(/[^a-z0-9-]+/g, " ")
+    .trim();
+/**
+ * Leaving something or somebody be goes nowhere: "you leave the carter to his mug", "you leave the brace lying on the
+ * bench", "you leave the name alone", "where you left it".
+ */
+const LEAVES_BE =
+  /\b(?:leave|leaves|left)\s+(?:(?:it|him|her|them|that|this)\b|(?:(?!(?:by|for|through|in|at|on|with|from|and|via|behind|before|after)\b)[a-z]+\s+){1,5}?(?:to\s+(?:his|her|their|its|it)|alone|be|lying|standing|sitting|hanging|resting|leaning|open|shut|closed|unsaid|unspoken|unanswered|untouched|where|as\s+(?:it|they|he|she))\b)/g;
+/** Nor is it a journey when nobody watches it, or when it has yet to happen. */
+const NOT_YET_OR_SEEN = /\b(?:watch(?:es|ed)?|sees?|saw|notic(?:es?|ed)|before|until|unless|if)\s+you\s+[a-z]+/g;
+const claimsTravel = (text: string): boolean =>
+  withoutSpeech(text)
+    .split(/[.!?;:\n]+/)
+    .some((clause) =>
+      travelClaimPattern.test(normalizedNarration(clause).replace(LEAVES_BE, " ").replace(NOT_YET_OR_SEEN, " ")),
+    );
+/** "Take the ladder-stair" is a way, not a thing. */
+const WAY_PATTERN = /-(?:stairs?|steps?|path|road|way|walk|track|street|lane|ladder|bridge|passage|tunnel|route)\b/;
+/** The bare form is the hero's ("cross over, take the lamp"); any other needs the hero or party before it. */
+const heroActs = (words: string, verb: RegExpMatchArray): boolean =>
+  /^(?:buy|pay|purchase|sell|take|lift|acquire|gain|receive|obtain)$/.test(verb[0]) ||
+  /\b(?:you|party|group)\b/.test(words.slice(0, verb.index));
+/** An item is acquired in the clause that names it; "in that half-breath" further on is not one. */
+const acquiresHyphenatedItem = (text: string): boolean =>
+  text.split(/[,.!?;:—–\n]+/).some((clause) => {
+    const words = transactionWords(clause);
+    return [...words.matchAll(transactionVerbPattern)].some((verb) => {
+      const item = hyphenatedItemPattern.exec(words.slice(verb.index, verb.index + 64));
+      return item !== null && !WAY_PATTERN.test(item[0]) && heroActs(words, verb);
+    });
+  });
+/** A die total stated as fact. Only the server rolls, so it needs a receipt. */
+const rollClaimPattern =
+  /\b(?:strength|dexterity|constitution|intelligence|wisdom|charisma|acrobatics|animal handling|arcana|athletics|deception|history|insight|intimidation|investigation|medicine|nature|perception|performance|persuasion|religion|sleight of hand|stealth|survival)\s+(?:check|save|roll|comes?|came|at|of)\b.{0,20}?\d|\b(?:check|save|saving throw)\s+(?:comes?|came|lands?|landed|totals?|totall?ed|reads?|is|was|of|at)\b.{0,16}?\d|\b(?:you|your)\s+roll(?:s|ed)?\s+(?:an?\s+|comes\s+to\s+)?\d|\b\d{1,2}\s+against\s+(?:an?\s+|the\s+)?(?:[a-z]+\s+){0,2}\d{1,2}\b/;
 function assertsTransactionOrAcquisition(normalized: string): boolean {
   for (const verb of normalized.matchAll(transactionVerbPattern)) {
     const window = normalized.slice(verb.index ?? 0, (verb.index ?? 0) + 64).replace(negatedCurrencyPattern, "");
-    if (currencyWordPattern.test(window) || hyphenatedItemPattern.test(window)) return true;
+    if (currencyWordPattern.test(window)) return true;
   }
   return false;
 }
@@ -1207,7 +1383,7 @@ function acknowledgesCurrentLocation(text: string, currentLocation: string | nul
   // different place as the actor's present scene contradicts committed state.
   const presencePatterns = [
     /\b(?:you are|you stand|you remain)\s+(?:at|in|inside|within)\s+(.+)$/,
-    /\b(?:you arrive|you reach|you enter)\s+(?:at|in|inside|within)?\s*(.+)$/,
+    /\b(?:you arrive|you reach(?!\s+(?:for|out|into|toward|towards|down|up|across|over|under|behind|past|inside|back)\b)|you enter)\s+(?:at|in|inside|within)?\s*(.+)$/,
   ];
   for (const rawClause of text.split(/[.!?;:\n]+/)) {
     const named = namedPlacePrefix(rawClause);
@@ -1248,12 +1424,58 @@ function withCheckReceiptProse(text: string, values: readonly NarrationReceipt[]
   });
   return appended.length ? `${text} ${appended.join(" ")}` : text;
 }
+/**
+ * What a committed attempt licenses prose to claim. Only effects the server applied count: a
+ * taken or gained item grounds inventory and coin wording, and a check grounds a stated DC.
+ */
+function attemptLicenses(values: readonly NarrationReceipt[]): { items: boolean; dc: boolean; travel: boolean } {
+  const attempts = values.filter((value) => value.kind === "attempt");
+  return {
+    items: attempts.some(
+      (value) =>
+        value.effectKinds.some((kind) =>
+          ["item.take", "item.gain", "item.sell", "money.pay", "money.gain"].includes(kind),
+        ) ||
+        // News of other people's dealings, or a debt called in, has to be told in its own words.
+        value.effects.some((line) => assertsTransactionOrAcquisition(transactionWords(line))),
+    ),
+    dc: attempts.some((value) => value.check !== null),
+    travel: attempts.some((value) => value.effectKinds.includes("party.travel")),
+  };
+}
+/** Wounds a committed ruling dealt or tended, read back from its server-written receipt lines. */
+const attemptWounds = (values: readonly NarrationReceipt[], verb: "loses" | "recovers") =>
+  values.flatMap((value) =>
+    value.kind === "attempt"
+      ? value.effects.flatMap((line) => {
+          const match = new RegExp(`\\b${verb} (\\d+) hit points? \\((\\d+) of (\\d+) left\\)$`).exec(line);
+          return match ? [{ amount: Number(match[1]), left: Number(match[2]), max: Number(match[3]) }] : [];
+        })
+      : [],
+  );
+/** Every number beside a health word must be one the ruling's receipt states. */
+function attemptVitalsGrounded(normalized: string, values: readonly NarrationReceipt[]): boolean {
+  const wounds = [...attemptWounds(values, "loses"), ...attemptWounds(values, "recovers")];
+  if (wounds.length === 0) return false;
+  const allowed = new Set(wounds.flatMap((wound) => [wound.amount, wound.left, wound.max]));
+  return [...normalized.matchAll(new RegExp(vitalNumberPattern, "g"))].every((match) =>
+    [...match[0].matchAll(/\d+/g)].every((digits) => allowed.has(Number(digits[0]))),
+  );
+}
+const claimsJourneyEnd = (normalized: string): boolean =>
+  /\b(?:journey|travel|trip|road)\b[^.!?]{0,40}\b(?:complete|completed|finishes|finished|ends|ended|done)\b|\b(?:complete|completed|finishes|finished|done)\b[^.!?]{0,40}\b(?:journey|travel|trip)\b/.test(
+    normalized,
+  );
 /** Conservative semantic gate: receipt prose may add atmosphere, but cannot replace or negate committed public facts. */
 export function providerNarrationMatchesReceipts(
   text: string,
   values: readonly NarrationReceipt[],
   currentLocation: string | null = null,
   actorState: ActorStateContext | null = null,
+  /** Server-resolved combat lines of this turn; their damage numbers are verified facts. */
+  combatResults: readonly string[] = [],
+  /** An unfinished prefix: every prohibition applies, but facts it has not mentioned yet are not required. */
+  preview = false,
 ): boolean {
   // An honest second-person hit-point status restates actor state; it is not a location claim and
   // not an unsupported vital. Anything that does not match actor state still fails below.
@@ -1277,32 +1499,42 @@ export function providerNarrationMatchesReceipts(
       /\b(?:heal(?:s|ed|ing)?(?:\s+(?:you|them|him|her))?\s+(?:for\s+)?|restore(?:s|d)?\s+)(\d+)\s+(?:hit points?|hp|health)\b/g,
     ),
   ].map((match) => Number(match[1]));
-  const allowedDamage = values.flatMap((value) =>
-    value.kind === "combat" && value.outcome.kind === "damage"
-      ? [value.outcome.applied]
-      : value.kind === "combat-consumable" || value.kind === "combat-power"
-        ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
-        : [],
-  );
+  const allowedDamage = values
+    .flatMap((value) =>
+      value.kind === "combat" && value.outcome.kind === "damage"
+        ? [value.outcome.applied]
+        : value.kind === "combat-consumable" || value.kind === "combat-power"
+          ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
+          : [],
+    )
+    .concat(attemptWounds(values, "loses").map((wound) => wound.amount))
+    .concat(
+      combatResults.flatMap((line) => [...line.matchAll(/\bfor (\d+) damage\b/g)].map((match) => Number(match[1]))),
+    );
   const allowedHealing = values.flatMap((value) =>
-    value.kind === "combat-consumable" || value.kind === "combat-power"
-      ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
-      : [],
+    value.kind === "attempt"
+      ? attemptWounds([value], "recovers").map((wound) => wound.amount)
+      : value.kind === "combat-consumable" || value.kind === "combat-power"
+        ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
+        : value.kind === "inventory" && value.healing
+          ? [value.healing.applied]
+          : [],
   );
   if (
     damageClaims.some((amount) => !allowedDamage.includes(amount)) ||
     healingClaims.some((amount) => !allowedHealing.includes(amount))
   )
     return false;
-  const unsupportedTravel =
-    !hasKind("travel", "journey") &&
-    text.split(/[.!?;:\n]+/).some((clause) => travelClaimPattern.test(normalizedNarration(clause)));
+  const licensed = attemptLicenses(values);
+  const unsupportedTravel = !licensed.travel && !hasKind("travel", "journey") && claimsTravel(text);
   const unsupportedInventory =
+    !licensed.items &&
     !hasKind("inventory", "commerce", "quest-lifecycle") &&
     /\b(?:you|they|the party|the group)\s+(?:gain|gains|gained|receive|receives|received|obtain|obtains|obtained|acquire|acquires|acquired|lose|loses|lost|drop|drops|dropped|consume|consumes|consumed|equip|equips|equipped|unequip|unequips|unequipped|buy|buys|bought|sell|sells|sold)\b.{0,80}\b(?:gold|coins?|currency|credits?|potion|weapon|armor|item|inventory|reward|sword|shield|bow|dagger|ring|amulet|scroll)\b/.test(
       normalized,
     );
   const unsupportedCurrency =
+    !licensed.items &&
     !hasKind("commerce", "quest-lifecycle") &&
     /(?:\b(?:gain|gains|gained|receive|receives|received|lose|loses|lost|spend|spends|spent|pay|pays|paid|earn|earns|earned)\b.{0,40}\b(?:gold|coins?|currency|credits?)\b|\b\d+\s+(?:gold|coins?|credits?)\b)/.test(
       normalized,
@@ -1317,22 +1549,30 @@ export function providerNarrationMatchesReceipts(
     /\b(?:level(?:s|ed)?\s+up|advance(?:s|d)?\s+to\s+level|gain(?:s|ed)?\s+\d+\s+(?:xp|experience)|learn(?:s|ed)?\s+(?:a\s+)?new\s+(?:feature|ability|power))\b/.test(
       normalized,
     );
+  const healingGrounded = itemHealingGrounded(normalized, values, actorState);
   const unsupportedRecovery =
-    !hasKind("rest") && (recoveryClaimPattern.test(normalized) || restClaimPattern.test(normalized));
+    !hasKind("rest") &&
+    ((recoveryClaimPattern.test(normalized) && !healingGrounded) || restClaimPattern.test(normalized));
   const unsupportedVitals =
     !hasKind("rest", "combat", "combat-consumable", "combat-power", "power", "mechanic") &&
     !honestVitals &&
+    !healingGrounded &&
+    !attemptVitalsGrounded(normalized, values) &&
     vitalNumberPattern.test(normalized);
-  const unsupportedCurrencyNumbers = !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
+  const unsupportedCurrencyNumbers =
+    !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
   const unsupportedLevelNumbers = !hasKind("progression") && levelNumberPattern.test(normalized);
-  const unsupportedDcNumbers = !hasKind("check") && dcNumberPattern.test(normalized);
+  const unsupportedDcNumbers =
+    !licensed.dc &&
+    !hasKind("check") &&
+    (dcNumberPattern.test(normalized) ||
+      (values.every((value) => value.kind === "attempt") && rollClaimPattern.test(normalized)));
   // Hyphenated compounds vanish in normalizedNarration, so keep them for the acquisition check.
-  const transactionText = text
-    .toLocaleLowerCase("en-US")
-    .replace(/[^a-z0-9-]+/g, " ")
-    .trim();
+  const transactionText = transactionWords(withoutSpeech(text));
   const unsupportedTransaction =
-    !hasKind("commerce", "inventory", "quest-lifecycle") && assertsTransactionOrAcquisition(transactionText);
+    !licensed.items &&
+    !hasKind("commerce", "inventory", "quest-lifecycle") &&
+    (assertsTransactionOrAcquisition(transactionText) || acquiresHyphenatedItem(withoutSpeech(text)));
   if (
     unsupportedTravel ||
     unsupportedInventory ||
@@ -1356,6 +1596,7 @@ export function providerNarrationMatchesReceipts(
       normalized,
     );
   if (contradiction) return false;
+  if (preview) return values.every((value) => prefixAgreesWithReceipt(text, normalized, value));
   return values.every((value) => {
     if (value.kind === "journey") {
       // Travel claims name the committed current location. A completed journey may name the
@@ -1372,9 +1613,7 @@ export function providerNarrationMatchesReceipts(
       )
         return false;
       if (!mentionsFact(text, value.destination)) return false;
-      return !/\b(?:journey|travel|trip|road)\b[^.!?]{0,40}\b(?:complete|completed|finishes|finished|ends|ended|done)\b|\b(?:complete|completed|finishes|finished|done)\b[^.!?]{0,40}\b(?:journey|travel|trip)\b/.test(
-        normalized,
-      );
+      return !claimsJourneyEnd(normalized);
     }
     if (value.kind === "travel") {
       // Tolerance: the label is matched fuzzily (internal markers and inflection folded), and naming
@@ -1398,7 +1637,15 @@ export function providerNarrationMatchesReceipts(
                 ? ["drop", "discard"]
                 : value.action === "gift"
                   ? ["give", "gives", "gave", "gift"]
-                  : ["consume", "consumes", "consumed", "remove", "removes", "removed"],
+                  : [
+                      "consume",
+                      "consumes",
+                      "consumed",
+                      "remove",
+                      "removes",
+                      "removed",
+                      ...(value.healing ? ["drink", "drinks", "drank", "quaff", "quaffs", "swallow", "swallows"] : []),
+                    ],
         )
       );
     if (value.kind === "commerce")
@@ -1440,6 +1687,13 @@ export function providerNarrationMatchesReceipts(
         includesNumber(text, value.levelAfter) &&
         includesAny(text, ["advance", "advances", "advanced", "level"])
       );
+    if (value.kind === "attempt") {
+      // A narrow success may read as both: it worked, and something went wrong.
+      if (!value.check || value.check.outcome === "partial") return true;
+      const succeeded = includesAny(text, CHECK_SUCCESS_PHRASES);
+      const failed = includesAny(text, CHECK_FAILURE_PHRASES);
+      return value.check.outcome === "success" ? succeeded || !failed : failed || !succeeded;
+    }
     if (value.kind === "check") {
       // The sheet already shows the total and DC, so prose may narrate the committed result without
       // naming the skill or using an outcome word. Only the opposite outcome is a contradiction:
@@ -1500,6 +1754,20 @@ export function providerNarrationMatchesReceipts(
     );
   });
 }
+/** The receipt rules that can already be broken by an unfinished narration. */
+function prefixAgreesWithReceipt(text: string, normalized: string, value: NarrationReceipt): boolean {
+  if (value.kind === "travel" || value.kind === "journey") {
+    const reached = value.kind === "travel" ? value.destination : value.currentLocation;
+    const interrupted = value.kind === "journey" && value.status !== "completed";
+    const arrivals = [...text.matchAll(ARRIVAL_TARGET_PATTERN)].map((match) => match[1]!);
+    if (!arrivals.every((target) => mentionsFact(target, reached))) return false;
+    if (!interrupted) return true;
+    return !arrivals.some((target) => mentionsFact(target, value.destination)) && !claimsJourneyEnd(normalized);
+  }
+  const outcome = value.kind === "check" ? value.outcome : value.kind === "attempt" ? value.check?.outcome : null;
+  if (!outcome || outcome === "partial") return true;
+  return checkStatesOutcome(text, outcome) || !checkStatesOutcome(text, outcome === "success" ? "failure" : "success");
+}
 /**
  * First failed grounding rule for provider prose, or null when the existing gate would accept it.
  * The rule ids are stable labels for the turn log; they never change the gate's accept/reject
@@ -1510,6 +1778,8 @@ export function narrationGateFailure(
   values: readonly NarrationReceipt[],
   currentLocation: string | null = null,
   actorState: ActorStateContext | null = null,
+  /** Server-resolved combat lines of this turn; their damage numbers are verified facts. */
+  combatResults: readonly string[] = [],
 ): string | null {
   if (deniesActiveCombatEnemy(text, actorState)) return "enemy-denied";
   const honestVitals = hpStatusMatchesActorState(text, actorState);
@@ -1530,29 +1800,39 @@ export function narrationGateFailure(
       /\b(?:heal(?:s|ed|ing)?(?:\s+(?:you|them|him|her))?\s+(?:for\s+)?|restore(?:s|d)?\s+)(\d+)\s+(?:hit points?|hp|health)\b/g,
     ),
   ].map((match) => Number(match[1]));
-  const allowedDamage = values.flatMap((value) =>
-    value.kind === "combat" && value.outcome.kind === "damage"
-      ? [value.outcome.applied]
-      : value.kind === "combat-consumable" || value.kind === "combat-power"
-        ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
-        : [],
-  );
+  const allowedDamage = values
+    .flatMap((value) =>
+      value.kind === "combat" && value.outcome.kind === "damage"
+        ? [value.outcome.applied]
+        : value.kind === "combat-consumable" || value.kind === "combat-power"
+          ? value.outcomes.flatMap((outcome) => (outcome.kind === "damage" ? [outcome.applied] : []))
+          : [],
+    )
+    .concat(attemptWounds(values, "loses").map((wound) => wound.amount))
+    .concat(
+      combatResults.flatMap((line) => [...line.matchAll(/\bfor (\d+) damage\b/g)].map((match) => Number(match[1]))),
+    );
   const allowedHealing = values.flatMap((value) =>
-    value.kind === "combat-consumable" || value.kind === "combat-power"
-      ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
-      : [],
+    value.kind === "attempt"
+      ? attemptWounds([value], "recovers").map((wound) => wound.amount)
+      : value.kind === "combat-consumable" || value.kind === "combat-power"
+        ? value.outcomes.flatMap((outcome) => (outcome.kind === "healing" ? [outcome.applied] : []))
+        : value.kind === "inventory" && value.healing
+          ? [value.healing.applied]
+          : [],
   );
   if (damageClaims.some((amount) => !allowedDamage.includes(amount))) return "unsupported-damage";
   if (healingClaims.some((amount) => !allowedHealing.includes(amount))) return "unsupported-healing";
-  const unsupportedTravel =
-    !hasKind("travel", "journey") &&
-    text.split(/[.!?;:\n]+/).some((clause) => travelClaimPattern.test(normalizedNarration(clause)));
+  const licensed = attemptLicenses(values);
+  const unsupportedTravel = !licensed.travel && !hasKind("travel", "journey") && claimsTravel(text);
   const unsupportedInventory =
+    !licensed.items &&
     !hasKind("inventory", "commerce", "quest-lifecycle") &&
     /\b(?:you|they|the party|the group)\s+(?:gain|gains|gained|receive|receives|received|obtain|obtains|obtained|acquire|acquires|acquired|lose|loses|lost|drop|drops|dropped|consume|consumes|consumed|equip|equips|equipped|unequip|unequips|unequipped|buy|buys|bought|sell|sells|sold)\b.{0,80}\b(?:gold|coins?|currency|credits?|potion|weapon|armor|item|inventory|reward|sword|shield|bow|dagger|ring|amulet|scroll)\b/.test(
       normalized,
     );
   const unsupportedCurrency =
+    !licensed.items &&
     !hasKind("commerce", "quest-lifecycle") &&
     /(?:\b(?:gain|gains|gained|receive|receives|received|lose|loses|lost|spend|spends|spent|pay|pays|paid|earn|earns|earned)\b.{0,40}\b(?:gold|coins?|currency|credits?)\b|\b\d+\s+(?:gold|coins?|credits?)\b)/.test(
       normalized,
@@ -1567,20 +1847,28 @@ export function narrationGateFailure(
     /\b(?:level(?:s|ed)?\s+up|advance(?:s|d)?\s+to\s+level|gain(?:s|ed)?\s+\d+\s+(?:xp|experience)|learn(?:s|ed)?\s+(?:a\s+)?new\s+(?:feature|ability|power))\b/.test(
       normalized,
     );
+  const healingGrounded = itemHealingGrounded(normalized, values, actorState);
   const unsupportedRecovery =
-    !hasKind("rest") && (recoveryClaimPattern.test(normalized) || restClaimPattern.test(normalized));
+    !hasKind("rest") &&
+    ((recoveryClaimPattern.test(normalized) && !healingGrounded) || restClaimPattern.test(normalized));
   const unsupportedVitals =
     !hasKind("rest", "combat", "combat-consumable", "combat-power", "power", "mechanic") &&
+    !healingGrounded &&
+    !attemptVitalsGrounded(normalized, values) &&
     vitalNumberPattern.test(normalized);
-  const unsupportedCurrencyNumbers = !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
+  const unsupportedCurrencyNumbers =
+    !licensed.items && !hasKind("commerce", "quest-lifecycle") && currencyNumberPattern.test(normalized);
   const unsupportedLevelNumbers = !hasKind("progression") && levelNumberPattern.test(normalized);
-  const unsupportedDcNumbers = !hasKind("check") && dcNumberPattern.test(normalized);
-  const transactionText = text
-    .toLocaleLowerCase("en-US")
-    .replace(/[^a-z0-9-]+/g, " ")
-    .trim();
+  const unsupportedDcNumbers =
+    !licensed.dc &&
+    !hasKind("check") &&
+    (dcNumberPattern.test(normalized) ||
+      (values.every((value) => value.kind === "attempt") && rollClaimPattern.test(normalized)));
+  const transactionText = transactionWords(withoutSpeech(text));
   const unsupportedTransaction =
-    !hasKind("commerce", "inventory", "quest-lifecycle") && assertsTransactionOrAcquisition(transactionText);
+    !licensed.items &&
+    !hasKind("commerce", "inventory", "quest-lifecycle") &&
+    (assertsTransactionOrAcquisition(transactionText) || acquiresHyphenatedItem(withoutSpeech(text)));
   if (unsupportedTravel) return "unsupported-travel";
   if (unsupportedInventory) return "unsupported-inventory";
   if (unsupportedCurrency || unsupportedCurrencyNumbers) return "unsupported-currency";
@@ -1593,6 +1881,7 @@ export function narrationGateFailure(
   // A direct second-person purchase/sale is an invented transaction even when its object is a
   // generic noun the narrow gate's item vocabulary does not enumerate.
   if (
+    !licensed.items &&
     !hasKind("commerce", "inventory", "quest-lifecycle") &&
     /\b(?:you|the party|the group)\s+(?:buy|buys|bought|purchase|purchases|purchased|sell|sells|sold)\b/.test(
       transactionText,
@@ -1600,7 +1889,9 @@ export function narrationGateFailure(
   )
     return "unsupported-transaction";
   if (values.length === 0) return null;
-  return providerNarrationMatchesReceipts(text, values, currentLocation, actorState) ? null : "grounding-mismatch";
+  return providerNarrationMatchesReceipts(text, values, currentLocation, actorState, combatResults)
+    ? null
+    : "grounding-mismatch";
 }
 type NarrationUsage = { promptTokens: number; completionTokens: number; totalTokens: number };
 function narrationUsageTotal(results: readonly ProviderCompletionResult[]): NarrationUsage | null {
@@ -1693,7 +1984,7 @@ async function completeNarrationDispatch(
   }
 }
 /** Extracts the single strict narration argument, rejecting transport and contract violations. */
-function narrationTextFromResult(result: ProviderCompletionResult): string {
+function narrationTextFromResult(result: ProviderCompletionResult, allowDetails = false): string {
   const calls = result.message.toolCalls;
   if (
     calls?.length !== 1 ||
@@ -1708,17 +1999,22 @@ function narrationTextFromResult(result: ProviderCompletionResult): string {
     !parsed ||
     typeof parsed !== "object" ||
     Array.isArray(parsed) ||
-    Object.keys(parsed).length !== 1 ||
+    !Object.keys(parsed).every((name) => name === "narration" || (allowDetails && name === "newDetails")) ||
     !("narration" in parsed) ||
     typeof parsed.narration !== "string"
   )
     throw new Error("invalid narration response");
   const providerText = (parsed.narration as string)
+    // Some models escape their paragraph breaks twice, which would show the player a literal \\n.
+    .replace(/(?:\\r)?\\n/g, "\n")
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .trim();
   if (!providerText || providerText.length > 8_000) throw new Error("invalid narration response");
   return providerText;
 }
+/** Only called on a response {@link narrationTextFromResult} accepted; the entries are validated on record. */
+const narrationDetailsFromResult = (result: ProviderCompletionResult): unknown =>
+  (JSON.parse(result.message.toolCalls![0]!.arguments) as { newDetails?: unknown }).newDetails;
 /** The exact-facts repair instruction for the single bounded gate retry. */
 export function narrationRepairMessage(input: {
   values: readonly NarrationReceipt[];
@@ -1825,7 +2121,20 @@ async function performNarration(
   signal: AbortSignal,
   hold?: AdventureHold,
   providerDisconnected = false,
+  combatResults: readonly string[] = [],
+  onPreview?: (text: string) => void,
 ): Promise<NarrationResult> {
+  // A dead character's turn is always the same server-stated ending, on every resume.
+  const dead = turn.mode === "original" ? deadActorHold(turn.campaignId, turn.actorId) : null;
+  if (dead && turn.receiptLinks.length === 0) {
+    recordNarrationDebug(turn.turnId, {
+      holdReason: dead.reason,
+      gateRule: null,
+      narrationOutcome: "hold-skipped-provider",
+      repairAttempted: false,
+    });
+    return { turn, text: dead.message, source: "deterministic-fallback" };
+  }
   const safeReceipts = narrationReceipts(repo, principalId, turn);
   const reachablePlaces = narrationReachablePlaces(repo, principalId, turn);
   // A deliberate mechanical hold is the turn's own deterministic narration. It is computed from
@@ -1964,7 +2273,8 @@ async function performNarration(
     turn.mode === "original" &&
     safeReceipts.length === 0 &&
     turn.toolCalls.length === 0 &&
-    declarationAllowsConversationNarration(turn.declaration, presentNpcNames);
+    (declarationAllowsConversationNarration(turn.declaration, presentNpcNames) ||
+      storedAttemptRuling(repo, turn.turnId)?.kind === "conversation");
   // A derivative carries the root's declaration, so it must pass the same declaration gate as the original lane.
   const conversation =
     originalConversation ||
@@ -1973,7 +2283,14 @@ async function performNarration(
       priorProjection && "declaration" in priorProjection ? priorProjection : null,
     ) &&
       declarationAllowsConversationNarration(turn.declaration, presentNpcNames));
+  // Kept outside the frozen public context: reconciliation may add facts while a call is in flight.
+  const worldState = repo.getActorWorldState?.(principalId, turn.campaignId, turn.sessionId, turn.actorId);
   const completionLimit = effectiveAdventureTurnMaxTokens(provider);
+  // Autonomous campaigns collect the details the prose invents from this same call.
+  const detailRequest =
+    turn.mode === "original"
+      ? narrationDetailRequest(repo, turn, repo.getAdventureNarrationPresentNpcs(principalId, turn.turnId))
+      : null;
   const completionInput: ProviderCompletionInput = {
     provider: { ...provider, samplers: { ...provider.samplers, maxTokens: completionLimit } },
     harness,
@@ -1984,7 +2301,15 @@ async function performNarration(
         description: conversation
           ? "Submit short grounded conversational prose for a held turn with no committed mechanics."
           : "Submit bounded DM narration grounded by authoritative public context and verified receipts.",
-        parameters: NARRATION_TOOL_PARAMETERS,
+        parameters: detailRequest
+          ? {
+              ...NARRATION_TOOL_PARAMETERS,
+              properties: {
+                ...(NARRATION_TOOL_PARAMETERS.properties as { [key: string]: CompletionJsonValue }),
+                newDetails: detailRequest.schema,
+              },
+            }
+          : NARRATION_TOOL_PARAMETERS,
       },
     ],
     toolChoice: { name: NARRATION_TOOL_NAME },
@@ -2005,11 +2330,13 @@ async function performNarration(
           history,
           rulesetDescriptor: publicContext.ruleset.descriptor,
           safetyPolicy: repo.getSessionZeroSafetyPolicy(principalId, turn.campaignId),
+          worldState,
+          combatResults,
         })
       : adventureNarrationMessages({
           declaration: turn.declaration,
           sheetContext: turn.sheetContext ?? [],
-          receipts: safeReceipts,
+          receipts: safeReceipts.map(plainOutcome),
           currentLocation: publicContext.currentLocation,
           currentActorName: publicContext.currentActorName,
           publicContext: publicContext.context,
@@ -2018,8 +2345,16 @@ async function performNarration(
           history,
           rulesetDescriptor: publicContext.ruleset.descriptor,
           safetyPolicy: repo.getSessionZeroSafetyPolicy(principalId, turn.campaignId),
+          worldState,
+          combatResults,
         }),
   };
+  if (detailRequest)
+    completionInput.messages = [
+      completionInput.messages[0]!,
+      { role: "system", content: detailRequest.instruction },
+      ...completionInput.messages.slice(1),
+    ];
   const providerName = provider.providerType || "openai-compatible",
     model = provider.model.trim() || "unconfigured";
   let claim = repo.claimNarrationProviderDispatch(principalId, {
@@ -2151,7 +2486,32 @@ async function performNarration(
     }
     return recordFallback(fallbackText, "budget");
   }
-  const dispatch = dependencies?.complete ?? completeWithProvider;
+  // Injected completions never stream. A real provider streams only when someone can watch the preview.
+  const dispatch = (input: ProviderCompletionInput): Promise<ProviderCompletionResult> => {
+    if (dependencies?.complete) return dependencies.complete(input);
+    if (!onPreview) return completeWithProvider(input);
+    const previewer = createNarrationPreviewer(
+      (prefix) =>
+        !deniesActiveCombatEnemy(prefix, actorState) &&
+        (conversation
+          ? conversationNarrationMatches(prefix, publicContext.currentLocation, combatResults)
+          : providerNarrationMatchesReceipts(
+              prefix,
+              safeReceipts,
+              publicContext.currentLocation,
+              actorState,
+              combatResults,
+              true,
+            )),
+      onPreview,
+    );
+    return completeWithProviderStreaming(input, {
+      onToolArgumentsDelta: (delta, call) => {
+        if (call.index === 0 && call.name === NARRATION_TOOL_NAME) previewer.push(delta);
+      },
+    });
+  };
+  let accepted: { text: string; details: unknown } | null = null;
   let measuredUsage: { promptTokens: number; completionTokens: number } | null = null;
   let budgetSettled = false;
   let usageEstimated = false;
@@ -2164,18 +2524,24 @@ async function performNarration(
     const gateRuleFor = (text: string): string | null => {
       if (deniesActiveCombatEnemy(text, actorState)) return "enemy-denied";
       return conversation
-        ? conversationNarrationMatches(text, publicContext.currentLocation)
+        ? conversationNarrationMatches(text, publicContext.currentLocation, combatResults)
           ? null
-          : (narrationGateFailure(text, [], null) ?? "conversation-gate")
-        : narrationGateFailure(text, safeReceipts, publicContext.currentLocation, actorState);
+          : (narrationGateFailure(text, [], null, null, combatResults) ?? "conversation-gate")
+        : narrationGateFailure(text, safeReceipts, publicContext.currentLocation, actorState, combatResults);
     };
     const gateAgainst = (text: string): boolean =>
       !deniesActiveCombatEnemy(text, actorState) &&
       (conversation
-        ? conversationNarrationMatches(text, publicContext.currentLocation)
-        : providerNarrationMatchesReceipts(text, safeReceipts, publicContext.currentLocation, actorState));
+        ? conversationNarrationMatches(text, publicContext.currentLocation, combatResults)
+        : providerNarrationMatchesReceipts(
+            text,
+            safeReceipts,
+            publicContext.currentLocation,
+            actorState,
+            combatResults,
+          ));
     let result = await completeNarrationDispatch(dispatch, completionInput, consumed);
-    let providerText = narrationTextFromResult(result);
+    let providerText = withArrivalProse(narrationTextFromResult(result, detailRequest !== null), safeReceipts);
     // One bounded repair only. A syntactically valid narration that fails the local grounding gate
     // gets a second provider attempt carrying the exact committed facts and the exact failed rule;
     // transport, protocol, and malformed-argument failures never retry. The strict local gate still
@@ -2206,7 +2572,7 @@ async function performNarration(
       };
       promptTextEstimate = adventureProviderPromptEstimate(repairInput);
       result = await completeNarrationDispatch(dispatch, repairInput, consumed);
-      providerText = narrationTextFromResult(result);
+      providerText = withArrivalProse(narrationTextFromResult(result, detailRequest !== null), safeReceipts);
       failedRule = gateAgainst(providerText) ? null : (gateRuleFor(providerText) ?? "grounding-mismatch");
       if (failedRule) {
         attemptedRule = failedRule;
@@ -2240,6 +2606,7 @@ async function performNarration(
     budgetSettled = true;
     measuredUsage = charged;
     usageEstimated = charged.source === "estimated";
+    if (detailRequest) accepted = { text: providerText, details: narrationDetailsFromResult(result) };
     claim = repo.settleNarrationProviderDispatch(principalId, {
       turnId: turn.turnId,
       callId,
@@ -2307,13 +2674,16 @@ async function performNarration(
       fallbackNarration: fallbackText,
       leaseMs: 90_000,
     });
-  return claim.state === "settled"
-    ? finalizeNarrationDispatch(repo, principalId, turn.turnId, callId, claim)
-    : {
-        turn: requirePrivate(repo.getAdventureTurn(principalId, turn.turnId)),
-        text: fallbackText,
-        source: "deterministic-fallback",
-      };
+  if (claim.state !== "settled")
+    return {
+      turn: requirePrivate(repo.getAdventureTurn(principalId, turn.turnId)),
+      text: fallbackText,
+      source: "deterministic-fallback",
+    };
+  const final = finalizeNarrationDispatch(repo, principalId, turn.turnId, callId, claim);
+  return accepted && final.source === "provider-assisted" && final.text === accepted.text
+    ? { ...final, details: accepted.details }
+    : final;
 }
 function finalizeNarrationDispatch(
   repo: Repo & Repository,
@@ -2380,11 +2750,13 @@ function publicNarrationContext(repo: Repo & Repository, principalId: string, tu
       )
     : snapshot.visibleCast;
   const presentNpcs = repo.getAdventureNarrationPresentNpcs(principalId, turn.turnId);
+  // What somebody remembers is the game master's to read. Players hear only the part they would be told.
+  const keeper = gmPrincipalOf(getRepositoryDatabase(), turn.campaignId) ?? principalId;
   const npcKnowledge = presentNpcs
     .map(({ npcId, name }) => ({
       name,
       entries: repo
-        .listAgentKnowledge(principalId, {
+        .listAgentKnowledge(keeper, {
           campaignId: turn.campaignId,
           agentKind: "npc",
           agentId: npcId,
@@ -2403,6 +2775,8 @@ function publicNarrationContext(repo: Repo & Repository, principalId: string, tu
     }))
     .filter((npc) => npc.entries.length > 0)
     .slice(0, 3);
+  const heroTies = repo.getHeroTies(principalId, turn.campaignId, turn.actorId);
+  const npcAttitudes = repo.getNpcOpinions(principalId, turn.campaignId, turn.actorId, presentNpcs);
   return {
     ruleset: snapshot.ruleset,
     currentLocation: snapshot.currentActorLocation,
@@ -2412,6 +2786,8 @@ function publicNarrationContext(repo: Repo & Repository, principalId: string, tu
       historicalRecall,
       presentNpcNames: presentNpcs.map((npc) => npc.name),
       npcKnowledge,
+      ...(npcAttitudes.length ? { npcAttitudes } : {}),
+      ...(heroTies ? { heroTies } : {}),
     },
     safety: repo.getSessionZeroSafetyPolicy(principalId, turn.campaignId),
   };
@@ -2424,8 +2800,20 @@ async function narrate(
   signal: AbortSignal,
   hold?: AdventureHold,
   providerDisconnected = false,
+  combatResults: readonly string[] = [],
+  onPreview?: (text: string) => void,
 ): Promise<NarrationResult> {
-  return performNarration(repo, principalId, turn, dependencies, signal, hold, providerDisconnected);
+  return performNarration(
+    repo,
+    principalId,
+    turn,
+    dependencies,
+    signal,
+    hold,
+    providerDisconnected,
+    combatResults,
+    onPreview,
+  );
 }
 
 function projectTurn(turn: PrivateAdventureTurn) {
@@ -2787,6 +3175,7 @@ async function stream(
       (streamKind === "initial" || streamKind === "resume") &&
       (["declared", "proposed"].includes(turn.state) || turn.toolCalls.some((call) => call.status === "approved"))
     ) {
+      if (streamKind === "initial") await directorAtRest(turn);
       let agent = await orchestrateAdventureTurn(
         repo as Repo & Repository,
         turn.turnId,
@@ -2863,6 +3252,11 @@ async function stream(
       send({ type: "mechanics_committed", payload: { receipts: receipts(turn) } });
       await yieldToEventLoop();
     }
+    // Autopilot: the opposition replies, and elapsed time takes effect, before the turn is narrated.
+    if (turn.mode === "original" && turn.state !== "completed" && turn.receiptLinks.length > 0) {
+      advanceCombat(repo as Repo & Repository, turn.campaignId, turn.sessionId, turn.actorId);
+      tickWorld(repo as Repo & Repository, turn.campaignId, turn.sessionId);
+    }
     let narration = repo.getAdventureTurnNarration(principalId, turn.turnId);
     // True only when this request durably completed the narration; a resume or
     // a lost settlement race never re-fires the post-narration side hook.
@@ -2880,6 +3274,9 @@ async function stream(
           narrationStatus: "in-progress",
         });
       await yieldToEventLoop();
+      // What the server resolved for the opposition and allies is truth the narrator writes from.
+      const facts: CombatFact[] =
+        turn.mode === "original" ? combatFacts(turn.campaignId, turn.sessionId, turn.createdAt) : [];
       const narrated = await narrate(
         repo as Repo & Repository,
         principalId,
@@ -2888,9 +3285,25 @@ async function stream(
         abort.signal,
         hold,
         closed && startedNarrationHere,
+        facts.map((fact) => fact.line),
+        (text) => send({ type: "narration_preview", payload: { text } }),
       );
       turn = narrated.turn;
       narration = narrated.text;
+      // The plain lines are added only when the prose leaves out who was hit or who fell.
+      if (turn.state !== "completed" && facts.length) {
+        const self = (repo as Repo & Repository).getCampaignAgentContextSnapshot(
+          principalId,
+          turn.campaignId,
+          turn.sessionId,
+          {
+            kind: "player",
+            actorId: turn.actorId,
+          },
+        )?.speakerPersona?.displayName;
+        if (proseOmitsCombatFacts(narration, facts, self ?? null))
+          narration = `${narration}\n\n${facts.map((fact) => fact.line).join(" ")}`.slice(0, 8000);
+      }
       if (turn.state !== "completed")
         try {
           turn = repo.updateAdventureTurnNarration(principalId, {
@@ -2904,6 +3317,9 @@ async function stream(
             narrationSource: narrated.source,
           });
           narrationSettledHere = true;
+          // Autonomous campaigns keep the details the accepted provider response listed with its prose.
+          if (narrated.details !== undefined)
+            recordNarrationDetails(repo as Repo & Repository, turn, narrated.details, narration);
         } catch (error) {
           if (!(error instanceof AdventureTurnConflictError || error instanceof AdventureTurnStaleError)) throw error;
           turn = requirePrivate(repo.getAdventureTurn(principalId, turn.turnId));
@@ -2941,6 +3357,11 @@ async function stream(
       await yieldToEventLoop();
     }
     finish(requirePrivate(repo.getAdventureTurn(principalId, turn.turnId)), "done");
+    // After the terminal event: Director beats and summaries never delay or change this turn.
+    if (narrationSettledHere && turn.mode === "original") {
+      tickWorld(repo as Repo & Repository, turn.campaignId, turn.sessionId);
+      scheduleAutopilotBackground(repo as Repo & Repository, turn, agentDependencies);
+    }
   } catch (error) {
     if (closed || abort.signal.aborted) return;
     request.log.error(
@@ -2984,9 +3405,13 @@ export const adventureTurnsHttpRoutes: FastifyPluginAsync<AdventureTurnsHttpOpti
       if (principalId === null)
         return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required");
       try {
-        const turns = options
-          .adventureTurnRepositoryAccessor()
-          .getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId);
+        const repo = options.adventureTurnRepositoryAccessor();
+        const turns = repo
+          .getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId)
+          .map((entry) => {
+            const changes = changesOfTurn(repo as Repo & Repository, principalId, entry.turnId);
+            return changes.length ? { ...entry, changes } : entry;
+          });
         return reply.send(adventureTurnTranscriptResponseSchema.parse({ ...query.data, turns }));
       } catch (error) {
         return fail(request, reply, error);

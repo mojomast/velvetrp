@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
+  type CampaignAutonomyLevel,
   campaignDmBeatRequestSchema,
   campaignDmDecisionRequestSchema,
   campaignDmModeRequestSchema,
@@ -21,11 +22,14 @@ import {
   getCampaignDmRun,
   resumeCampaignDmRun,
   commandCampaignDmSceneBinding,
+  getCampaignAutonomy,
   getCampaignStory,
   listCampaignQuests,
   listCampaignEncounters,
+  setCampaignAutonomy,
 } from "../../../api";
 import { createClientId } from "../../../utils/clientId";
+import { AutonomySettings } from "./AutonomySettings";
 import { CampaignDmReadinessPanel } from "./CampaignDmReadinessPanel";
 import { CampaignContextInspectionPanel, type CampaignContextInspectionApi } from "./CampaignContextInspectionPanel";
 import "./campaignDmPanel.css";
@@ -43,9 +47,16 @@ export const campaignDmApi = {
   getBindingStory: (campaignId: string) => getCampaignStory(campaignId, "gm"),
   getBindingQuests: (campaignId: string) => listCampaignQuests(campaignId, "gm"),
   listCampaignEncounters,
+  getCampaignAutonomy,
+  setCampaignAutonomy,
 };
-export type CampaignDmApi = Omit<typeof campaignDmApi, "getCampaignDmPreparationReadiness"> & {
+export type CampaignDmApi = Omit<
+  typeof campaignDmApi,
+  "getCampaignDmPreparationReadiness" | "getCampaignAutonomy" | "setCampaignAutonomy"
+> & {
   getCampaignDmPreparationReadiness?: typeof campaignDmApi.getCampaignDmPreparationReadiness;
+  getCampaignAutonomy?: typeof campaignDmApi.getCampaignAutonomy;
+  setCampaignAutonomy?: typeof campaignDmApi.setCampaignAutonomy;
   getCampaignContextInspectionReferences?: CampaignContextInspectionApi["getCampaignContextInspectionReferences"];
   getCampaignContextInspection?: CampaignContextInspectionApi["getCampaignContextInspection"];
 };
@@ -56,7 +67,11 @@ const operationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("binding"), request: campaignDmSceneBindingRequestSchema }).strict(),
 ]);
 type Operation = z.infer<typeof operationSchema>;
-const terminal = (run: CampaignDmRun) => ["completed", "blocked", "cancelled"].includes(run.state);
+/** The server never resumes or repeats an unknown run, so it is as finished as any other. */
+const terminal = (run: CampaignDmRun) => ["completed", "blocked", "cancelled", "unknown"].includes(run.state);
+const DIRECTOR_POLL_MS = 15_000;
+/** A beat in progress holds the composer, so its end should be noticed quickly. */
+const ACTIVE_DIRECTOR_POLL_MS = 3_000;
 type BindingChoices = {
   revision: number;
   scenes: { id: string; label: string }[];
@@ -74,6 +89,7 @@ export function CampaignDmPanel({
   onHistory,
   onLockChange,
   onStateChange,
+  onAutonomyChange,
 }: {
   bootstrap: CampaignPlayBootstrap;
   api: CampaignDmApi;
@@ -84,6 +100,8 @@ export function CampaignDmPanel({
   onHistory: (history: CampaignDmHistory) => void;
   onLockChange: (locked: boolean) => void;
   onStateChange: () => void;
+  /** Told when an owner or GM saves a new autonomy level, so the play surface can follow it. */
+  onAutonomyChange?: (level: CampaignAutonomyLevel) => void;
 }) {
   const { campaignId, sessionId } = bootstrap;
   const key = `velvet.dm.v1:${campaignId}:${sessionId}`;
@@ -108,6 +126,7 @@ export function CampaignDmPanel({
   const [modeBusy, setModeBusy] = useState(false);
   const modeBusyRef = useRef(false);
   const busyRef = useRef(false);
+  const activeRef = useRef(false);
   const alive = useRef(true);
   const readGeneration = useRef(0);
   const savedOperation = useRef<string | null>(null);
@@ -124,6 +143,8 @@ export function CampaignDmPanel({
   authority.current = { gm, allowed, blocked };
   const mode = history?.control.mode ?? bootstrap.dm?.mode;
   const active = history?.runs.find((run) => !terminal(run));
+  activeRef.current = !!active;
+  const lastUnknown = history?.runs.at(-1)?.state === "unknown";
   const locked =
     invalid ||
     readUnavailable ||
@@ -222,14 +243,24 @@ export function CampaignDmPanel({
       }
     };
     read();
-    const timer = window.setInterval(read, 15_000);
+    let timer = 0;
+    const schedule = () => {
+      timer = window.setTimeout(
+        () => {
+          read();
+          schedule();
+        },
+        activeRef.current ? ACTIVE_DIRECTOR_POLL_MS : DIRECTOR_POLL_MS,
+      );
+    };
+    schedule();
     window.addEventListener("storage", storageChanged);
     window.addEventListener("focus", read);
     document.addEventListener("visibilitychange", read);
     return () => {
       alive.current = false;
       readGeneration.current++;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       window.removeEventListener("storage", storageChanged);
       window.removeEventListener("focus", read);
       document.removeEventListener("visibilitychange", read);
@@ -281,7 +312,7 @@ export function CampaignDmPanel({
       callbacks.current.onStateChange();
       setNotice(
         run.state === "unknown"
-          ? "Outcome unknown. Read this run to reconcile; do not request another paid beat."
+          ? "The model gave no clear answer. That request will not be repeated; you can keep playing."
           : "Server run recorded. Refresh reads state only; continuation requires an explicit action.",
       );
     } catch {
@@ -420,6 +451,14 @@ export function CampaignDmPanel({
       >
         Refresh DM state
       </button>
+      {gm && api.getCampaignAutonomy && api.setCampaignAutonomy && (
+        <AutonomySettings
+          campaignId={campaignId}
+          api={{ getCampaignAutonomy: api.getCampaignAutonomy, setCampaignAutonomy: api.setCampaignAutonomy }}
+          canManage={gm}
+          onSaved={onAutonomyChange}
+        />
+      )}
       {gm && (
         <div className="button-row">
           <button
@@ -628,12 +667,11 @@ export function CampaignDmPanel({
           Authoritative DM readiness is loading or unavailable. Beat commands remain locked until a successful refresh.
         </p>
       )}
-      {active && (
+      {active && <p role="status">Director run: {active.state}. Other room commands wait for this run to finish.</p>}
+      {!active && lastUnknown && (
         <p role="status">
-          Director run: {active.state}.{" "}
-          {active.state === "unknown"
-            ? "An outcome is unknown. Refresh only; do not repeat a paid call."
-            : "Other room commands wait for this run to finish."}
+          The last scene request got no clear answer from the model, so its outcome is unknown. It will not be repeated.
+          You can keep playing or ask for a new scene.
         </p>
       )}
       {proposal && gm && proposal.run.state === "awaiting-approval" && proposal.proposal && (

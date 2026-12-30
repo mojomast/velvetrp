@@ -41,6 +41,7 @@
  *   (`campaignId:sessionId:actorId:<normalized person>`), so a replayed attempt
  *   converges on the same draft, command and receipt instead of creating a second NPC.
  */
+import { foldName } from "../foldName.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -56,6 +57,7 @@ import {
   type PrivateGenerationDraft,
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
+import { namesNoSinglePerson } from "./crowdNames.js";
 import { appendSentences, pickVariation, type VariationPool } from "./freeformVariation.js";
 
 /** Maximum length of the player-supplied person/role phrase. */
@@ -76,12 +78,43 @@ const sha256 = (value: string): string => createHash("sha256").update(value).dig
  * optional preposition. The declared person/role is the bounded capture.
  */
 const NPC_CONTACT_PATTERN =
-  /\b(?:ask|asks|asking|tell|tells|telling|talk|talks|talking|speak|speaks|speaking|greet|greets|greeting|address|addresses|addressing|call|calls|calling|question|questions|questioning|approach|approaches|approaching|meet|meets|meeting|hail|hails|hailing|confront|confronts|confronting|find|finds|finding|visit|visits|visiting)\s+(?:(?:to|with|at)\s+)?(.+)$/i;
+  /\b(?:ask|asks|asking|tell|tells|telling|talk|talks|talking|speak|speaks|speaking|greet|greets|greeting|address|addresses|addressing|call|calls|calling|question|questions|questioning|approach|approaches|approaching|meet|meets|meeting|hail|hails|hailing|confront|confronts|confronting|find|finds|finding|visit|visits|visiting)\s+(?:(?:[a-z]+ly\s+)?(?:to|with|at)\s+)?(.+)$/i;
+/** "Talk my way out" and "talk quietly" address nobody; talking and speaking need a "to" or a "with". */
+const ADDRESSES_NOBODY = /\b(?:talk|speak)(?:s|ing)?\s+(?!(?:[a-z]+ly\s+)?(?:to|with)\b)/i;
+/** Ways of coming across somebody that fit a door or a road just as well. */
+const MEETS_ANYTHING =
+  /^(?:approach|address|call|confront|find|meet|question|visit)(?:s|es|ed|ing)?\b|^(?:calling|finding|meeting)\b/i;
+/** What people ask, tell or greet that is not a person. */
+const THING_ADDRESSED =
+  /\b(?:question|favou?r|permission|help|directions?|way|stor(?:y|ies)|tales?|jokes?|lies?|truth|news|time|morning|day|dawn|evening|night|sun|gods?|heavens?|quietly|softly|aloud)$/i;
+/** Prepositions open a place, not a person: "a button I find on the floor". */
+const PLACE_PREFIX =
+  /^(?:on|in|out|under|over|inside|outside|behind|beside|near|by|around|through|across|along|against|between|up|down|off|onto|within|without|from|at|of|to)\b/i;
+/** Common words for people beside the archetypes' own. */
+const PERSON_WORD =
+  /^(?:m[ae]n|wom[ae]n|boys?|girls?|child(?:ren)?|kids?|bab(?:y|ies)|lad|lass|youth|elder|person|people|strangers?|figure|passer|passerby|bystander|friend|foe|enem(?:y|ies)|rival|companion|ally|all(?:y|ies)|brother|sister|mother|father|son|daughter|uncle|aunt|cousin|wife|husband|widow(?:er)?|couple|family|king|queen|prince|princess|duke|duchess|count|countess|baron(?:ess)?|lady|sir|knight|captain|sergeant|chief|boss|leader|mayor|judge|clerk|cook|chef|maid|servant|butler|nurse|witch|wizard|mage|sorcerer|druid|monk|nun|abbot|bishop|prophet|oracle|seer|thief|spy|assassin|pirate|smuggler|prisoner|captive|guide|scout|ranger|pilgrim|refugee|orphan|student|apprentice|drunk|drunkard|madman|hermit|ghost|spirit|goblin|orc|elf|dwarf|giant|troll|ogre|halfling|gnome|dragon|quest-?giver|contact|informant|expert|authorities)$/i;
+/** Trades and callings: "fisherman", "glassblower", "locksmith", "gravekeeper". */
+const PERSON_ENDING =
+  /(?:man|men|woman|women|smith|keeper|master|mistress|monger|maker|wright|seller|blower|hunter|driver|worker|fighter|dancer|singer|player|writer|trader|dealer|baker|butcher|brewer|farmer|miller|tanner|weaver|potter|carter|fisher|ferrier|farrier|gardener|teller|bearer|warden|steward|surveyor|sailor|tailor|doctor|actor|governor|ambassador|inspector|ist|ian|herd)$/i;
 const LEADING_ARTICLE = /^(?:the|a|an|my|our|your)\s+/i;
 /** Clause openers that mean the declaration has no person object ("I ask about the road"). */
-const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|where)\b/i;
+const CLAUSE_PREFIX = /^(?:about|for|after|into|whether|if|that|why|how|when|where|who|whom|whose|what|which)\b/i;
 /** Everything from a clause connective on is a request, not part of the person phrase. */
-const CLAUSE_SPLIT = /\s+(?:about|regarding|concerning|for|that|whether|if|on|to)\b/i;
+const CLAUSE_SPLIT =
+  /\s+(?:about|regarding|concerning|for|that|whether|if|on|to|who|whom|whose|what|which|where|when|why|how|his|her|their|its|and|but|or|so|then|because|while|before|after|again|please|at|in|by|near|beside|behind|from|over|as)\b/i;
+const STRANGER = "passer-by";
+/** Pronouns and crowds are not one new person. */
+const NOT_A_PERSON =
+  /^(?:him|her|he|she|them|they|it|me|us|you|this|myself|himself|herself|themselves|someone|somebody|anyone|anybody|everyone|everybody|nobody|people|others?|(?:the\s+)?crowd)$|^(?:me|us|him|them|it|you|myself)\b/i;
+/** Lower-case words in -ly that are people, not manners of speaking. */
+const PEOPLE_IN_LY = new Set(["ally", "bully", "family"]);
+
+/** "innkeeper warmly" names an innkeeper; a capitalised "Emily" is a name and stays. */
+function withoutTrailingAdverbs(phrase: string): string {
+  const words = phrase.split(" ");
+  while (words.length > 1 && /^[a-z]+ly$/.test(words.at(-1)!) && !PEOPLE_IN_LY.has(words.at(-1)!)) words.pop();
+  return words.join(" ");
+}
 
 /**
  * The closed, server-authored archetype set. Each template is a fixed persona
@@ -453,6 +486,26 @@ export class FreeformNpcAuthorizationError extends Error {}
 export class FreeformNpcConflictError extends Error {}
 export class FreeformNpcUnavailableError extends Error {}
 
+/**
+ * Whether a phrase can be somebody. What is asked or greeted is a person unless it plainly is not; what is
+ * found, met or approached must be named like one: a proper name, or a word for a person.
+ */
+function readsAsPerson(phrase: string, couldBeAnything: boolean): boolean {
+  if (THING_ADDRESSED.test(phrase)) return false;
+  if (!couldBeAnything) return true;
+  const bare = phrase.replace(LEADING_ARTICLE, "");
+  if (/^\p{Lu}[\p{L}'\u2019-]*(?:\s|$)/u.test(bare) && !/['\u2019]s\b/u.test(bare)) return true;
+  return bare
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}-]/gu, ""))
+    .some(
+      (word) =>
+        PERSON_WORD.test(word) ||
+        PERSON_ENDING.test(word) ||
+        FREEFORM_NPC_ARCHETYPES.some((template) => template.keywords.includes(word.toLowerCase())),
+    );
+}
+
 /** Parses the bounded person/role phrase out of a free-form declaration. */
 export function parseFreeformNpcAddress(
   text: string,
@@ -467,19 +520,29 @@ export function parseFreeformNpcAddress(
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (CLAUSE_PREFIX.test(cleaned)) return { ok: false, reason: "no-npc-intent" };
-  const name = cleaned
-    .replace(LEADING_ARTICLE, "")
-    .replace(/[.,;:!?]+$/g, "")
-    .trim();
+  if (CLAUSE_PREFIX.test(cleaned) || NOT_A_PERSON.test(cleaned)) return { ok: false, reason: "no-npc-intent" };
+  if (ADDRESSES_NOBODY.test(match[0]) && match[0].search(ADDRESSES_NOBODY) === 0)
+    return { ok: false, reason: "no-npc-intent" };
+  if (PLACE_PREFIX.test(cleaned) || (cleaned && !readsAsPerson(cleaned, MEETS_ANYTHING.test(match[0]))))
+    return { ok: false, reason: "no-npc-intent" };
+  const phrase = withoutTrailingAdverbs(
+    cleaned
+      .replace(LEADING_ARTICLE, "")
+      .replace(/[.,;:!?]+$/g, "")
+      .trim(),
+  );
+  // "The nearest person" and "the friendliest guard here" say who to pick, not what they are called.
+  const picked = phrase
+    .replace(/\s+(?:here|there|nearby|around|present)$/i, "")
+    .replace(/^(?:(?:next|first|last|only|(?:most|least)\s+[a-z]+)|(?!(?:priest|guest)\b)[a-z]+est)\s+(?=\S)/, "");
+  const name = /^(?:person|man or woman|passer-?by|bystander)$/i.test(picked) ? STRANGER : picked;
   if (!name) return { ok: false, reason: "empty-name" };
   if (name.length > MAX_FREEFORM_NPC_NAME_LENGTH) return { ok: false, reason: "name-too-long" };
   return { ok: true, name, normalized: normalizeNpcName(name) };
 }
 
 function normalizeNpcName(value: string): string {
-  return value
-    .toLowerCase()
+  return foldName(value)
     .replace(LEADING_ARTICLE, "")
     .replace(/[^a-z0-9' ]+/g, " ")
     .replace(/\s+/g, " ")
@@ -508,10 +571,14 @@ export function selectFreeformNpcArchetype(name: string): FreeformNpcArchetypeTe
 export function classifyFreeformNpc(input: {
   identity: string;
   text: string;
+  /** The name already settled for this place; read from the text when absent. */
+  parsed?: ReturnType<typeof parseFreeformNpcAddress>;
   currentLocation: FreeformNpcLocationContext | null;
   knownNpcs: ReadonlyArray<string>;
+  /** Who they are, in the game master's words; the template speaks when absent. */
+  about?: string;
 }): FreeformNpcClassification {
-  const parsed = parseFreeformNpcAddress(input.text);
+  const parsed = input.parsed ?? parseFreeformNpcAddress(input.text);
   if (!parsed.ok) return { intent: "none", reason: parsed.reason };
   const { name, normalized } = parsed;
 
@@ -533,11 +600,13 @@ export function classifyFreeformNpc(input: {
     factionKeys: [...(input.currentLocation.factionKeys ?? [])],
     name,
     archetype: template.label,
-    description: appendSentences(
-      template.description.replaceAll("{location}", input.currentLocation.name),
-      pickVariation(`${digest}:npc-detail`, FREEFORM_NPC_DETAILS),
-      pickVariation(`${digest}:npc-mood`, FREEFORM_NPC_MOODS),
-    ),
+    description:
+      input.about ??
+      appendSentences(
+        template.description.replaceAll("{location}", input.currentLocation.name),
+        pickVariation(`${digest}:npc-detail`, FREEFORM_NPC_DETAILS),
+        pickVariation(`${digest}:npc-mood`, FREEFORM_NPC_MOODS),
+      ),
     gmGoals: appendSentences(template.gmGoals, pickVariation(`${digest}:npc-angle`, FREEFORM_NPC_PRIVATE_ANGLES)),
     visibility: "public",
   };
@@ -556,6 +625,23 @@ export interface FreeformNpcPorts {
   ): PrivateGenerationDraft;
 }
 
+/** A person the game master names outright, so no declaration has to be read for the name. */
+export interface NamedNewcomer {
+  name: string;
+  about: string;
+}
+
+/** The name without its article, or null when it is a pronoun, a crowd, a garment or nothing at all. */
+export function newcomerName(raw: string): string | null {
+  const name = raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(LEADING_ARTICLE, "")
+    .replace(/^["'`“‘]+|["'`”’.,;:!?]+$/g, "")
+    .trim();
+  return /\p{L}/u.test(name) && !NOT_A_PERSON.test(name) && !namesNoSinglePerson(name) ? name : null;
+}
+
 export interface FreeformNpcRepository {
   /** Classifies one declaration; throws only for unauthorized principals. */
   classifyFreeformNpcIntent(
@@ -572,7 +658,7 @@ export interface FreeformNpcRepository {
     sessionId: string,
     actorId: string,
     text: string,
-    options?: { candidateId?: string },
+    options?: { candidateId?: string; named?: NamedNewcomer },
   ): FreeformNpcMaterialization;
 }
 
@@ -684,16 +770,44 @@ export function createFreeformNpcRepository(
     ).map((row) => row.public_name);
   }
 
+  /**
+   * A stranger nobody named is "passer-by". There is one in every place: once somebody elsewhere has that
+   * name, the next takes the name of the place, instead of being mistaken for the first.
+   */
+  function parseHere(campaignId: string, sessionId: string, actorId: string, text: string) {
+    const parsed = parseFreeformNpcAddress(text);
+    if (!parsed.ok || parsed.name !== STRANGER) return parsed;
+    const place = readCurrentLocation(campaignId, sessionId, actorId);
+    const elsewhere = db
+      .prepare(
+        `SELECT 1 FROM campaign_npcs_v28 npc WHERE npc.campaign_id=? AND npc.public_name=? AND NOT EXISTS(
+          SELECT 1 FROM campaign_npc_presence_v43 presence WHERE presence.campaign_id=npc.campaign_id
+            AND presence.session_id=? AND presence.npc_id=npc.npc_id AND presence.state='present' AND presence.location_id=?)`,
+      )
+      .get(campaignId, STRANGER, sessionId, place?.locationId ?? "");
+    if (!place || !elsewhere) return parsed;
+    const name = `${STRANGER} from ${place.name}`.slice(0, MAX_FREEFORM_NPC_NAME_LENGTH);
+    return { ok: true as const, name, normalized: normalizeNpcName(name) };
+  }
+
+  function parseNamed(named: NamedNewcomer): ReturnType<typeof parseFreeformNpcAddress> {
+    const name = newcomerName(named.name);
+    return name ? { ok: true, name, normalized: normalizeNpcName(name) } : { ok: false, reason: "empty-name" };
+  }
+
   function classifyWithContext(
     identity: string,
     campaignId: string,
     sessionId: string,
     actorId: string,
     text: string,
+    named?: NamedNewcomer,
   ): FreeformNpcClassification {
     return classifyFreeformNpc({
       identity,
       text,
+      parsed: named ? parseNamed(named) : parseHere(campaignId, sessionId, actorId, text),
+      ...(named ? { about: named.about } : {}),
       currentLocation: readCurrentLocation(campaignId, sessionId, actorId),
       knownNpcs: readKnownNpcNames(campaignId),
     });
@@ -768,7 +882,7 @@ export function createFreeformNpcRepository(
       resourceIdSchema.parse(actorId);
       authorize(principalId, campaignId, actorId);
 
-      const parsed = parseFreeformNpcAddress(text);
+      const parsed = options?.named ? parseNamed(options.named) : parseHere(campaignId, sessionId, actorId, text);
       if (!parsed.ok) return { status: "declined" as const, reason: parsed.reason };
       const identity = `${campaignId}:${sessionId}:${actorId}`;
       const digest = sha256(`${identity}:${parsed.normalized}`);
@@ -788,7 +902,7 @@ export function createFreeformNpcRepository(
           }
 
           // Freshness re-check: only materialize a person the classifier still authorizes.
-          const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text);
+          const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text, options?.named);
           if (classification.intent === "none") return { status: "declined" as const, reason: classification.reason };
           const candidate = classification.candidates.find((value) => value.candidateId === candidateId);
           if (!candidate) throw new FreeformNpcConflictError("the chosen candidate is no longer available");

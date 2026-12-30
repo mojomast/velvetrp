@@ -153,6 +153,54 @@ describe("freeform npc classification", () => {
   });
 });
 
+describe("names taken from a declaration", () => {
+  it.each([
+    ["I ask the stable boy his name", "stable boy"],
+    ["I greet the innkeeper warmly", "innkeeper"],
+    ["I ask the child why she is crying", "child"],
+    ["I ask the old fisherman where the wreck lies", "old fisherman"],
+    ["I greet the guard captain", "guard captain"],
+    ["I talk to the hooded woman by the fire", "hooded woman"],
+    ["I ask the nearest person about their week", "passer-by"],
+    ["I ask the nearest guard for directions", "guard"],
+    ["I ask the friendliest person here to come with us", "passer-by"],
+    ["I ask the most trustworthy guard here for help", "guard"],
+    ["I talk to the priest Alwin", "priest Alwin"],
+    ["I greet Emily", "Emily"],
+    ["I speak with Sister Emily", "Sister Emily"],
+    ["I approach a hooded stranger", "hooded stranger"],
+    ["I approach the surveyor and ask about the ground", "surveyor"],
+    ["I meet Elara by the gate", "Elara"],
+    ["I find the glassblower", "glassblower"],
+    ["I talk quietly to the innkeeper", "innkeeper"],
+  ])("%s introduces %s", (text, name) => {
+    expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: true, name });
+  });
+
+  it.each([
+    "I greet everyone",
+    "I ask him about the road",
+    "Come and see what it is. Or tell me plainly what came off that seam",
+    "Call it off, or tell us the name of your master",
+    "I greet the crowd by the gate",
+    "I raise my hands and try to talk my way out of this",
+    "I pocket a brass button I find on the floor",
+    "I find my way home",
+    "I find a good spot to hide",
+    "I find the courage to speak",
+    "I talk quietly to myself",
+    "I meet her gaze",
+    "I approach the door",
+    "I approach the old mill carefully",
+    "I ask a question",
+    "I tell a joke",
+    "I visit the market",
+    "I call out into the dark",
+  ])("%s introduces nobody", (text) => {
+    expect(parseFreeformNpcAddress(text)).toMatchObject({ ok: false, reason: "no-npc-intent" });
+  });
+});
+
 describe("freeform npc materialization", () => {
   it("materializes a public persona with a durable receipt and a separate GM-only goals artifact", async () => {
     const f = await dmFixture();

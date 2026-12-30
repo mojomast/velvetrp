@@ -72,17 +72,17 @@ describe("deriveNpcTier", () => {
     ["soldier", "town soldier"],
     ["adventurer", "Knight of the Realm"],
     ["adventurer", "A grizzled veteran"],
-    ["adventurer", "champion of the arena"],
+    ["champion", "champion of the arena"],
     ["mage", "Court wizard"],
     ["mage", "the sorcerer"],
     ["mage", "a hedge witch"],
     ["priest", "Village priest"],
     ["priest", "an acolyte of the dawn"],
     ["priest", "high cleric"],
-    ["leader", "Bandit Captain Vex"],
-    ["leader", "King Aldric"],
-    ["leader", "the chief of the village"],
-    ["leader", "a noble lord"],
+    ["commander", "Bandit Captain Vex"],
+    ["civic", "King Aldric"],
+    ["civic", "the chief of the village"],
+    ["civic", "a noble lord"],
   ] as const)("derives %s from %s", (tier, text) => {
     expect(deriveNpcTier(text).tier).toBe(tier);
   });
@@ -95,7 +95,7 @@ describe("deriveNpcTier", () => {
     ["SCOUTS", "scout"],
     ["Soldiers of fortune", "soldier"],
     ["MERCHANTS", "commoner"],
-    ["Ladies of the court", "leader"],
+    ["Ladies of the court", "civic"],
     ["Guarding the caravan", "guard"],
     ["Hunting in the woods", "scout"],
     ["Blacksmiths", "commoner"],
@@ -116,8 +116,8 @@ describe("deriveNpcTier", () => {
   });
 
   it("prefers elite keywords over rank-and-file keywords", () => {
-    expect(deriveNpcTier("captain of the guard").tier).toBe("leader");
-    expect(deriveNpcTier("guard captain").tier).toBe("leader");
+    expect(deriveNpcTier("captain of the guard").tier).toBe("commander");
+    expect(deriveNpcTier("guard captain").tier).toBe("commander");
     expect(deriveNpcTier("veteran guard").tier).toBe("adventurer");
     expect(deriveNpcTier("merchant guard").tier).toBe("guard");
     expect(deriveNpcTier("temple acolyte").tier).toBe("priest");
@@ -132,8 +132,32 @@ describe("deriveNpcTier", () => {
   });
 
   it("still matches exact title tokens and guard nouns", () => {
-    expect(deriveNpcTier("Count Alaric").tier).toBe("leader");
+    expect(deriveNpcTier("Count Alaric").tier).toBe("civic");
     expect(deriveNpcTier("The town watch").tier).toBe("guard");
+  });
+
+  it.each([
+    ["civic", "Mayor Tobin"],
+    ["civic", "The village elder"],
+    ["civic", "Elder Maren\nkeeps the shrine records"],
+    ["civic", "Lady Ashe, steward of the manor"],
+    ["civic", "the headmaster"],
+    ["commander", "Sheriff Dole"],
+    ["commander", "General Voss"],
+    ["commander", "chieftain of the hill clans"],
+    ["champion", "the Warlord of the Fens"],
+    ["champion", "a retired gladiator"],
+    ["commoner", "keeper of the general store"],
+    ["commoner", "Clerk of the General Store"],
+    ["commoner", "her elder sister"],
+    ["commoner", "a clerk on a major trade route"],
+    ["commoner", "the mayor's clerk"],
+    ["commoner", "a baker on King Street"],
+    ["commoner", "innkeeper at the Captain's Rest"],
+    ["commoner", "championing the river folk"],
+    ["mage", "Lady Ilyra, court wizard"],
+  ] as const)("separates rank from fighting strength: %s from %s", (tier, text) => {
+    expect(deriveNpcTier(text).tier).toBe(tier);
   });
 
   it("is deterministic", () => {
@@ -157,7 +181,7 @@ describe("deriveNpcTier", () => {
     expect(NPC_TIER_KEYWORDS.mage).toContain("wizard");
     expect(NPC_TIER_KEYWORDS.priest).toContain("acolyte");
     expect(NPC_TIER_KEYWORDS.adventurer).toContain("veteran");
-    expect(NPC_TIER_KEYWORDS.leader).toContain("captain");
+    expect(NPC_TIER_KEYWORDS.commander).toContain("captain");
     for (const keyword of EXACT_TOKEN_ONLY_KEYWORDS) {
       expect(seen.has(keyword), `exact-token keyword ${keyword} must exist in a tier`).toBe(true);
     }
@@ -168,13 +192,15 @@ describe("TIER_TEMPLATES", () => {
   it("is ordered and verifies every definition id against the published starter pack", () => {
     expect(TIER_TEMPLATES.map((entry) => entry.tier)).toEqual([
       "commoner",
+      "civic",
       "guard",
       "scout",
       "soldier",
       "adventurer",
       "mage",
       "priest",
-      "leader",
+      "commander",
+      "champion",
     ]);
     const ids = new Set<string>();
     for (const entry of TIER_TEMPLATES) {
@@ -191,7 +217,7 @@ describe("TIER_TEMPLATES", () => {
   });
 
   it("keeps the martial spine monotonic in challenge rating and hit points", () => {
-    const spine: NpcCombatTier[] = ["commoner", "guard", "scout", "soldier", "adventurer", "leader"];
+    const spine: NpcCombatTier[] = ["commoner", "guard", "scout", "soldier", "adventurer", "champion"];
     const stats = spine.map((tier) => enemyTemplate(templateFor(tier).definitionId).mechanics);
     for (let index = 1; index < stats.length; index += 1) {
       const previous = stats[index - 1]!;
@@ -201,8 +227,8 @@ describe("TIER_TEMPLATES", () => {
     }
   });
 
-  it("keeps commoner <= guard <= adventurer <= leader", () => {
-    const chain: NpcCombatTier[] = ["commoner", "guard", "adventurer", "leader"];
+  it("keeps commoner <= guard <= adventurer <= champion", () => {
+    const chain: NpcCombatTier[] = ["commoner", "guard", "adventurer", "champion"];
     const stats = chain.map((tier) => enemyTemplate(templateFor(tier).definitionId).mechanics);
     for (let index = 1; index < stats.length; index += 1) {
       const previous = stats[index - 1]!;
@@ -326,8 +352,17 @@ describe("resolveNpcCombatProfile", () => {
       "srd-5.1:enemy-template:priest",
     );
     const leaderProfile = resolveNpcCombatProfile(f.db, OWNER, f.campaign.id, leader.npcId);
-    expect(leaderProfile.tier).toBe("leader");
-    expect(leaderProfile.template.definitionId).toBe("srd-5.1:enemy-template:gladiator");
+    expect(leaderProfile.tier).toBe("commander");
+    expect(leaderProfile.template.definitionId).toBe("srd-5.1:enemy-template:bandit-captain");
+    f.db.close();
+  });
+
+  it("gives a mayor a weak profile rather than a champion's", () => {
+    const f: Fixture = fixture();
+    const mayor = f.createNpc("Tobin", { description: "The mayor of the ford." });
+    const profile = resolveNpcCombatProfile(f.db, OWNER, f.campaign.id, mayor.npcId);
+    expect(profile.template.definitionId).toBe("srd-5.1:enemy-template:bandit");
+    expect(profile.stats.maxHp).toBeLessThan(20);
     f.db.close();
   });
 

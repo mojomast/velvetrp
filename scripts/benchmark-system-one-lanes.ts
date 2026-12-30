@@ -16,6 +16,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { beginSpeakerEvidence } from "./system-one-evidence.js";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -915,7 +916,7 @@ function renderReport(input: {
   lines.push("## Reproduce");
   lines.push("");
   lines.push("```bash");
-  lines.push("set -a; . /tmp/opencode/jev/jev.env; set +a   # TYPESAFE_API_KEY");
+  lines.push(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a   # TYPESAFE_API_KEY`);
   lines.push(
     "export PROXY_API_KEY=\"$(rg -o '^PROXY_API_KEY=.*' /home/mojo/projects/agentrouterrouter/.env | cut -d= -f2-)\"",
   );

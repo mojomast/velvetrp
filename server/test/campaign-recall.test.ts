@@ -2,7 +2,7 @@ import DatabaseDriver from "better-sqlite3";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { dmFixture } from "./fixtures/dmCampaign.js";
-import { useTmpDataDir } from "./helpers.js";
+import { downgradeToPreVersionedSchema, useTmpDataDir } from "./helpers.js";
 import { createRepository } from "../src/repo/index.js";
 import { MECHANICS_STARTER_CATALOG } from "../src/repo/index.js";
 import { CHARACTER_BUILDER_STANDARD_ARRAY } from "@velvet/contracts";
@@ -190,8 +190,63 @@ describe("bounded source-attributed campaign recall", () => {
       f.repo.getCampaignRecall("local-owner", { ...request, audience: { actorId: f.actorId, kind: "player" } }),
     ).toEqual(recall);
     expect(f.repo.getCampaignRecall("local-owner", query(f, "quartz zeppelin"))!.hits).toEqual([]);
-    expect(f.repo.getCampaignRecall("local-owner", query(f, "what did we do?"))!.hits).toEqual([]);
+    // Zero usable terms fall back to the most recent eligible records instead of nothing.
+    expect(f.repo.getCampaignRecall("local-owner", query(f, "what did we do?"))!.hits).toHaveLength(8);
     expect(f.repo.getCampaignRecall("local-owner", query(f, "her"))!.hits).toEqual([]);
+    f.repo.close();
+  });
+
+  it("breaks equal-score ties by recency, newest first, and keeps the order deterministic", async () => {
+    const f = await dmFixture();
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      f.advance();
+      ids.push(declare(f, "I study the copper compass", `tie-${i}`).turnId);
+    }
+    const request = query(f, "copper compass");
+    const hits = f.repo.getCampaignRecall("local-owner", request)!.hits.map((hit) => hit.rootTurnId);
+    expect(hits).toEqual([...ids].reverse());
+    expect(f.repo.getCampaignRecall("local-owner", request)!.hits.map((hit) => hit.rootTurnId)).toEqual(hits);
+    f.repo.close();
+  });
+
+  it("returns the most recent eligible records for a non-empty query with no usable term", async () => {
+    const f = await dmFixture();
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      f.advance();
+      ids.push(declare(f, `I inspect the gate number ${i}`, `fallback-${i}`).turnId);
+    }
+    const result = f.repo.getCampaignRecall("local-owner", query(f, "what happened?"))!;
+    expect(result.hits.map((hit) => hit.rootTurnId)).toEqual([...ids].reverse().slice(0, 8));
+    expect(result.incomplete).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(CAMPAIGN_RECALL_MAX_BYTES);
+    expect(f.repo.getCampaignRecall("local-owner", query(f, "?!"))!.hits).toEqual([]);
+    expect(f.repo.getCampaignRecall("local-owner", query(f, ""))!.hits).toEqual([]);
+    f.repo.close();
+  });
+
+  it("keeps the zero-term fallback inside visibility rules and never exposes GM-only recaps to players", async () => {
+    const f = await dmFixture();
+    declare(f, "I rest by the fire", "rest");
+    f.repo.createCampaignRecap("local-owner", f.campaign.id, {
+      timelineId: f.campaign.activeTimelineId,
+      throughRevision: 0,
+      selectedSessionIds: [],
+      visibility: "gm-only",
+      text: "FALLBACK_GM_SECRET",
+      expectedRevision: f.repo.getCampaignAdministration("local-owner", f.campaign.id)!.revision,
+      idempotencyKey: "fallback-private",
+    });
+    const player = f.repo.getCampaignRecall("local-owner", query(f, "what happened?"))!;
+    expect(JSON.stringify(player)).not.toContain("FALLBACK_GM_SECRET");
+    expect(player.hits.map((hit) => hit.text)).toContain("I rest by the fire");
+    const dm = f.repo.getCampaignRecall("local-owner", {
+      ...query(f, "what happened?"),
+      audience: { kind: "dm" },
+      purpose: "dm-planning",
+    })!;
+    expect(JSON.stringify(dm)).toContain("FALLBACK_GM_SECRET");
     f.repo.close();
   });
 
@@ -315,7 +370,7 @@ describe("bounded source-attributed campaign recall", () => {
     f.repo.close();
   });
 
-  it("deduplicates narration retries and excludes all old turn/recap history after a timeline fork", async () => {
+  it("deduplicates narration retries and keeps history from before the checkpoint after a timeline fork", async () => {
     const f = await dmFixture();
     const original = declare(f, "I ask about the violet compass", "original");
     f.repo.updateAdventureTurnNarration("local-owner", {
@@ -354,8 +409,11 @@ describe("bounded source-attributed campaign recall", () => {
       expectedRevision: f.repo.getCampaignAdministration("local-owner", f.campaign.id)!.revision,
       idempotencyKey: "fork",
     });
-    expect(f.repo.getCampaignRecall("local-owner", query(f, "violet compass"))!.hits).toEqual([]);
-    expect(f.repo.getAdventureTurnTranscript("local-owner", f.campaign.id, f.session.id)).toEqual([]);
+    // The checkpoint came after these turns, so the forked timeline still remembers them.
+    expect(
+      f.repo.getCampaignRecall("local-owner", query(f, "violet compass"))!.hits.map((hit) => hit.rootTurnId),
+    ).toEqual([original.turnId, original.turnId]);
+    expect(f.repo.getAdventureTurnTranscript("local-owner", f.campaign.id, f.session.id)).toHaveLength(1);
     f.repo.close();
   });
 
@@ -373,6 +431,7 @@ describe("bounded source-attributed campaign recall", () => {
       DROP TABLE campaign_context_inspection_sources_v61;
       DROP TABLE campaign_context_inspection_headers_v61;`);
     db.exec("DROP TABLE adventure_narration_contexts");
+    downgradeToPreVersionedSchema(db);
     db.close();
     const repo = createRepository(f.options);
     expect(repo.getCampaignRecall("local-owner", query(f, "jade raven"))!.hits).toHaveLength(1);

@@ -125,18 +125,40 @@ describe("bounded adventure memory prompts", () => {
     expect(messages([turn]).at(-1)?.content).toContain("Ask her about that offer.");
   });
 
-  it("caps configured history at two, retaining chronological order without mutating input", () => {
+  it("caps configured history at eight, retaining chronological order without mutating input", () => {
     const turns = [exchange("one"), exchange("two"), exchange("three")];
     const original = structuredClone(turns);
     expect(
       historyData(turns).turns.map(
         (turn: { historicalPlayerIntentNotCanon: string }) => turn.historicalPlayerIntentNotCanon,
       ),
-    ).toEqual([turns[1]!.declaration, turns[2]!.declaration]);
+    ).toEqual(turns.map((turn) => turn.declaration));
     expect(historyData(turns, 1).turns).toHaveLength(1);
     expect(historyData(turns, 1).turns[0].historicalPlayerIntentNotCanon).toBe(turns[2]!.declaration);
     expect(turns).toEqual(original);
     expect(historyMessage(turns)).toEqual(historyMessage(turns));
+  });
+
+  it("keeps at most eight exchanges, the newest ones, and still honours a smaller recentTurns", () => {
+    const turns = Array.from({ length: 10 }, (_, index) => exchange(`t${index}`));
+    expect(historyData(turns).turns).toHaveLength(8);
+    expect(historyData(turns).turns[0].historicalPlayerIntentNotCanon).toBe(turns[2]!.declaration);
+    expect(historyData(turns).turns.at(-1).historicalPlayerIntentNotCanon).toBe(turns[9]!.declaration);
+    expect(historyData(turns, 5).turns).toHaveLength(5);
+    expect(historyData(turns, 100).turns).toHaveLength(8);
+  });
+
+  it("fills up to 12,000 bytes with whole newest exchanges and drops the oldest first", () => {
+    const turns = Array.from({ length: 8 }, (_, index) => exchange(`b${index}`, `${index}`.repeat(1_800)));
+    const content = historyMessage(turns).content;
+    expect(Buffer.byteLength(content, "utf8")).toBeLessThanOrEqual(12_000);
+    const data = historyData(turns);
+    expect(data.turns.length).toBeGreaterThan(1);
+    expect(data.turns.length).toBeLessThan(8);
+    expect(data.omittedRecentExchanges).toBe(8 - data.turns.length);
+    expect(data.turns.at(-1).historicalDmNarrationPresentation).toBe(turns[7]!.narration);
+    for (const turn of data.turns)
+      expect(turns.map((item) => item.narration)).toContain(turn.historicalDmNarrationPresentation);
   });
 
   it.each([0, -1])("clamps a below-minimum recent count %s", (count) => {
@@ -150,8 +172,8 @@ describe("bounded adventure memory prompts", () => {
   it("counts labels and JSON overhead and includes a whole exchange exactly at the byte boundary", () => {
     const base = exchange("one", "");
     const overhead = Buffer.byteLength(historyMessage([base]).content, "utf8");
-    const exact = exchange("one", "x".repeat(4_000 - overhead));
-    expect(Buffer.byteLength(historyMessage([exact]).content, "utf8")).toBe(4_000);
+    const exact = exchange("one", "x".repeat(12_000 - overhead));
+    expect(Buffer.byteLength(historyMessage([exact]).content, "utf8")).toBe(12_000);
     expect(historyData([exact]).turns[0].historicalDmNarrationPresentation).toBe(exact.narration);
     expect(historyData([{ ...exact, narration: `${exact.narration}x` }])).toEqual({
       turns: [],
@@ -160,15 +182,15 @@ describe("bounded adventure memory prompts", () => {
   });
 
   it("prioritizes newest complete exchanges and never retains half an oversized outcome", () => {
-    const older = exchange("older", "x".repeat(2_000));
-    const newer = exchange("newer", "y".repeat(2_000));
+    const older = exchange("older", "x".repeat(6_000));
+    const newer = exchange("newer", "y".repeat(6_000));
     expect(historyData([older, newer])).toMatchObject({
       omittedRecentExchanges: 1,
       turns: [
         { historicalPlayerIntentNotCanon: newer.declaration, historicalDmNarrationPresentation: newer.narration },
       ],
     });
-    const oversized = exchange("oversized", `${"x".repeat(8_000)} The attempt failed; nothing was transferred.`);
+    const oversized = exchange("oversized", `${"x".repeat(12_000)} The attempt failed; nothing was transferred.`);
     const data = historyData([exchange("small"), oversized]);
     expect(data.omittedRecentExchanges).toBe(1);
     expect(data.turns).toHaveLength(1);
@@ -179,12 +201,12 @@ describe("bounded adventure memory prompts", () => {
   it.each(["\u{1F600}", "\u00e9", "\u6f22", '"\\\n'])("bounds UTF-8 and escaped JSON without splitting %s", (text) => {
     const turn = exchange("unicode", text.repeat(400));
     const content = historyMessage([turn]).content;
-    expect(Buffer.byteLength(content, "utf8")).toBeLessThanOrEqual(4_000);
-    expect(content.length).toBeLessThanOrEqual(4_000);
+    expect(Buffer.byteLength(content, "utf8")).toBeLessThanOrEqual(12_000);
+    expect(content.length).toBeLessThanOrEqual(12_000);
     expect(historyData([turn]).turns[0].historicalDmNarrationPresentation).toBe(turn.narration);
-    const huge = { ...turn, narration: text.repeat(4_000) };
+    const huge = { ...turn, narration: text.repeat(8_000) };
     expect(historyData([huge])).toEqual({ turns: [], omittedRecentExchanges: 1 });
-    expect(Buffer.byteLength(historyMessage([huge]).content, "utf8")).toBeLessThanOrEqual(4_000);
+    expect(Buffer.byteLength(historyMessage([huge]).content, "utf8")).toBeLessThanOrEqual(12_000);
   });
 });
 

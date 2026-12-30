@@ -397,7 +397,7 @@ test("renders the benchmark report with the required sections", () => {
     "the report must not claim a uid decorrelator",
   );
   assert.ok(markdown.includes("repeatability, not accuracy"));
-  assert.ok(markdown.includes("set -a; . /tmp/opencode/jev/jev.env; set +a"));
+  assert.ok(markdown.includes(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a`));
   assert.ok(markdown.includes("docs/system-one-guardrails-benchmark.json"));
 });
 

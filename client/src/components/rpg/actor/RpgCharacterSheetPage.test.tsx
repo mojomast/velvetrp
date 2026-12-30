@@ -98,6 +98,28 @@ describe("embedded character mechanics", () => {
     );
     expect(changed).toHaveBeenCalledOnce();
   });
+  it("shows what a turn put in the pack while the sheet stays open", async () => {
+    const client = api();
+    const props = {
+      embedded: true,
+      campaignId: "campaign",
+      controlledActorId: "actor",
+      api: client,
+      onBack: vi.fn(),
+      onUnavailable: vi.fn(),
+    };
+    const view = render(<RpgCharacterSheetPage {...props} refreshKey="turn-1" />);
+    await screen.findByRole("heading", { name: "Inventory" });
+    expect(client.getInventory).toHaveBeenCalledOnce();
+    vi.mocked(client.getInventory).mockResolvedValue({
+      ...inventory,
+      entries: [{ ...inventory.entries[0]!, item: { ...inventory.entries[0]!.item, definitionId: "dagger" } }],
+      revision: 5,
+    });
+    view.rerender(<RpgCharacterSheetPage {...props} refreshKey="turn-2" />);
+    expect((await screen.findAllByText(/dagger/)).length).toBeGreaterThan(0);
+    expect(client.getInventory).toHaveBeenCalledTimes(2);
+  });
   it("retains uncertain-command locks across remount and generic refresh", async () => {
     const client = api();
     vi.mocked(client.inventoryCommand).mockRejectedValue(new Error("lost response"));

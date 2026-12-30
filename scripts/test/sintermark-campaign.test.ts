@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import Database from "better-sqlite3";
@@ -9,7 +10,7 @@ import { hydrateSintermarkCampaign } from "../hydrate-sintermark-campaign.js";
 const OWNER = "local-owner";
 
 test("Sintermark is restart-safe and its prepared wizard can spend a slot in real SRD combat", async () => {
-  const directory = mkdtempSync("/tmp/opencode/sintermark-test-");
+  const directory = mkdtempSync(join(tmpdir(), "sintermark-test-"));
   const previousDirectory = process.env.VELVET_DATA_DIR;
   let repository: ReturnType<typeof createRepository> | undefined;
   let db: Database.Database | undefined;
@@ -65,8 +66,13 @@ test("Sintermark is restart-safe and its prepared wizard can spend a slot in rea
     assert.ok(wizard);
     const health = db
       .prepare("SELECT current,max FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=? AND name='health'")
-      .get(seeded.campaignId, wizard.actorId);
-    assert.deepEqual(health, { current: 1_000, max: 1_000 });
+      .get(seeded.campaignId, wizard.actorId) as { current: number; max: number } | undefined;
+    // The builder's contract is a full health resource (current === max), not a fixed
+    // number: the 1000-health GM boost was removed after playtest balance (see
+    // sintermarkBuilder.ts). Compare against the builder's own minimum to keep this honest.
+    assert.ok(health, "wizard must have a health resource");
+    assert.equal(health.current, health.max, "wizard must start at full health");
+    assert.ok(health.max >= seeded.counts.heroHealthMin, "wizard health must not be below the builder minimum");
     assert.equal(
       repository.getTacticalMap(OWNER, seeded.campaignId, seeded.sessionId, "exploration", wizard.actorId)
         ?.locationBinding?.locationId,
@@ -137,13 +143,18 @@ test("Sintermark is restart-safe and its prepared wizard can spend a slot in rea
       expectedTargetM16Revision: action.targetActorId ? revision("m16", action.targetActorId) : null,
       idempotencyKey: "sintermark.test.magic-missile",
     };
+    const readSlot1 = (): number =>
+      (
+        db!
+          .prepare("SELECT current FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=? AND name='slot-1'")
+          .get(seeded.campaignId, wizard.actorId) as { current: number }
+      ).current;
+    const slotsBefore = readSlot1();
     const result = repository.useCombatPower(OWNER, request);
     assert.ok(result.outcomes.some((outcome) => outcome.kind === "damage" && outcome.applied > 0));
     assert.deepEqual(repository.useCombatPower(OWNER, request), result, "replay must not spend another slot");
-    const slots = db
-      .prepare("SELECT current FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=? AND name='slot-1'")
-      .get(seeded.campaignId, wizard.actorId) as { current: number };
-    assert.equal(slots.current, 99);
+    // Exactly one first-level slot is spent, and the replay above did not spend another.
+    assert.equal(readSlot1(), slotsBefore - 1);
     assert.equal((db.pragma("foreign_key_check") as unknown[]).length, 0);
   } finally {
     db?.close();
@@ -156,7 +167,7 @@ test("Sintermark is restart-safe and its prepared wizard can spend a slot in rea
 });
 
 test("Sintermark refuses unrelated storage without changing the existing campaign", async () => {
-  const directory = mkdtempSync("/tmp/opencode/sintermark-foreign-test-");
+  const directory = mkdtempSync(join(tmpdir(), "sintermark-foreign-test-"));
   const previousDirectory = process.env.VELVET_DATA_DIR;
   try {
     process.env.VELVET_DATA_DIR = directory;

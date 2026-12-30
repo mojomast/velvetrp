@@ -98,6 +98,9 @@ function allObjects(db: DatabaseDriver.Database): MigratedObject[] {
 function canonicalObjects(): MigratedObject[] {
   const db = new DatabaseDriver(":memory:");
   db.exec(currentSql());
+  // The upgrade continues through the registered migrations.
+  db.exec(readFileSync(new URL("../src/repo/db/autonomySchema.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../src/repo/db/rewindSchema.sql", import.meta.url), "utf8"));
   const objects = allObjects(db);
   db.close();
   return objects;

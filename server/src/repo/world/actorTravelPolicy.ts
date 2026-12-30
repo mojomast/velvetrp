@@ -1,4 +1,5 @@
 import type DatabaseDriver from "better-sqlite3";
+import { isLocationClosed, isRouteImpassable } from "../worldState/worldEntityStatus.js";
 
 export type ActorTravelPolicyDenial =
   | "identity-or-authority"
@@ -132,6 +133,9 @@ export function evaluateActorTravelConnectionPolicy(
   if (
     !row ||
     row.route_state !== "open" ||
+    // Blocked or destroyed routes are impassable; a closed destination cannot be arrived at.
+    isRouteImpassable(db, input.campaignId, input.connectionId) ||
+    isLocationClosed(db, input.campaignId, row.to_location_id) ||
     (!input.authority.maySeeGmRoutes && (row.visibility === "gm" || row.destination_visibility === "gm"))
   )
     return { allowed: false, reason: "route-unavailable" };

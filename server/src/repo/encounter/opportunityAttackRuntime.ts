@@ -2,19 +2,30 @@ import type DatabaseDriver from "better-sqlite3";
 import { opportunityAttackReactionSchema, resourceIdSchema, type MapPoint } from "@velvet/contracts";
 import type { IdGenerator, RandomNumberGenerator } from "../../runtime.js";
 import { resolveCampaignRuleset } from "../../rulesets/campaignBinding.js";
-import { planDnd5eAttackConditions, planDnd5eUnderwaterAttack, type ConditionId } from "../../rulesets/index.js";
+import {
+  DND_5E_UNARMED_STRIKE,
+  planDnd5eAttackConditions,
+  planDnd5eUnderwaterAttack,
+  type ConditionId,
+} from "../../rulesets/index.js";
 import { pointKey } from "../../map/types.js";
 import { activeCombatMapTiles, underwaterTerrain, underwaterDamageAdjustment } from "./combatEnvironment.js";
 import { resolveSrdEquipment } from "../srdEquipmentRuntime.js";
 import {
   absorbDamage,
+  actionBlockingConditions,
   conditionsFor,
+  interruptConcentrationAfterDamage,
   readActorExhaustion,
-  resolveCombatArmorClassBonus,
 } from "./combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "./damageAdjustment.js";
 import { consumeCombatMarker, hasCombatMarker } from "./combatMarkerRuntime.js";
+import { conditionsWhenStruck, woundsHamperAttack } from "./storyWounds.js";
+import { combatantArmorClass } from "./combatantArmorClass.js";
 import { EncounterConflictError } from "./encounterErrors.js";
+import { canonical, digest, recordStateEvent, sealReceipt } from "./actionExecution/shared.js";
+import { knockedOut } from "./actionExecution/survival.js";
+import { primaryAttackStep } from "./monsterTurnPlanner.js";
 import {
   claimReactionBudget,
   selectReactionWindow,
@@ -49,30 +60,80 @@ export function readReactionAvailability(
   ).map((row) => ({ combatantId: row.combatant_id, round, available: row.used !== 1, used: row.used === 1 }));
 }
 
-function armorClass(
+/**
+ * Commits what the reactions did to the mover. Combatant state changes only under a combat command, so a
+ * move made on the map, which has none, gets one for the revision it already advanced to.
+ */
+function recordWound(
   db: DatabaseDriver.Database,
-  encounterId: string,
-  campaignId: string,
-  target: any,
-  at: string,
-): number {
-  if (target.actor_id)
-    return (
-      resolveSrdEquipment(db, campaignId, target.actor_id).armorClass +
-      resolveCombatArmorClassBonus(db, campaignId, target.actor_id, at)
+  deps: OpportunityAttackDeps,
+  input: Parameters<typeof resolveOpportunityAttacks>[2],
+  mover: any,
+  hitPointsBefore: number,
+  reactions: readonly unknown[],
+): void {
+  const { encounterId, campaignId, occurredAt: at } = input;
+  let command = input.command;
+  if (!command) {
+    const { revision } = db
+      .prepare("SELECT revision FROM combat_mutation_revisions_v27 WHERE encounter_id=?")
+      .get(encounterId) as { revision: number };
+    command = { commandId: resourceIdSchema.parse(deps.ids.nextId()), revision };
+    const movement = {
+      combatantId: mover.combatant_id,
+      from: input.from,
+      to: input.to,
+      reactions,
+      fell: mover.status !== "active",
+    };
+    const request = canonical({ type: "map_move", transitionId: input.transitionId });
+    db.prepare("INSERT INTO combat_commands_v27 VALUES(?,?,?,?,?,?,?,?,?,?)").run(
+      encounterId,
+      command.commandId,
+      mover.actor_id,
+      "resolve_action",
+      `map-move:${input.transitionId}`.slice(0, 128),
+      request,
+      digest(JSON.parse(request)),
+      revision - 1,
+      revision,
+      at,
     );
-  const row = db
+    sealReceipt(db, encounterId, command.commandId, revision, at, { campaignId, encounterId, movement });
+  }
+  recordStateEvent(
+    db,
+    deps,
+    encounterId,
+    mover.combatant_id,
+    mover.hit_points,
+    mover.status,
+    at,
+    command.commandId,
+    command.revision,
+  );
+  const wounded = db
     .prepare(
-      `SELECT definition.definition_json FROM encounter_enemy_provenance_v31 provenance
-    JOIN rpg_catalog_definitions definition ON definition.pack_id=provenance.pack_id AND definition.pack_version=provenance.pack_version
-    AND definition.kind=provenance.kind AND definition.definition_id=provenance.definition_id
-    WHERE provenance.encounter_id=? AND provenance.combatant_id=?`,
+      `UPDATE combatant SET hit_points=?,status=?,state_revision=state_revision+1,updated_at=?
+      WHERE encounter_id=? AND combatant_id=? AND hit_points=?`,
     )
-    .get(encounterId, target.combatant_id) as { definition_json: string } | undefined;
-  const value = Number(row && JSON.parse(row.definition_json).mechanics.defense);
-  if (!Number.isInteger(value))
-    throw new EncounterConflictError("opportunity attack target reach state is unavailable");
-  return value;
+    .run(mover.hit_points, mover.status, at, encounterId, mover.combatant_id, hitPointsBefore);
+  if (wounded.changes !== 1) throw new EncounterConflictError("opportunity attack target changed before commit");
+  if (mover.actor_id)
+    db.prepare(
+      "UPDATE rpg_actor_resources SET current=? WHERE campaign_id=? AND actor_id=? AND name='health' AND current=?",
+    ).run(mover.hit_points, campaignId, mover.actor_id, hitPointsBefore);
+  interruptConcentrationAfterDamage(
+    db,
+    deps.ids,
+    deps.rng,
+    campaignId,
+    encounterId,
+    mover.combatant_id,
+    hitPointsBefore - mover.hit_points,
+    mover.status,
+    at,
+  );
 }
 
 /** Resolves automatic opportunity attacks. No client command can invoke this function. */
@@ -89,6 +150,8 @@ export function resolveOpportunityAttacks(
     transitionId: string;
     disengaged: boolean;
     occurredAt: string;
+    /** The combat command this movement belongs to; a move on the map has none of its own. */
+    command?: { commandId: string; revision: number };
   },
 ): unknown[] {
   if (input.disengaged || (input.from.x === input.to.x && input.from.y === input.to.y)) return [];
@@ -152,6 +215,9 @@ export function resolveOpportunityAttacks(
     const before = input.from,
       after = input.to;
     if (!adjacent(before, { x: token.x, y: token.y }) || adjacent(after, { x: token.x, y: token.y })) continue;
+    // Whoever cannot act cannot react, and a bow is no answer to someone stepping away.
+    const conditions = conditionsFor(db, input.encounterId, reactor.combatant_id, input.round);
+    if ([...actionBlockingConditions].some((condition) => conditions.has(condition))) continue;
     reactorById.set(reactor.combatant_id, reactor);
     candidates.push({
       reactorCombatantId: reactor.combatant_id,
@@ -175,7 +241,9 @@ export function resolveOpportunityAttacks(
   };
   const window = selectReactionWindow(event, candidates);
   const results: unknown[] = [];
+  const unhurt = mover.hit_points as number;
   for (const entry of window) {
+    if (mover.status !== "active") break;
     const reactor = reactorById.get(entry.reactorCombatantId)!;
     if (!claimReactionBudget(db, input.encounterId, reactor.combatant_id, input.round, input.occurredAt)) continue;
     let attackBonus = 0,
@@ -185,18 +253,21 @@ export function resolveOpportunityAttacks(
       attackAbility = 10,
       damageType = "physical";
     if (reactor.actor_id) {
-      const equipment = resolveSrdEquipment(db, input.campaignId, reactor.actor_id);
-      if (!equipment.weapon) throw new EncounterConflictError("opportunity attack weapon is unavailable");
-      damageType = equipment.weapon.damage.type;
-      die = { ...equipment.weapon.damage.die, modifier: 0 };
+      const worn = resolveSrdEquipment(db, input.campaignId, reactor.actor_id).weapon;
+      // Without a melee weapon in hand the reaction is a fist, which every creature always has.
+      const weapon = worn?.properties.some((value) => value.property === "ammunition") ? null : worn;
+      damageType = weapon ? weapon.damage.type : DND_5E_UNARMED_STRIKE.damageType;
+      die = { ...(weapon ? weapon.damage.die : DND_5E_UNARMED_STRIKE.damageDie), modifier: 0 };
       const ability = db
         .prepare(
           "SELECT value FROM rpg_character_attributes a JOIN campaign_actors c ON c.sheet_id=a.sheet_id WHERE c.campaign_id=? AND c.id=? AND a.attribute_id=?",
         )
-        .get(input.campaignId, reactor.actor_id, equipment.weapon.attackAbility) as { value: number } | undefined;
+        .get(input.campaignId, reactor.actor_id, weapon?.attackAbility ?? DND_5E_UNARMED_STRIKE.attackAbility) as
+        { value: number } | undefined;
       if (!ability) throw new EncounterConflictError("opportunity attack ability is unavailable");
       attackAbility = ability.value;
-      damageModifier = binding.module.abilityModifier(ability.value);
+      damageModifier =
+        binding.module.abilityModifier(ability.value) + (weapon ? 0 : DND_5E_UNARMED_STRIKE.flatDamageBonus);
       const sheet = db
         .prepare(
           "SELECT progression.level FROM campaign_actors actor JOIN character_progression_v23 progression ON progression.actor_id=actor.id WHERE actor.campaign_id=? AND actor.id=?",
@@ -204,22 +275,12 @@ export function resolveOpportunityAttacks(
         .get(input.campaignId, reactor.actor_id) as { level: number } | undefined;
       proficiencyBonus = binding.module.proficiencyBonus(sheet?.level ?? 1);
     } else {
-      const definition = JSON.parse(
-        (
-          db
-            .prepare(
-              `SELECT definition.definition_json FROM encounter_enemy_provenance_v31 provenance JOIN rpg_catalog_definitions definition ON definition.pack_id=provenance.pack_id AND definition.pack_version=provenance.pack_version AND definition.kind=provenance.kind AND definition.definition_id=provenance.definition_id WHERE provenance.combatant_id=?`,
-            )
-            .get(reactor.combatant_id) as any
-        ).definition_json,
-      );
-      const profile = definition.mechanics.combatProfile,
-        effect = definition.mechanics.effects?.[0];
-      if (!profile || !effect?.dice) throw new EncounterConflictError("opportunity attack profile is unavailable");
-      attackBonus = profile.attack.attackBonus;
-      damageType = effect.damageType;
-      die = { ...effect.dice, modifier: effect.dice.modifier ?? 0 };
-      damageModifier = die.modifier;
+      const step = primaryAttackStep(db, input.encounterId, reactor.combatant_id);
+      if (!step) continue;
+      attackBonus = step.attackBonus;
+      damageType = step.damageType;
+      die = { ...step.damageDie, modifier: 0 };
+      damageModifier = step.damageModifier;
     }
     const attackerBenefit =
       hasCombatMarker(db, input.encounterId, reactor.combatant_id, "helped") ||
@@ -230,9 +291,10 @@ export function resolveOpportunityAttacks(
         : null;
     const attackPlan = planDnd5eAttackConditions({
       attacker: [...conditionsFor(db, input.encounterId, reactor.combatant_id, input.round)] as ConditionId[],
-      target: [...conditionsFor(db, input.encounterId, mover.combatant_id, input.round)] as ConditionId[],
+      target: [...conditionsWhenStruck(db, input.campaignId, input.encounterId, mover, input.round)] as ConditionId[],
       kind: "melee",
       attackerExhaustion: reactor.actor_id ? readActorExhaustion(db, input.campaignId, reactor.actor_id) : 0,
+      attackerHampered: woundsHamperAttack(db, input.campaignId, reactor.actor_id),
       attackerBenefit,
       underwaterDisadvantage: underwater?.disadvantage === true,
     });
@@ -249,7 +311,7 @@ export function resolveOpportunityAttacks(
       abilityScore: attackAbility,
       proficiencyBonus,
       flatBonus: attackBonus - proficiencyBonus,
-      armorClass: armorClass(db, input.encounterId, input.campaignId, mover, input.occurredAt),
+      armorClass: combatantArmorClass(db, input.encounterId, input.campaignId, mover, input.occurredAt),
     });
     const critical = attack.critical || (attackPlan.autoCritical && attack.hit);
     if (attackerBenefit) {
@@ -274,18 +336,11 @@ export function resolveOpportunityAttacks(
     const hp = Math.max(0, mover.hit_points - absorbed.hitPointDamage);
     const status = mover.actor_id
       ? mover.hit_points > 0 && hp === 0
-        ? "unconscious"
+        ? (knockedOut(db, input.campaignId, input.encounterId, mover.combatant_id) ?? "unconscious")
         : mover.status
       : hp === 0
         ? "defeated"
         : mover.status;
-    db.prepare(
-      "UPDATE combatant SET hit_points=?,status=CASE WHEN ?='unconscious' THEN 'unconscious' ELSE status END,state_revision=state_revision+1,updated_at=? WHERE encounter_id=? AND combatant_id=? AND hit_points=?",
-    ).run(hp, status, input.occurredAt, input.encounterId, mover.combatant_id, mover.hit_points);
-    if (mover.actor_id)
-      db.prepare(
-        "UPDATE rpg_actor_resources SET current=? WHERE campaign_id=? AND actor_id=? AND name='health' AND current=?",
-      ).run(hp, input.campaignId, mover.actor_id, mover.hit_points);
     const reaction = opportunityAttackReactionSchema.parse({
       reactionId: resourceIdSchema.parse(deps.ids.nextId()),
       reactorCombatantId: reactor.combatant_id,
@@ -308,5 +363,6 @@ export function resolveOpportunityAttacks(
     mover.hit_points = hp;
     mover.status = status;
   }
+  if (mover.hit_points !== unhurt) recordWound(db, deps, input, mover, unhurt, results);
   return results;
 }

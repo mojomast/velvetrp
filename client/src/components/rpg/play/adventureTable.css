@@ -241,6 +241,10 @@
   padding: 23px 36px 18px;
   flex: none;
 }
+.table-scene-heading .table-day-time {
+  margin: 0.25rem 0 0;
+  opacity: 0.75;
+}
 .table-scene-heading h2 {
   font:
     400 clamp(24px, 2.5vw, 34px)/1.18 Georgia,

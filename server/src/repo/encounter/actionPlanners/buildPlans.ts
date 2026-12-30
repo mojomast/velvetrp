@@ -3,10 +3,118 @@ import { createHash } from "node:crypto";
 import { resolveSrdEquipment } from "../../srdEquipmentRuntime.js";
 import { resolveCampaignRuleset } from "../../../rulesets/campaignBinding.js";
 import { actionBlockingConditions, conditionsFor, mayAttackTarget } from "../combatConditionRuntime.js";
+import { MELEE_REACH_FEET, movementLeft, planMovement, readBattlefield, type CombatMove } from "../combatReach.js";
 import { buildRangedCombatCandidate } from "./rangedCandidates.js";
 import { buildThrownCombatCandidate } from "./thrownCandidates.js";
 import { isDndCombat, readCombatTurnEconomy } from "./turnEconomy.js";
 import type { CombatActionPlan, RangedTargetEvidence } from "./types.js";
+
+type HeldWeapon = NonNullable<ReturnType<typeof resolveSrdEquipment>["weapon"]>;
+
+const meleeAttackId = (actorId: string, revision: unknown, weapon: HeldWeapon | null): string =>
+  weapon
+    ? `attack:basic:${createHash("sha256")
+        .update(JSON.stringify({ actorId, revision, weapon }))
+        .digest("hex")
+        .slice(0, 48)}`
+    : "attack:unarmed";
+
+/**
+ * Attacks and charges where the ground is known. A target is legal when the hero can get within reach of
+ * it this turn; the attack then includes that movement. A target farther off can only be run toward.
+ */
+function plansWithinReach(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  encounterId: string,
+  current: { combatant_id: string; actor_id: string },
+  targets: readonly string[],
+) {
+  const field = readBattlefield(db, campaignId, encounterId);
+  if (!field) return null;
+  const equipment = resolveSrdEquipment(db, campaignId, current.actor_id);
+  const held = equipment.weapon;
+  const has = (property: string) => held?.properties.some((value) => value.property === property) === true;
+  const ground = planMovement(field, current.combatant_id);
+  const budget = movementLeft(db, encounterId, current.combatant_id);
+  const reachable = (reachFeet: number, among: readonly string[]) =>
+    new Map(
+      among.flatMap((id): [string, CombatMove][] => {
+        const move = ground.strike(id, reachFeet, budget);
+        return move ? [[id, move]] : [];
+      }),
+    );
+  const attacks: CombatActionPlan[] = [];
+  const offer = (
+    legalActionId: string,
+    attackType: "melee" | "ranged" | "thrown",
+    moves: ReadonlyMap<string, CombatMove>,
+    targetEvidence?: RangedTargetEvidence[],
+  ) => {
+    if (moves.size)
+      attacks.push({
+        legalActionId,
+        kind: "attack",
+        actingCombatantId: current.combatant_id,
+        targetIds: [...moves.keys()],
+        cost: "action",
+        attackType,
+        ...(targetEvidence ? { targetEvidence } : {}),
+        moves,
+      });
+  };
+  let pursuitFeet = MELEE_REACH_FEET;
+  const shot = has("ammunition")
+    ? buildRangedCombatCandidate(db, campaignId, encounterId, current.actor_id, [...targets])
+    : has("thrown")
+      ? buildThrownCombatCandidate(db, campaignId, encounterId, current.actor_id, [...targets])
+      : null;
+  // A bow with nothing to shoot leaves the fists; a thrown weapon still stabs.
+  if (!has("ammunition") || !shot) {
+    const weapon = has("ammunition") ? null : held;
+    const reach = weapon?.properties.find((value) => value.property === "reach");
+    pursuitFeet = reach?.property === "reach" ? reach.reachFeet : MELEE_REACH_FEET;
+    offer(meleeAttackId(current.actor_id, equipment.revision, weapon), "melee", reachable(pursuitFeet, targets));
+  }
+  if (shot) {
+    const struck = new Set(attacks.flatMap((plan) => plan.targetIds));
+    const stay = {
+      to: { x: field.fighters.get(current.combatant_id)!.x, y: field.fighters.get(current.combatant_id)!.y },
+      feet: 0,
+    };
+    const left = targets.filter((id) => !struck.has(id));
+    const moves = new Map([
+      // Stepping into view or into range comes with the shot.
+      ...[...reachable(shot.normalRangeFeet, left)].filter(([, move]) => move.feet > 0),
+      ...left.filter((id) => shot.targetIds.includes(id)).map((id): [string, CombatMove] => [id, stay]),
+    ]);
+    offer(shot.attackId, has("ammunition") ? "ranged" : "thrown", moves, shot.targetEvidence);
+    if (has("ammunition")) pursuitFeet = shot.normalRangeFeet;
+  }
+  const struck = new Set(attacks.flatMap((plan) => plan.targetIds));
+  const runBudget = movementLeft(db, encounterId, current.combatant_id, true);
+  const charges = targets
+    .filter((id) => !struck.has(id) && field.fighters.get(id)!.status === "active")
+    .sort((a, b) => ground.distanceFeet(a) - ground.distanceFeet(b))
+    .flatMap((id): CombatActionPlan[] => {
+      const move = ground.approach(id, pursuitFeet, runBudget);
+      return move
+        ? [
+            {
+              legalActionId: `dash:${id}`,
+              kind: "dash",
+              actingCombatantId: current.combatant_id,
+              targetIds: [],
+              cost: "action",
+              moves: new Map([[id, move]]),
+            },
+          ]
+        : [];
+    });
+  // Wrestling needs both hands on the target, so nobody turns their back on another foe to try it.
+  const grips = new Map([...reachable(MELEE_REACH_FEET, targets)].filter(([, move]) => !ground.provokes(move)));
+  return { attacks, charges, grips };
+}
 
 /** One authoritative action planner shared by combat reads and writes. */
 export function buildCombatActionPlans(
@@ -83,6 +191,19 @@ export function buildCombatActionPlans(
       )
       .all(encounterId, current.team) as Array<{ combatant_id: string }>
   ).map((row) => row.combatant_id);
+  let ruled: ReturnType<typeof plansWithinReach> = null;
+  if (ruleset.rulesetId === "dnd-5e" && current.actor_id && economy?.action.available)
+    try {
+      ruled = plansWithinReach(
+        db,
+        campaignId,
+        encounterId,
+        current,
+        targets.filter((id) => mayAttackTarget(db, encounterId, current.combatant_id, id, economy.round)),
+      );
+    } catch {
+      // Unreadable equipment leaves the hero without an attack, as below.
+    }
   let attackSupported = ruleset.rulesetId !== "dnd-5e";
   let attackId = "attack:basic";
   let attackType: "melee" | "ranged" | "thrown" = "melee";
@@ -111,13 +232,7 @@ export function buildCombatActionPlans(
           targetEvidence = ranged.targetEvidence;
         }
       }
-      if (attackType === "melee")
-        attackId = weapon
-          ? `attack:basic:${createHash("sha256")
-              .update(JSON.stringify({ actorId: current.actor_id, revision: equipment.revision, weapon }))
-              .digest("hex")
-              .slice(0, 48)}`
-          : "attack:unarmed";
+      if (attackType === "melee") attackId = meleeAttackId(current.actor_id, equipment.revision, weapon);
     } catch {
       attackSupported = false;
     }
@@ -134,7 +249,8 @@ export function buildCombatActionPlans(
             mayAttackTarget(db, encounterId, current.combatant_id, targetId, economy.round) &&
             ![...actionBlockingConditions].some((condition) =>
               conditionsFor(db, encounterId, targetId, economy.round).has(condition),
-            ),
+            ) &&
+            (!ruled || ruled.grips.has(targetId)),
         )
       : [];
   const grappled = conditions.has("grappled");
@@ -170,7 +286,8 @@ export function buildCombatActionPlans(
         ).map((row) => row.combatant_id)
       : [];
   return [
-    ...(attackTargets.length > 0 && (economy === null || economy.action.available)
+    ...(ruled?.attacks ?? []),
+    ...(!ruled && attackTargets.length > 0 && (economy === null || economy.action.available)
       ? [
           {
             legalActionId: attackId,
@@ -200,6 +317,7 @@ export function buildCombatActionPlans(
       actingCombatantId: current.combatant_id,
       targetIds: [targetId],
       cost: "action" as const,
+      ...(ruled ? { moves: ruled.grips } : {}),
     })),
     ...grappleTargets.map((targetId) => ({
       legalActionId: `shove:${targetId}`,
@@ -207,7 +325,9 @@ export function buildCombatActionPlans(
       actingCombatantId: current.combatant_id,
       targetIds: [targetId],
       cost: "action" as const,
+      ...(ruled ? { moves: ruled.grips } : {}),
     })),
+    ...(ruled?.charges ?? []),
     ...(grappled && (economy === null || economy.action.available)
       ? [
           {

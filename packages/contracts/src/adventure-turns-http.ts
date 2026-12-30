@@ -144,8 +144,14 @@ export const adventureNarrationHoldReasonSchema = z.enum([
   "location-mismatch",
   "already-at-location",
   "pending-compound-step",
+  "attempt-impossible",
+  "attempt-clarify",
+  "attempt-stakes",
   "no-advertised-match",
   "unknown-person",
+  "combat-refused",
+  "combat-waiting",
+  "campaign-over-for-character",
 ]);
 /** Closed narration outcome vocabulary used by playtests to separate holds from gate failures. */
 export const adventureNarrationOutcomeSchema = z.enum([
@@ -202,6 +208,8 @@ export const adventureTurnTranscriptEntrySchema = z
     sheetContext: sheetContextSchema.optional(),
     narration: z.string().trim().min(1).max(8_000),
     completedAt: utcIsoTimestampSchema,
+    /** What the turn changed, in words players may read. */
+    changes: z.array(z.string().trim().min(1).max(600)).max(24).optional(),
   })
   .strict();
 /** Oldest-to-newest bounded room transcript with coordination internals structurally absent. */
@@ -313,6 +321,14 @@ export const adventureTurnNarrationDeltaEventSchema = streamEnvelope(
   "narration_delta",
   z.object({ text: z.string().min(1).max(8_000) }).strict(),
 );
+/**
+ * Additive, display-only preview of narration still being generated: the whole accepted text so far, which
+ * replaces any earlier preview. Never persisted or replayed; `narration_delta` alone is authoritative.
+ */
+export const adventureTurnNarrationPreviewEventSchema = streamEnvelope(
+  "narration_preview",
+  z.object({ text: z.string().min(1).max(8_000) }).strict(),
+);
 /** Maximum advertised affordances carried by one choice event. */
 export const MAX_ADVENTURE_AFFORDANCES = 12;
 /** Closed family vocabulary for advertised, server-authored affordances. */
@@ -377,6 +393,7 @@ export const adventureTurnStreamEventSchema = z.discriminatedUnion("type", [
   adventureTurnConfirmationRequiredEventSchema,
   adventureTurnMechanicsCommittedEventSchema,
   adventureTurnNarrationDeltaEventSchema,
+  adventureTurnNarrationPreviewEventSchema,
   adventureTurnChoiceEventSchema,
   adventureTurnTerminalEventSchema,
 ]);

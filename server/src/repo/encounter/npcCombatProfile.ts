@@ -14,7 +14,8 @@
 import type DatabaseDriver from "better-sqlite3";
 
 /** Combat role tiers used by the resolver. */
-export type NpcCombatTier = "commoner" | "guard" | "scout" | "soldier" | "adventurer" | "mage" | "priest" | "leader";
+export type NpcCombatTier =
+  "commoner" | "civic" | "guard" | "scout" | "soldier" | "adventurer" | "mage" | "priest" | "commander" | "champion";
 
 /** One row of the ordered tier table. */
 export interface NpcTierTemplateEntry {
@@ -26,10 +27,11 @@ export interface NpcTierTemplateEntry {
 }
 
 /**
- * Ordered tier table (commoner → leader). Definition ids were verified
+ * Ordered tier table (commoner → champion). Definition ids were verified
  * against the published starter pack; balance is monotonic across the martial
- * spine (see `npc-combat-profile.test.ts`). The caster tiers sit between the
- * adventurer and leader tiers as role branches: the pack has no caster whose
+ * spine (see `npc-combat-profile.test.ts`). Civic authority and martial command
+ * are branches off that spine. The caster tiers sit between the
+ * adventurer and champion tiers as role branches: the pack has no caster whose
  * durability grows with challenge rating, so they are ordered by role, not HP.
  */
 export const TIER_TEMPLATES: readonly NpcTierTemplateEntry[] = Object.freeze([
@@ -37,6 +39,11 @@ export const TIER_TEMPLATES: readonly NpcTierTemplateEntry[] = Object.freeze([
     tier: "commoner",
     definitionId: "srd-5.1:enemy-template:cultist",
     note: "weakest humanoid in the pack (CR 1/8, 9 HP, lowest HP of the CR 1/8 humanoids); the pack has no neutral civilian template",
+  }),
+  Object.freeze({
+    tier: "civic",
+    definitionId: "srd-5.1:enemy-template:bandit",
+    note: "civic authority is not fighting skill: a weak CR 1/8 humanoid (11 HP); the pack has no noble template",
   }),
   Object.freeze({
     tier: "guard",
@@ -69,9 +76,14 @@ export const TIER_TEMPLATES: readonly NpcTierTemplateEntry[] = Object.freeze([
     note: "divine caster (CR 2); cult-fanatic and druid are the nearby alternates",
   }),
   Object.freeze({
-    tier: "leader",
+    tier: "commander",
+    definitionId: "srd-5.1:enemy-template:bandit-captain",
+    note: "martial leader: CR 2 mid profile, well below the champion",
+  }),
+  Object.freeze({
+    tier: "champion",
     definitionId: "srd-5.1:enemy-template:gladiator",
-    note: "bandit-captain (CR 2) and knight (CR 3) would invert the CR 3 adventurer tier, so the CR 5 gladiator anchors the table as the pack's strongest humanoid martial profile",
+    note: "explicit warlord, champion and gladiator roles only: the pack's strongest humanoid martial profile",
   }),
 ]);
 
@@ -83,7 +95,19 @@ const keywords = (...values: string[]): readonly string[] => Object.freeze(value
  * the text. Exported so tests can assert coverage and uniqueness.
  */
 export const NPC_TIER_KEYWORDS: Readonly<Record<NpcCombatTier, readonly string[]>> = Object.freeze({
-  leader: keywords(
+  champion: keywords("warlord", "warchief", "overlord", "champion", "gladiator"),
+  commander: keywords(
+    "captain",
+    "commander",
+    "general",
+    "admiral",
+    "colonel",
+    "major",
+    "marshal",
+    "sheriff",
+    "chieftain",
+  ),
+  civic: keywords(
     "king",
     "queen",
     "lord",
@@ -101,22 +125,10 @@ export const NPC_TIER_KEYWORDS: Readonly<Record<NpcCombatTier, readonly string[]
     "prince",
     "princess",
     "chief",
-    "chieftain",
-    "captain",
-    "commander",
-    "general",
-    "admiral",
-    "colonel",
-    "major",
-    "marshal",
-    "sheriff",
     "mayor",
     "elder",
     "matriarch",
     "patriarch",
-    "warlord",
-    "warchief",
-    "overlord",
     "sovereign",
     "regent",
     "steward",
@@ -183,8 +195,6 @@ export const NPC_TIER_KEYWORDS: Readonly<Record<NpcCombatTier, readonly string[]
   adventurer: keywords(
     "knight",
     "veteran",
-    "champion",
-    "gladiator",
     "paladin",
     "cavalier",
     "templar",
@@ -451,15 +461,47 @@ export const NPC_TIER_KEYWORDS: Readonly<Record<NpcCombatTier, readonly string[]
  * rank-and-file roles, and the commoner default is checked last.
  */
 export const NPC_TIER_MATCH_ORDER: readonly NpcCombatTier[] = Object.freeze([
-  "leader",
+  "champion",
+  "commander",
   "mage",
   "priest",
   "adventurer",
   "soldier",
   "scout",
   "guard",
+  "civic",
   "commoner",
 ]);
+
+/** Titles that only name a rank when they are not describing the next word ("general store", "elder sister"). */
+const AMBIGUOUS_TITLES: ReadonlySet<string> = new Set(["general", "major", "chief", "elder"]);
+const TITLE_TIERS: ReadonlySet<NpcCombatTier> = new Set(["champion", "commander", "civic"]);
+const PLACE_NOUNS =
+  "road|street|lane|way|bridge|square|cross|ford|crossing|landing|rest|keep|hall|inn|tavern|arms|head|gate|hill|store|goods|market";
+
+/**
+ * Removes title words that do not title this NPC: someone else's ("the mayor's clerk"), part of a
+ * place name ("Captain's Rest", "King Road") or an ordinary adjective.
+ */
+function titleTokens(text: string): string[] {
+  const titles = new Set([...TITLE_TIERS].flatMap((tier) => NPC_TIER_KEYWORDS[tier]));
+  const words = text.match(/[\p{L}\p{N}]+(?:['’]s\b)?|\n|[^\p{L}\p{N}\s]/gu) ?? [];
+  const place = new RegExp(`^(?:${PLACE_NOUNS})$`, "iu");
+  const kept: string[] = [];
+  words.forEach((word, index) => {
+    const possessive = /['’]s$/u.test(word);
+    const token = word.replace(/['’]s$/u, "").toLowerCase();
+    if (!/^[\p{L}\p{N}]/u.test(token)) return;
+    const next = words[index + 1] ?? "";
+    if (titles.has(token)) {
+      if (possessive || (place.test(next) && /^\p{Lu}/u.test(next))) return;
+      if (AMBIGUOUS_TITLES.has(token) && /^\p{Ll}/u.test(next) && !/^(?:of|who|and|at|in|for|from)$/u.test(next))
+        return;
+    }
+    kept.push(token);
+  });
+  return kept;
+}
 
 /** Result of the pure, text-only tier heuristic. */
 export interface NpcTierDerivation {
@@ -505,9 +547,16 @@ export function deriveNpcTier(text: string): NpcTierDerivation {
   const tokens = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const exactTokens = new Set(tokens);
   const forms = new Set(tokens.flatMap(tokenForms));
+  const titled = titleTokens(text);
+  const titledExact = new Set(titled);
+  // Titles accept plurals but never gerunds: "championing a cause" names no champion.
+  const titledForms = new Set(titled.flatMap((token) => (token.endsWith("ing") ? [token] : tokenForms(token))));
   for (const tier of NPC_TIER_MATCH_ORDER) {
+    const title = TITLE_TIERS.has(tier);
     for (const keyword of NPC_TIER_KEYWORDS[tier]) {
-      const present = EXACT_TOKEN_ONLY_KEYWORDS.has(keyword) ? exactTokens.has(keyword) : forms.has(keyword);
+      const present = EXACT_TOKEN_ONLY_KEYWORDS.has(keyword)
+        ? (title ? titledExact : exactTokens).has(keyword)
+        : (title ? titledForms : forms).has(keyword);
       if (present) {
         return { tier, matchedKeyword: keyword, rationale: `matched role keyword "${keyword}" for tier ${tier}` };
       }

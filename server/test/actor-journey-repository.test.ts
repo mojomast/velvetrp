@@ -163,6 +163,32 @@ describe("journey declaration parsing", () => {
     expect(parseJourneyDeclaration("I continue my journey")).toEqual({ destination: null, resume: true });
   });
 
+  it("accepts natural ways of continuing an interrupted journey", () => {
+    for (const text of [
+      "continue",
+      "I press on",
+      "We keep going",
+      "Let's carry on",
+      "I continue on our way",
+      "resume the trip now",
+    ])
+      expect(parseJourneyDeclaration(text), text).toEqual({ destination: null, resume: true });
+    // Naming the place must reach the same journey, not read as an unrelated action.
+    for (const text of [
+      "I continue the journey to The Throttle",
+      "I press on towards The Throttle.",
+      "keep going to The Throttle",
+    ])
+      expect(parseJourneyDeclaration(text), text).toEqual({ destination: "The Throttle", resume: false });
+    for (const text of [
+      "I press on the wound",
+      "I continue the journey to The Throttle and rest",
+      "I keep going through the ledger",
+      "Continue?",
+    ])
+      expect(parseJourneyDeclaration(text), text).toBeNull();
+  });
+
   it("rejects questions, negations, compounds, and non-travel declarations", () => {
     for (const text of [
       "I move to Place La Salle?",

@@ -33,6 +33,7 @@
  *   attempt converges on the same draft, command and receipt instead of creating
  *   a second location.
  */
+import { foldName } from "../foldName.js";
 import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
@@ -50,6 +51,7 @@ import {
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
 import type { ActorTravelResult } from "../world/worldWriteRepo.js";
+import { NEAR_ROUTE_PREFIX } from "../world/actorTravelTransaction.js";
 import { appendSentences, pickVariation, type VariationPool } from "./freeformVariation.js";
 
 /** Maximum length of the player-supplied destination phrase. */
@@ -64,11 +66,15 @@ const canonical = (value: unknown): string =>
       : item,
   );
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+const digestOf = (identity: string, normalized: string): string => sha256(`${identity}:${normalized}`).slice(0, 40);
 
 /** A travel declaration names a destination after one of these verbs plus a preposition. */
 const TRAVEL_PATTERN =
   /\b(?:go|goes|going|head|heads|heading|walk|walks|walking|travel|travels|travelling|traveling|move|moves|moving|journey|ride|rides|run|runs|venture|ventures)\s+(?:to|towards?|into|for)\s+(.+)$/i;
-const LEADING_ARTICLE = /^(?:the|a|an|my|our|your)\s+/i;
+const LEADING_ARTICLE = /^(?:the|a|an|my|our|your|that|this)\s+/i;
+/** "The bench and put this token in his hand": a second act, not part of the name. "Sword and Shield" is one. */
+const NEXT_ACT =
+  /,?\s+(?:and|then|so|but)\s+(?:then\s+)?[a-z]+\s+(?:(?:up|down|for|at|to|with|into|out|over)\s+)?(?:the|a|an|my|his|her|their|its|this|that|it|him|them|me|who|what|where|if|whether)\b.*$/u;
 
 /** Fail-closed reasons a declaration does not produce a materialization candidate. */
 export type FreeformTravelNoneReason =
@@ -156,6 +162,7 @@ export function parseFreeformTravelDestination(text: string):
     .replace(/\s+/g, " ")
     .trim();
   const name = cleaned
+    .replace(NEXT_ACT, "")
     .replace(LEADING_ARTICLE, "")
     .replace(/[.,;:!?]+$/g, "")
     .trim();
@@ -165,8 +172,7 @@ export function parseFreeformTravelDestination(text: string):
 }
 
 function normalizeLocationName(value: string): string {
-  return value
-    .toLowerCase()
+  return foldName(value)
     .replace(LEADING_ARTICLE, "")
     .replace(/[^a-z0-9' ]+/g, " ")
     .replace(/\s+/g, " ")
@@ -315,6 +321,10 @@ export function classifyFreeformTravel(input: {
   text: string;
   currentLocation: FreeformTravelLocationContext | null;
   locations: ReadonlyArray<FreeformTravelLocationContext>;
+  /** A few minutes away instead of an hour. */
+  near?: boolean;
+  /** What the place is, in the game master's words; the template speaks when absent. */
+  about?: string;
 }): FreeformTravelClassification {
   const parsed = parseFreeformTravelDestination(input.text);
   if (!parsed.ok) return { intent: "none", reason: parsed.reason };
@@ -337,16 +347,20 @@ export function classifyFreeformTravel(input: {
   const candidate: FreeformTravelCandidate = {
     candidateId: `ffc-${digest.slice(0, 40)}`,
     locationKey: generatedArtifactKeySchema.parse(`ff-loc-${digest.slice(0, 40)}`),
-    connectionKey: generatedArtifactKeySchema.parse(`ff-conn-${digest.slice(0, 40)}`),
+    connectionKey: generatedArtifactKeySchema.parse(
+      `${input.near ? NEAR_ROUTE_PREFIX : "ff-conn-"}${digest.slice(0, 40)}`,
+    ),
     fromLocationKey: artifact.data,
     fromLocationId: input.currentLocation.locationId,
     fromLocationName: input.currentLocation.name,
     name,
-    description: appendSentences(
-      seedTemplate.description.replaceAll("{name}", name).replaceAll("{from}", input.currentLocation.name),
-      pickVariation(`${digest}:location-mood`, FREEFORM_LOCATION_MOODS),
-      pickVariation(`${digest}:location-feature`, FREEFORM_LOCATION_FEATURES),
-    ),
+    description:
+      input.about ??
+      appendSentences(
+        seedTemplate.description.replaceAll("{name}", name).replaceAll("{from}", input.currentLocation.name),
+        pickVariation(`${digest}:location-mood`, FREEFORM_LOCATION_MOODS),
+        pickVariation(`${digest}:location-feature`, FREEFORM_LOCATION_FEATURES),
+      ),
     visibility: "public",
   };
   return { intent: "materialize-location", destinationName: name, candidates: [candidate] };
@@ -381,8 +395,16 @@ export interface FreeformTravelRepository {
     sessionId: string,
     actorId: string,
     text: string,
-    options?: { candidateId?: string },
+    options?: { candidateId?: string; partyActorIds?: readonly string[]; near?: boolean },
   ): FreeformTravelMaterialization;
+  /** Creates a public place next to the actor, with a way each, and moves nobody. Null when it cannot. */
+  introduceFreeformPlace(
+    principalId: string,
+    campaignId: string,
+    sessionId: string,
+    actorId: string,
+    place: { name: string; about: string; near: boolean },
+  ): { locationId: string; name: string } | null;
 }
 
 type PlacementRow = { location_id: string; public_name: string; visibility: "public" | "discovered" | "gm" };
@@ -482,8 +504,10 @@ export function createFreeformTravelRepository(
     sessionId: string,
     actorId: string,
     text: string,
+    extra: { near?: boolean; about?: string } = {},
   ): FreeformTravelClassification {
     return classifyFreeformTravel({
+      ...extra,
       identity,
       text,
       currentLocation: readCurrentLocation(campaignId, sessionId, actorId),
@@ -534,9 +558,13 @@ export function createFreeformTravelRepository(
     const connection = db
       .prepare(
         `SELECT artifact_key,server_resource_id FROM campaign_generation_accepted_artifacts_v52
-      WHERE campaign_id=? AND source_draft_id=? AND artifact_kind='connection' LIMIT 1`,
+      WHERE campaign_id=? AND source_draft_id=? AND artifact_kind='connection' AND artifact_key IN (?,?)`,
       )
-      .get(campaignId, draft.draftId) as { artifact_key: string; server_resource_id: string | null } | undefined;
+      .get(
+        campaignId,
+        draft.draftId,
+        ...["ff-conn-", NEAR_ROUTE_PREFIX].map((prefix) => `${prefix}${digestOf(identity, normalized)}`),
+      ) as { artifact_key: string; server_resource_id: string | null } | undefined;
     if (!location?.server_resource_id || !connection?.server_resource_id) {
       throw new FreeformTravelConflictError("materialized location or connection is unavailable");
     }
@@ -580,6 +608,111 @@ export function createFreeformTravelRepository(
     };
   }
 
+  /** Writes one new place with a way there and back. The caller holds the transaction. */
+  function createPlace(
+    authority: string,
+    campaignId: string,
+    sessionId: string,
+    actorId: string,
+    candidate: FreeformTravelCandidate,
+    digest: string,
+  ) {
+    const draftKey = idempotencyKeySchema.parse(`ff-draft-${digest.slice(0, 48)}`);
+    const applyKey = idempotencyKeySchema.parse(`ff-apply-${digest.slice(0, 48)}`);
+    const campaign = db
+      .prepare("SELECT active_timeline_id,administration_revision FROM campaigns WHERE id=?")
+      .get(campaignId) as { active_timeline_id: string; administration_revision: number } | undefined;
+    if (!campaign) throw new FreeformTravelUnavailableError("campaign is unavailable");
+
+    const returnKey = generatedArtifactKeySchema.parse(
+      `${candidate.connectionKey.startsWith(NEAR_ROUTE_PREFIX) ? `${NEAR_ROUTE_PREFIX}back-` : "ff-back-"}${digest.slice(0, 40)}`,
+    );
+    const content = generatedCampaignContentProviderSchema.parse({
+      locations: [
+        {
+          key: candidate.locationKey,
+          name: candidate.name,
+          description: candidate.description,
+          visibility: "public",
+        },
+      ],
+      connections: [
+        {
+          key: candidate.connectionKey,
+          fromLocationKey: candidate.fromLocationKey,
+          toLocationKey: candidate.locationKey,
+          description: candidate.description,
+          visibility: "public",
+        },
+        // Connections are one-way, so a new place without this would strand whoever goes there.
+        {
+          key: returnKey,
+          fromLocationKey: candidate.locationKey,
+          toLocationKey: candidate.fromLocationKey,
+          description: `The way back from ${candidate.name} to ${candidate.fromLocationName}.`,
+          visibility: "public",
+        },
+      ],
+    });
+    const requestDigest = sha256(
+      canonical({ kind: "freeform-materialize-location", campaignId, sessionId, actorId, candidate }),
+    );
+
+    const baseRevision = ports.getContentRevision(authority, campaignId);
+    if (baseRevision === null) throw new FreeformTravelUnavailableError("generation context is unavailable");
+    const draft = ports.createDraft(authority, {
+      campaignId,
+      timelineId: campaign.active_timeline_id,
+      sessionId,
+      kind: "content-pack",
+      stagedContent: stagedCampaignContentGenerationSchema.parse({
+        kind: "campaign-content",
+        requestDigest,
+        baseContentRevision: baseRevision,
+        dependencyDigests: {},
+        ...content,
+      }),
+      validation: { valid: true, issues: [], validatedAt: now() },
+      expectedCampaignRevision: campaign.administration_revision,
+      idempotencyKey: draftKey,
+    });
+    if (
+      !db
+        .prepare("SELECT 1 FROM campaign_generation_candidate_artifacts_v52 WHERE draft_id=? LIMIT 1")
+        .get(draft.draftId)
+    ) {
+      ports.recordCandidate(draft.draftId, content);
+    }
+    const applied = ports.applyDraft(authority, {
+      draftId: draft.draftId,
+      expectedDraftRevision: draft.revision,
+      expectedCampaignRevision: draft.campaignRevision,
+      idempotencyKey: applyKey,
+      selectedArtifactKeys: [candidate.locationKey, candidate.connectionKey, returnKey],
+    });
+
+    const location = db
+      .prepare(
+        `SELECT server_resource_id FROM campaign_generation_accepted_artifacts_v52
+      WHERE campaign_id=? AND artifact_key=? AND artifact_kind='location'`,
+      )
+      .get(campaignId, candidate.locationKey) as { server_resource_id: string | null } | undefined;
+    const connection = db
+      .prepare(
+        `SELECT server_resource_id FROM campaign_generation_accepted_artifacts_v52
+      WHERE campaign_id=? AND artifact_key=? AND artifact_kind='connection'`,
+      )
+      .get(campaignId, candidate.connectionKey) as { server_resource_id: string | null } | undefined;
+    if (!location?.server_resource_id || !connection?.server_resource_id) {
+      throw new FreeformTravelConflictError("materialized location or connection is unavailable");
+    }
+    return {
+      location: { server_resource_id: location.server_resource_id },
+      connection: { server_resource_id: connection.server_resource_id },
+      applied,
+    };
+  }
+
   return {
     classifyFreeformTravelIntent(principalId, campaignId, sessionId, actorId, text) {
       guard();
@@ -605,7 +738,6 @@ export function createFreeformTravelRepository(
       const digest = sha256(`${identity}:${parsed.normalized}`);
       const candidateId = `ffc-${digest.slice(0, 40)}`;
       const draftKey = idempotencyKeySchema.parse(`ff-draft-${digest.slice(0, 48)}`);
-      const applyKey = idempotencyKeySchema.parse(`ff-apply-${digest.slice(0, 48)}`);
       const travelKey = idempotencyKeySchema.parse(`ff-travel-${digest.slice(0, 48)}`);
       if (options?.candidateId !== undefined && options.candidateId !== candidateId) {
         throw new FreeformTravelConflictError("the chosen candidate is not in the server-authored set");
@@ -629,93 +761,27 @@ export function createFreeformTravelRepository(
           }
 
           // Freshness re-check: only materialize a location the classifier still authorizes.
-          const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text);
+          const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text, {
+            near: options?.near ?? false,
+          });
           if (classification.intent === "none") return { status: "declined" as const, reason: classification.reason };
           const candidate = classification.candidates.find((value) => value.candidateId === candidateId);
           if (!candidate) throw new FreeformTravelConflictError("the chosen candidate is no longer available");
 
-          const campaign = db
-            .prepare("SELECT active_timeline_id,administration_revision FROM campaigns WHERE id=?")
-            .get(campaignId) as { active_timeline_id: string; administration_revision: number } | undefined;
-          if (!campaign) throw new FreeformTravelUnavailableError("campaign is unavailable");
-
-          const content = generatedCampaignContentProviderSchema.parse({
-            locations: [
-              {
-                key: candidate.locationKey,
-                name: candidate.name,
-                description: candidate.description,
-                visibility: "public",
-              },
-            ],
-            connections: [
-              {
-                key: candidate.connectionKey,
-                fromLocationKey: candidate.fromLocationKey,
-                toLocationKey: candidate.locationKey,
-                description: candidate.description,
-                visibility: "public",
-              },
-            ],
-          });
-          const requestDigest = sha256(
-            canonical({ kind: "freeform-materialize-location", campaignId, sessionId, actorId, candidate }),
-          );
-
-          const baseRevision = ports.getContentRevision(authority, campaignId);
-          if (baseRevision === null) throw new FreeformTravelUnavailableError("generation context is unavailable");
-          const draft = ports.createDraft(authority, {
+          const { location, connection, applied } = createPlace(
+            authority,
             campaignId,
-            timelineId: campaign.active_timeline_id,
             sessionId,
-            kind: "content-pack",
-            stagedContent: stagedCampaignContentGenerationSchema.parse({
-              kind: "campaign-content",
-              requestDigest,
-              baseContentRevision: baseRevision,
-              dependencyDigests: {},
-              ...content,
-            }),
-            validation: { valid: true, issues: [], validatedAt: now() },
-            expectedCampaignRevision: campaign.administration_revision,
-            idempotencyKey: draftKey,
-          });
-          if (
-            !db
-              .prepare("SELECT 1 FROM campaign_generation_candidate_artifacts_v52 WHERE draft_id=? LIMIT 1")
-              .get(draft.draftId)
-          ) {
-            ports.recordCandidate(draft.draftId, content);
-          }
-          const applied = ports.applyDraft(authority, {
-            draftId: draft.draftId,
-            expectedDraftRevision: draft.revision,
-            expectedCampaignRevision: draft.campaignRevision,
-            idempotencyKey: applyKey,
-            selectedArtifactKeys: [candidate.locationKey, candidate.connectionKey],
-          });
-
-          const location = db
-            .prepare(
-              `SELECT server_resource_id FROM campaign_generation_accepted_artifacts_v52
-          WHERE campaign_id=? AND artifact_key=? AND artifact_kind='location'`,
-            )
-            .get(campaignId, candidate.locationKey) as { server_resource_id: string | null } | undefined;
-          const connection = db
-            .prepare(
-              `SELECT server_resource_id FROM campaign_generation_accepted_artifacts_v52
-          WHERE campaign_id=? AND artifact_key=? AND artifact_kind='connection'`,
-            )
-            .get(campaignId, candidate.connectionKey) as { server_resource_id: string | null } | undefined;
-          if (!location?.server_resource_id || !connection?.server_resource_id) {
-            throw new FreeformTravelConflictError("materialized location or connection is unavailable");
-          }
+            actorId,
+            candidate,
+            digest,
+          );
           const receipt = db
             .prepare("SELECT receipt_id FROM campaign_content_receipts_v42 WHERE campaign_id=? AND draft_id=?")
-            .get(campaignId, draft.draftId) as { receipt_id: string } | undefined;
+            .get(campaignId, applied.draftId) as { receipt_id: string } | undefined;
           const travel = ports.travelActor(principalId, actorId, {
             connectionId: connection.server_resource_id,
-            partyActorIds: [actorId],
+            partyActorIds: [...(options?.partyActorIds ?? [actorId])],
             expectedRevision: worldRevision(campaignId, sessionId),
             idempotencyKey: travelKey,
           });
@@ -744,6 +810,26 @@ export function createFreeformTravelRepository(
               discoveredAt: discovery.discoveredAt,
             })),
           };
+        })
+        .immediate();
+    },
+
+    introduceFreeformPlace(principalId, campaignId, sessionId, actorId, { name, about, near }) {
+      guard();
+      authorize(principalId, campaignId, actorId);
+      const text = `go to ${name}`;
+      const parsed = parseFreeformTravelDestination(text);
+      const authority = gmAuthorityPrincipal(principalId, campaignId);
+      if (!parsed.ok || !authority) return null;
+      const identity = `${campaignId}:${sessionId}:${actorId}`;
+      const classification = classifyWithContext(identity, campaignId, sessionId, actorId, text, { near, about });
+      if (classification.intent === "none") return null;
+      const digest = sha256(`${identity}:${parsed.normalized}`);
+      return db
+        .transaction(() => {
+          const candidate = classification.candidates[0]!;
+          const { location } = createPlace(authority, campaignId, sessionId, actorId, candidate, digest);
+          return { locationId: location.server_resource_id, name: candidate.name };
         })
         .immediate();
     },

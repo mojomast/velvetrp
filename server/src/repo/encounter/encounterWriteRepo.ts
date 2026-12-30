@@ -1,4 +1,5 @@
 import type DatabaseDriver from "better-sqlite3";
+import { captureAutomaticCheckpoint } from "../campaignAdmin/automaticCheckpoints.js";
 import {
   type CombatActionCommandRequest,
   type CombatActionResolution,
@@ -42,6 +43,8 @@ import { createExecuteCombatEnemyTurn } from "./actionExecution/enemyTurn.js";
 import { createEndCombat } from "./actionExecution/rewards.js";
 import { createExecute } from "./actionExecution/command.js";
 
+import { canonical } from "./actionExecution/shared.js";
+import { stuntExpiry, type Stunt, type StuntResult } from "./stunts.js";
 export type {
   EncounterDependencies,
   EncounterReceipt,
@@ -106,6 +109,12 @@ export interface EncounterWriteRepository {
     principal: string,
     command: EncounterCommand,
   ): EncounterResult<{ encounterId: string; status: string }>;
+  /** Lands a trick whose roll was won: the hero closes in if need be, it takes effect, and their turn ends. */
+  performStunt(
+    principal: string,
+    combatId: string,
+    input: Stunt & { expectedRevision: number; idempotencyKey: string },
+  ): StuntResult;
   useConsumable(principal: string, input: UseConsumableCommandRequest): UseConsumableCommandResult;
   useCombatPower(principal: string, input: CombatPowerRequest): CombatPowerResult;
   getCombatPowerLegalActions(
@@ -164,7 +173,9 @@ export function createEncounterWriteRepository(
       const bundle = db
         .prepare(
           `SELECT campaign_id,reward_bundle_id,recipient_actor_id FROM reward_bundle
-        WHERE encounter_id=? AND reward_bundle_id=? AND recipient_actor_id IN(SELECT actor_id FROM campaign_actor_private_state WHERE controller_principal_id=?)`,
+        WHERE encounter_id=? AND reward_bundle_id=? AND recipient_actor_id IN(SELECT actor_id FROM campaign_actor_private_state WHERE controller_principal_id=?)
+          AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound WHERE rewound.campaign_id=reward_bundle.campaign_id
+            AND rewound.kind='reward-bundle' AND rewound.record_id=reward_bundle.reward_bundle_id)`,
         )
         .get(combatId, rewardBundleId, principal) as any;
       if (!bundle) throw new EncounterUnavailableError("reward bundle unavailable");
@@ -182,6 +193,20 @@ export function createEncounterWriteRepository(
     },
     executeEncounterCommand: execute,
     mutateEncounter: execute,
+    performStunt(principal, combatId, { expectedRevision, idempotencyKey, ...stunt }) {
+      const round = (
+        db.prepare("SELECT round_number round FROM encounter WHERE encounter_id=?").get(combatId) as
+          { round: number } | undefined
+      )?.round;
+      const command = { legalActionId: "end-turn", targetIds: [], choices: [] as [], expectedRevision, idempotencyKey };
+      // Whoever was only run at has not seen the trick yet.
+      const played = stunt.run
+        ? { approach: stunt.targetId }
+        : { stunt: { ...stunt, untilRound: stuntExpiry(round ?? 1) } };
+      const request = canonical({ ...command, ...played });
+      const result = resolveCombatAction(principal, combatId, command, request, stunt) as { stunt?: StuntResult };
+      return result.stunt!;
+    },
     useConsumable(principal, input) {
       deps.assertFactoryMutation();
       return executeUseConsumable(db, deps, principal, input);
@@ -191,7 +216,25 @@ export function createEncounterWriteRepository(
       return executeCombatPower(db, deps, principal, input);
     },
     initiateCombatFromTarget(principal, input) {
-      return executeInitiateCombatFromTarget(db, deps, { ...input, principalId: principal });
+      // The automatic checkpoint commits or rolls back with the fight it precedes.
+      return db
+        .transaction(() => {
+          try {
+            db.transaction(() =>
+              captureAutomaticCheckpoint(db, deps, {
+                campaignId: input.campaignId,
+                sessionId: input.sessionId,
+                actorId: input.actorId,
+                reason: "fight",
+                key: input.idempotencyKey ?? deps.ids.nextId(),
+              }),
+            )();
+          } catch {
+            // Best effort: a missed checkpoint never stops a fight from starting.
+          }
+          return executeInitiateCombatFromTarget(db, deps, { ...input, principalId: principal });
+        })
+        .immediate();
     },
     getCombatPowerLegalActions(principal, combatId) {
       const actions = buildCombatPowerLegalActions(db, principal, combatId);

@@ -672,7 +672,7 @@ export function createAdventurePowerRestRepository(
             bound?.action_kind === "combat-consumable" || bound?.action_kind === "combat-power"
               ? baseScope(db, principal, turnId)
               : scope(db, principal, turnId);
-          if (!bound || !current || !bound.requires_confirmation || bound.decision !== "approved")
+          if (!bound || !current || (bound.requires_confirmation && bound.decision !== "approved"))
             throw new Error("adventure action proposal is not executable");
           const storedArguments = JSON.parse(bound.arguments_json);
           const selection = adventurePowerRestSelectionSchema.parse({

@@ -19,6 +19,7 @@ import { actorIdSchema } from "./rpg-characters.js";
 import { diceRollResultSchema } from "./rpg-dice.js";
 import { inventoryEntryIdSchema } from "./inventory.js";
 import { mapPointSchema } from "./tactical-map.js";
+import { actorConditionSchema } from "./world-effects.js";
 
 export const encounterNameSchema = z.string().trim().min(1).max(200);
 
@@ -215,6 +216,8 @@ export const combatantStateSchema = z.discriminatedUnion("kind", [
       maximumHitPoints: z.number().int().min(1).max(1_000_000),
       temporaryHitPoints: z.number().int().min(0).max(1_000_000).optional(),
       conditions: z.array(combatConditionPublicSchema).max(10).optional(),
+      /** Lasting trouble from the story that weighs on this hero's fighting. */
+      storyConditions: z.array(actorConditionSchema).max(actorConditionSchema.options.length).optional(),
       markers: z
         .array(z.enum(["helped", "hidden"]))
         .max(2)
@@ -360,6 +363,8 @@ export const combatStateSchema = z
     turnEconomy: combatTurnEconomySchema.nullable().optional(),
     reactionAvailability: z.array(combatReactionAvailabilitySchema).max(128).optional(),
     readyActions: z.array(combatReadyActionSchema).max(128).optional(),
+    /** What the fight is about and how far it has come, in words; absent in a plain fight. */
+    goal: z.string().min(1).max(160).optional(),
     revision: revisionSchema,
   })
   .strict()
@@ -478,6 +483,8 @@ export const combatReadResponseSchema = z
     turnEconomy: combatTurnEconomySchema.nullable().optional(),
     reactionAvailability: z.array(combatReactionAvailabilitySchema).max(128).optional(),
     readyActions: z.array(combatReadyActionSchema).max(128).optional(),
+    /** What the fight is about and how far it has come, in words; absent in a plain fight. */
+    goal: z.string().min(1).max(160).optional(),
     revision: revisionSchema,
   })
   .strict()
@@ -617,7 +624,7 @@ export const combatActionOutcomeSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("damage"),
       targetId: resourceIdSchema,
-      damageType: z.enum(["physical", "bludgeoning", "piercing", "slashing"]),
+      damageType: damageTypeSchema,
       requested: z.number().int().min(0).max(1_000_000),
       applied: z.number().int().min(0).max(1_000_000),
       adjustment: z.enum(["none", "resistance", "vulnerability", "immunity"]).optional(),

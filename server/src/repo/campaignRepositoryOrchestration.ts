@@ -101,6 +101,7 @@ import {
 } from "./observations/agentObservationRepo.js";
 import { createAgentObservationReadRepository } from "./observations/agentObservationReadRepo.js";
 import { createCampaignGenerationRepository } from "./campaignGenerationRepo.js";
+import type { SceneOf } from "./worldState/worldEffects.js";
 import { createFreeformTravelRepository } from "./freeform/freeformTravelRepo.js";
 import { createFreeformNpcRepository } from "./freeform/freeformNpcRepo.js";
 import { createFreeformLoreRepository } from "./freeform/freeformLoreRepo.js";
@@ -871,6 +872,7 @@ function createRepositoryComposition<T>(
     db,
     dependencies,
     inventoryRepository,
+    rawActorResourceRepository,
     m15Guard,
   );
   const adventureCommerceRepository = createAdventureCommerceRepository(db, dependencies, economyRepository, m15Guard);
@@ -901,7 +903,45 @@ function createRepositoryComposition<T>(
     encounterRepository,
     () => assertOpen(),
   );
-  const worldRepository = createWorldRepository(db, dependencies, () => {
+  const worldDependencies = {
+    ...dependencies,
+    // Resolved when a ruling travels, long after the freeform repository below exists.
+    travelToNewPlace: (
+      principalId: string,
+      input: {
+        campaignId: string;
+        sessionId: string;
+        actorId: string;
+        partyActorIds: string[];
+        destination: string;
+        near: boolean;
+      },
+    ) => {
+      const made = freeformTravelRepository.materializeFreeformTravel(
+        principalId,
+        input.campaignId,
+        input.sessionId,
+        input.actorId,
+        `go to ${input.destination}`,
+        { partyActorIds: input.partyActorIds, near: input.near },
+      );
+      return made.status === "materialized" ? { name: made.candidate.name } : null;
+    },
+    introducePlace: (
+      principalId: string,
+      { campaignId, sessionId, actorId, ...place }: SceneOf & { name: string; about: string; near: boolean },
+    ) => freeformTravelRepository.introduceFreeformPlace(principalId, campaignId, sessionId, actorId, place),
+    introduceNpc: (
+      principalId: string,
+      { campaignId, sessionId, actorId, ...named }: SceneOf & { name: string; about: string },
+    ) => {
+      const made = freeformNpcRepository.materializeFreeformNpc(principalId, campaignId, sessionId, actorId, "", {
+        named,
+      });
+      return made.status === "materialized" ? { npcId: made.npcId, name: made.candidate.name } : null;
+    },
+  };
+  const worldRepository = createWorldRepository(db, worldDependencies, () => {
     assertOpen();
     if (transactionDepth > 0) throw new Error("world operation cannot run inside a repository transaction");
   });
@@ -913,6 +953,7 @@ function createRepositoryComposition<T>(
       if (transactionDepth > 0) throw new Error("M2.10 quest operation cannot run inside a repository transaction");
     },
     dependencies,
+    rawCharacterProgressionRepository,
   );
   const questRepository = new Proxy(rawQuestRepository, {
     get(target, property, receiver) {
@@ -1194,6 +1235,8 @@ function createRepositoryComposition<T>(
                     turn,
                     command,
                   ) ?? adventurePowerRestRepository.getAdventurePowerRestNarrationReceipt(principal, turn, command)),
+    getAttemptPublicReceipt: (principal, campaign, command) =>
+      worldRepository.getAttemptPublicReceipt(principal, campaign, command),
     getMechanicReceipt: (principal, campaign, command) => {
       const receipt = campaignEventReadRepository.getCommandReceipt(principal, campaign, command);
       return receipt ? receipt.events.map((event) => ({ type: event.type, data: event.data })) : null;

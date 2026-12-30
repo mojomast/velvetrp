@@ -1,3 +1,5 @@
+import type { CombatMove } from "../combatReach.js";
+
 export type CombatActionPlan = {
   legalActionId: string;
   kind:
@@ -20,6 +22,8 @@ export type CombatActionPlan = {
   cost: "action" | null;
   attackType?: "melee" | "ranged" | "thrown";
   targetEvidence?: RangedTargetEvidence[];
+  /** The step that brings each target within reach. Server-side only; never part of the public action. */
+  moves?: ReadonlyMap<string, CombatMove>;
 };
 
 export type RangedTargetEvidence = Readonly<{

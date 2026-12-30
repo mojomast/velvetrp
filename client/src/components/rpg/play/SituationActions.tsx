@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CombatLegalAction, CombatReadResponse, EncounterPublic } from "@velvet/contracts";
+import { chaseLabel, isThrownAttack } from "../combat/combatActionLabels";
 import { useActiveCombat } from "./useActiveCombat";
 import "./situationActions.css";
 
@@ -136,23 +137,28 @@ export function SituationActions({
             className="ghost"
             key={`${action.legalActionId}:${targetId}`}
             disabled={disabled}
-            onClick={() => onInsert(declarationFor(kind, target))}
+            onClick={() =>
+              onInsert(
+                isThrownAttack(action) && target ? `I throw my weapon at ${target}.` : declarationFor(kind, target),
+              )
+            }
           >
-            {actionLabel[kind]}
+            {isThrownAttack(action) ? "Throw weapon" : actionLabel[kind]}
             {target ? `: ${target}` : ""}
           </button>
         );
       });
     }
+    const chase = chaseLabel(action, labels);
     return [
       <button
         type="button"
         className="ghost"
         key={action.legalActionId}
         disabled={disabled}
-        onClick={() => onInsert(declarationFor(kind, null))}
+        onClick={() => onInsert(chase ? `I ${chase[0]!.toLowerCase()}${chase.slice(1)}.` : declarationFor(kind, null))}
       >
-        {actionLabel[kind]}
+        {chase ?? actionLabel[kind]}
       </button>,
     ];
   });

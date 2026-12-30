@@ -5,6 +5,8 @@ import {
   adventureInventoryPublicReceiptSchema,
   adventureInventorySelectionSchema,
   canonicalAgentJson,
+  deriveUseConsumableEffectPlan,
+  itemCatalogDefinitionSchema,
   resourceIdSchema,
   utcIsoTimestampSchema,
   type AdventureInventoryCandidate,
@@ -12,6 +14,11 @@ import {
 } from "@velvet/contracts";
 import type { ActorScopedInventoryCommand, InventoryRepository } from "./inventoryRepo.js";
 import { getM15ActorRevision, m15Authorized, type M15Dependencies } from "./actorResourceRepo.js";
+import type { ActorResourceWriteRepository } from "./actorResource/actorResourceWriteRepo.js";
+import { inventoryRows } from "./encounter/useConsumableRuntime.js";
+import { actorHasActiveEncounter } from "./encounter/activeEncounterPolicy.js";
+import { evaluateDiceExpression } from "../dice.js";
+import type { RandomNumberGenerator } from "../runtime.js";
 import { exactPairParameters, stripCandidateLabels } from "../agent/providerCandidateProjection.js";
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -35,6 +42,8 @@ export interface AdventureInventoryRepository {
     turnId: string,
     proposalId: string,
   ): { commandId: string; receipt: AdventureInventoryPublicReceipt };
+  /** Server-derived healing of a consume candidate (for example "2d4+2"), or null when it has no supported effect. */
+  getAdventureInventoryConsumeHealing(principalId: string, turnId: string, candidateId: string): string | null;
   getAdventureInventoryPublicReceipt(
     principalId: string,
     campaignId: string,
@@ -60,6 +69,55 @@ function turnScope(db: DatabaseDriver.Database, principalId: string, turnId: str
     .get(principalId, turnId, principalId) as Omit<Turn, "revision"> | undefined;
   if (!row || !m15Authorized(db, principalId, row.campaignId, row.actorId)) return null;
   return { ...row, revision: getM15ActorRevision(db, row.campaignId, row.actorId) };
+}
+
+type ConsumeHealing = { dice: string[]; flat: number; label: string };
+
+/**
+ * The healing an out-of-combat consume settles, read from the pinned catalog definition with the combat
+ * consumable parser. Only purely restorative items qualify; anything else stays a no-effect removal.
+ */
+function consumeHealing(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  actorId: string,
+  entryId: string,
+): ConsumeHealing | null {
+  const entry = inventoryRows(db, campaignId, actorId).find((row) => row.entry_id === entryId);
+  if (!entry) return null;
+  let definition: unknown;
+  try {
+    definition = JSON.parse(entry.definition_json);
+  } catch {
+    return null;
+  }
+  const item = itemCatalogDefinitionSchema.safeParse(definition);
+  if (!item.success) return null;
+  const plan = deriveUseConsumableEffectPlan(item.data, {
+    kind: "item",
+    packId: entry.item_pack_id,
+    packVersion: entry.item_pack_version,
+    definitionId: entry.item_definition_id,
+  });
+  if (!plan) return null;
+  const dice: string[] = [];
+  let flat = 0;
+  for (const { effect } of plan.effects) {
+    if (effect.kind === "healing")
+      dice.push(
+        `${effect.dice.count}d${effect.dice.sides}${effect.dice.modifier === 0 ? "" : `+${effect.dice.modifier}`}`,
+      );
+    else if (effect.kind === "resource" && effect.resource === "health" && effect.amount > 0) flat += effect.amount;
+    else return null;
+  }
+  if (!readHealth(db, campaignId, actorId)) return null;
+  return { dice, flat, label: [...dice, ...(flat ? [String(flat)] : [])].join(" + ") };
+}
+
+function readHealth(db: DatabaseDriver.Database, campaignId: string, actorId: string) {
+  return db
+    .prepare("SELECT current,max FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=? AND name='health'")
+    .get(campaignId, actorId) as { current: number; max: number } | undefined;
 }
 
 function publicItem(
@@ -177,7 +235,14 @@ function specs(
       },
       plan: { kind: "drop", entryId: row.entry_id, item: reference, quantity },
     } as any);
-    if (item.category === "consumable")
+    // In an active encounter health belongs to combat, so a healing item is only usable through the combat lane.
+    if (
+      item.category === "consumable" &&
+      !(
+        actorHasActiveEncounter(db, scope.campaignId, scope.actorId) &&
+        consumeHealing(db, scope.campaignId, scope.actorId, row.entry_id)
+      )
+    )
       output.push({
         public: {
           itemLabel: item.label,
@@ -276,10 +341,28 @@ function advertisedCandidatesBindToBatch(requestProjection: any, durableProjecti
   return true;
 }
 
+/** The confirmation policy's server-derived healing for a stored consume candidate. */
+export function readConsumeCandidateHealing(
+  db: DatabaseDriver.Database,
+  turnId: string,
+  candidateId: string,
+): string | null {
+  const row = db
+    .prepare(
+      `SELECT campaign_id,actor_id,private_command_json FROM adventure_inventory_candidates_v55
+    WHERE candidate_id=? AND turn_id=? AND action='consume'`,
+    )
+    .get(candidateId, turnId) as { campaign_id: string; actor_id: string; private_command_json: string } | undefined;
+  if (!row) return null;
+  const plan = JSON.parse(row.private_command_json) as { entryId: string };
+  return consumeHealing(db, row.campaign_id, row.actor_id, plan.entryId)?.label ?? null;
+}
+
 export function createAdventureInventoryRepository(
   db: DatabaseDriver.Database,
-  deps: M15Dependencies,
+  deps: M15Dependencies & { rng: RandomNumberGenerator },
   inventory: InventoryRepository,
+  resources: Pick<ActorResourceWriteRepository, "changeActorResourceForActor">,
   guard: () => void,
 ): AdventureInventoryRepository {
   const verify = (row: any) => {
@@ -518,12 +601,36 @@ export function createAdventureInventoryRepository(
             )
           )
             throw new Error("adventure inventory candidate is stale or tampered");
+          // Read before the removal, which may delete the entry. Replays return above and never reroll.
+          const healing =
+            binding.action === "consume"
+              ? consumeHealing(db, scope.campaignId, scope.actorId, value.plan.entryId)
+              : null;
           const result = inventory.mutateInventoryForActor(principal, scope.campaignId, scope.actorId, {
             ...value.plan,
             expectedRevision: scope.revision,
             idempotencyKey: binding.execution_idempotency_key,
           });
+          let healed: AdventureInventoryPublicReceipt["healing"];
+          if (healing) {
+            const health = readHealth(db, scope.campaignId, scope.actorId)!;
+            const rolled = healing.dice.reduce(
+              (total, expression) => total + Math.max(0, evaluateDiceExpression(expression, deps.rng).total),
+              healing.flat,
+            );
+            const applied = Math.max(0, Math.min(health.max - health.current, rolled));
+            if (applied > 0)
+              resources.changeActorResourceForActor(principal, scope.campaignId, scope.actorId, {
+                kind: "change",
+                resourceName: "health",
+                amount: applied,
+                expectedRevision: result.receipt.revisionAfter,
+                idempotencyKey: `consume-heal:${sha(binding.execution_idempotency_key).slice(0, 48)}`,
+              });
+            healed = { rolled, applied, healthBefore: health.current, healthAfter: health.current + applied };
+          }
           const receipt = adventureInventoryPublicReceiptSchema.parse({
+            ...(healed ? { healing: healed } : {}),
             itemLabel: binding.item_label,
             action: binding.action,
             quantity: binding.quantity,
@@ -563,6 +670,13 @@ export function createAdventureInventoryRepository(
           return { commandId: result.receipt.commandId, receipt };
         })
         .immediate();
+    },
+    getAdventureInventoryConsumeHealing(principalInput, turnInput, candidateInput) {
+      guard();
+      const principal = resourceIdSchema.parse(principalInput),
+        turnId = resourceIdSchema.parse(turnInput),
+        candidateId = resourceIdSchema.parse(candidateInput);
+      return turnScope(db, principal, turnId) ? readConsumeCandidateHealing(db, turnId, candidateId) : null;
     },
     getAdventureInventoryPublicReceipt(principalInput, campaignInput, commandInput) {
       const principal = resourceIdSchema.parse(principalInput),

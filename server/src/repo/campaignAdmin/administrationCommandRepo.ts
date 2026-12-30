@@ -28,6 +28,7 @@ import type { AdministrationAuthority } from "./administrationAccessRepo.js";
 import { createCampaignCheckpointRepo } from "./campaignCheckpointRepo.js";
 import { createCampaignRecapRepo } from "./campaignRecapRepo.js";
 import { hasAttachedRunningNpcPresence } from "../world/npcPresenceRepo.js";
+import { hasWorldSessionHistory, WORLD_HISTORY_DETACH_MESSAGE } from "../worldState/worldSessionHistory.js";
 
 type MutationResult<T> = { value: T; receipt: CampaignAdministrationReceipt };
 interface NewContext {
@@ -86,6 +87,7 @@ function mutation<T>(
   apply: (context: NewContext) => T,
   retry: (commandId: string, stored: unknown) => T,
   beforeCreate?: () => void,
+  options: { allowGm?: boolean } = {},
 ): MutationResult<T> {
   const { db, nextId, now, getAuthority, errors } = deps;
   const actor = resourceIdSchema.parse(actorRaw),
@@ -96,7 +98,8 @@ function mutation<T>(
   return db
     .transaction(() => {
       const auth = getAuthority(actor, campaignId);
-      if (!auth || auth.role !== "owner" || auth.ownerId !== actor) throw errors.forbidden();
+      const owner = auth?.role === "owner" && auth.ownerId === actor;
+      if (!auth || !(owner || (options.allowGm && auth.role === "gm"))) throw errors.forbidden();
       const old = db
         .prepare(
           `SELECT c.command_id,c.type,c.expected_revision,c.payload,c.created_at,
@@ -232,6 +235,7 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
     apply: (context: NewContext) => T,
     retry: (commandId: string, stored: unknown) => T,
     beforeCreate?: () => void,
+    options?: { allowGm?: boolean },
   ): MutationResult<T> => {
     assertCanMutate();
     return mutation(
@@ -245,6 +249,7 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
       apply,
       retry,
       beforeCreate,
+      options,
     );
   };
   const transitions: Record<string, readonly string[]> = {
@@ -494,10 +499,11 @@ export function createAdministrationCommandRepo(deps: AdministrationCommandDepen
           if (hasAttachedRunningNpcPresence(db, campaignId, input.sessionId)) {
             throw conflict("running room with present NPCs cannot be detached");
           }
+          if (hasWorldSessionHistory(db, campaignId, input.sessionId)) throw conflict(WORLD_HISTORY_DETACH_MESSAGE);
         },
       );
     },
-    ...createCampaignCheckpointRepo({ db, nextId, runMutation, conflict, checkpoint, timeline, getAuthority }),
+    ...createCampaignCheckpointRepo({ db, nextId, now, runMutation, conflict, checkpoint, timeline, getAuthority }),
     ...createCampaignRecapRepo({ db, nextId, runMutation, conflict, recap, getAuthority }),
   };
 }

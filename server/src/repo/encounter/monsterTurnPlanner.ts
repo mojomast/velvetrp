@@ -1,8 +1,10 @@
 import type DatabaseDriver from "better-sqlite3";
 import { abilityCatalogDefinitionSchema, enemyTemplateCatalogDefinitionSchema } from "@velvet/contracts";
 import type { MonsterAttackStep } from "../../rulesets/dnd5e/monsters.js";
+import { attacksInHand } from "./stunts.js";
 import { actionBlockingConditions, conditionsFor, mayAttackTarget } from "./combatConditionRuntime.js";
 import { EncounterConflictError } from "./encounterErrors.js";
+import { enemyTemperament, isAutonomousCampaign, rankTargets, type EnemyTemperament } from "./enemyTactics.js";
 import { monsterActionPlanFromContent, type PinnedAbilityDefinition } from "./monster/content.js";
 
 export type MonsterTurnPlan = Readonly<{
@@ -11,14 +13,22 @@ export type MonsterTurnPlan = Readonly<{
   /** Ordered executable attacks: the SRD multiattack sequence, a single attack, or empty for a save-only action. */
   sequence: readonly MonsterAttackStep[];
   target: any | null;
+  /** Every legal target, the preferred one first. */
+  ranked: readonly any[];
   attackRollCount: 1 | 2;
   knockdown: boolean;
   legalActionId: string;
   actionEvidence: readonly string[];
+  temperament: EnemyTemperament;
+  autonomous: boolean;
+  /** An incapacitating condition forbids any action this turn. */
+  blocked: boolean;
+  /** A multiattack ends once this target is down, rather than striking it again. */
+  stopWhenDown: boolean;
 }>;
 
 export type MonsterBehavior = Readonly<{
-  targetPriority: "lowest-hit-points" | "first-legal";
+  temperament: EnemyTemperament;
   packTactics: boolean;
   knockdown: boolean;
   nimbleEscape: boolean;
@@ -31,13 +41,13 @@ const traitRefs: Record<string, readonly string[]> = {
 
 /** Traits are limited to mechanics represented by the encounter runtime. */
 export function monsterBehavior(definitionId: string): MonsterBehavior {
-  if (definitionId.endsWith(":wolf"))
-    return { targetPriority: "lowest-hit-points", packTactics: true, knockdown: true, nimbleEscape: false };
-  if (definitionId.endsWith(":goblin"))
-    return { targetPriority: "lowest-hit-points", packTactics: false, knockdown: false, nimbleEscape: true };
-  if (definitionId.endsWith(":bandit"))
-    return { targetPriority: "lowest-hit-points", packTactics: false, knockdown: false, nimbleEscape: false };
-  return { targetPriority: "first-legal", packTactics: false, knockdown: false, nimbleEscape: false };
+  const wolf = definitionId.endsWith(":wolf");
+  return {
+    temperament: enemyTemperament(definitionId),
+    packTactics: wolf,
+    knockdown: wolf,
+    nimbleEscape: definitionId.endsWith(":goblin"),
+  };
 }
 
 type Provenance = { pack_id: string; pack_version: string; definition_id: string; definition_json: string };
@@ -152,6 +162,19 @@ function attackSequence(
   return Object.freeze([]);
 }
 
+/** Every attack in a stat block's turn, as if it still held its weapons. */
+export const monsterAttackSequence = (db: DatabaseDriver.Database, encounterId: string, combatantId: string) =>
+  attackSequence(db, pinnedEnemy(db, encounterId, combatantId));
+
+/** The attack a stat block makes when it gets just one, such as a reaction. */
+export function primaryAttackStep(
+  db: DatabaseDriver.Database,
+  encounterId: string,
+  combatantId: string,
+): MonsterAttackStep | null {
+  return attacksInHand(db, encounterId, combatantId, monsterAttackSequence(db, encounterId, combatantId))[0] ?? null;
+}
+
 /** Selects only targets that the combat model can legally attack. No caller input participates. */
 export function planMonsterTurn(
   db: DatabaseDriver.Database,
@@ -161,7 +184,7 @@ export function planMonsterTurn(
 ): MonsterTurnPlan {
   const enemy = pinnedEnemy(db, encounterId, current.combatant_id);
   const ability = abilityFor(db, enemy);
-  const sequence = attackSequence(db, enemy);
+  const sequence = attacksInHand(db, encounterId, current.combatant_id, attackSequence(db, enemy));
   const behavior = monsterBehavior(enemy.reference.definitionId);
   const blocked = [...actionBlockingConditions].some((condition) =>
     conditionsFor(db, encounterId, current.combatant_id, round).has(condition),
@@ -172,42 +195,39 @@ export function planMonsterTurn(
       : behavior.packTactics && hasPinnedTraits(enemy, "wolf")
         ? ["wolf:pack-tactics", "wolf:knockdown-on-hit"]
         : [];
-  if (blocked)
-    return {
-      enemy,
-      ability,
-      sequence,
-      target: null,
-      attackRollCount: 1,
-      knockdown: false,
-      legalActionId: "end-turn",
-      actionEvidence: evidence,
-    };
+  const autonomous = isAutonomousCampaign(db, current.campaign_id);
+  const idle = {
+    enemy,
+    ability,
+    sequence,
+    target: null,
+    ranked: [] as readonly any[],
+    attackRollCount: 1 as const,
+    knockdown: false,
+    legalActionId: "end-turn",
+    actionEvidence: evidence,
+    temperament: behavior.temperament,
+    autonomous,
+    blocked,
+    stopWhenDown: false,
+  };
+  if (blocked) return idle;
 
-  const order =
-    behavior.targetPriority === "lowest-hit-points"
-      ? "CASE status WHEN 'active' THEN 0 ELSE 1 END, hit_points, combatant_id"
-      : "combatant_id";
-  const targets = db
-    .prepare(
-      `SELECT * FROM combatant WHERE encounter_id=?
-    AND status IN ('active','unconscious','stable') AND team<>? AND actor_id IS NOT NULL
-    ORDER BY ${order}`,
-    )
-    .all(encounterId, current.team) as any[];
-  const target =
-    targets.find((value) => mayAttackTarget(db, encounterId, current.combatant_id, value.combatant_id, round)) ?? null;
-  if (!target)
-    return {
-      enemy,
-      ability,
-      sequence,
-      target: null,
-      attackRollCount: 1,
-      knockdown: false,
-      legalActionId: "end-turn",
-      actionEvidence: evidence,
-    };
+  const legal = (
+    db
+      .prepare(
+        `SELECT * FROM combatant WHERE encounter_id=?
+    AND status IN ('active','unconscious','stable') AND team<>? AND (actor_id IS NOT NULL OR ?) ORDER BY combatant_id`,
+      )
+      // Stat blocks fight on both sides only where recruited people may join the party.
+      .all(encounterId, current.team, autonomous ? 1 : 0) as any[]
+  ).filter((value) => mayAttackTarget(db, encounterId, current.combatant_id, value.combatant_id, round));
+  // The fallen are never chosen while someone still stands, and an autonomous enemy leaves them be.
+  const standing = legal.filter((value) => value.status === "active");
+  const candidates = standing.length > 0 || autonomous ? standing : legal;
+  const ranked = rankTargets(db, encounterId, current, behavior.temperament, sequence, candidates),
+    target = ranked[0] ?? null;
+  if (!target) return idle;
 
   const allies = (
     db
@@ -216,10 +236,10 @@ export function planMonsterTurn(
   ).count;
   const wolfTraitsPinned = hasPinnedTraits(enemy, "wolf");
   return {
-    enemy,
-    ability,
-    sequence,
+    ...idle,
+    stopWhenDown: autonomous || standing.length > 1,
     target,
+    ranked,
     attackRollCount: behavior.packTactics && wolfTraitsPinned && allies > 1 ? 2 : 1,
     knockdown: behavior.knockdown && wolfTraitsPinned,
     legalActionId: behavior.knockdown && wolfTraitsPinned ? "attack:wolf:knockdown" : "attack:basic",

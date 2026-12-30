@@ -201,6 +201,16 @@ export const forkCampaignTimelineInputSchema = z
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
+/** Rewinding takes the same request as forking, but also sets the world back. */
+export const restoreCampaignCheckpointInputSchema = forkCampaignTimelineInputSchema;
+export const campaignCheckpointRestoreSchema = z
+  .object({
+    checkpointId: resourceIdSchema,
+    timeline: campaignTimelineHistorySchema,
+    restored: z.array(z.string().min(1).max(200)).max(32),
+    notRestored: z.array(z.string().min(1).max(300)).max(32),
+  })
+  .strict();
 
 export const campaignRecapSchema = z
   .object({
@@ -478,6 +488,8 @@ export type CampaignCheckpoint = z.infer<typeof campaignCheckpointSchema>;
 export type CreateCampaignCheckpointInput = z.infer<typeof createCampaignCheckpointInputSchema>;
 export type CampaignTimelineHistory = z.infer<typeof campaignTimelineHistorySchema>;
 export type ForkCampaignTimelineInput = z.infer<typeof forkCampaignTimelineInputSchema>;
+export type RestoreCampaignCheckpointInput = z.infer<typeof restoreCampaignCheckpointInputSchema>;
+export type CampaignCheckpointRestore = z.infer<typeof campaignCheckpointRestoreSchema>;
 export type CampaignRecap = z.infer<typeof campaignRecapSchema>;
 export type CreateCampaignRecapInput = z.infer<typeof createCampaignRecapInputSchema>;
 export type CampaignTransferPackage = z.infer<typeof campaignTransferPackageSchema>;

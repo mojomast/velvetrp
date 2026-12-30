@@ -267,4 +267,47 @@ describe("CampaignConversation", () => {
     expect(prefill).toHaveBeenCalledTimes(1);
     expect(prefill).toHaveBeenCalledWith("Travel: Lantern Quay → Keeper House");
   });
+
+  it("shows the growing preview silently and swaps in the announced final text", () => {
+    const started = { type: "turn_started", sequence: 0, timestamp: at, payload: { turn } };
+    const preview = (sequence: number, text: string) => ({
+      type: "narration_preview",
+      sequence,
+      timestamp: at,
+      payload: { text },
+    });
+    const view = (events: unknown[]) => (
+      <CampaignConversation
+        transcript={[]}
+        transcriptState="ready"
+        legacyMessages={[]}
+        legacyParticipants={[]}
+        current={null}
+        liveEvents={events as AdventureTurnStreamEvent[]}
+        actorNames={new Map()}
+        onPrefillChoice={vi.fn()}
+        canPrefill
+      />
+    );
+    const { rerender } = render(view([started, preview(1, "The gate groans.")]));
+    rerender(view([started, preview(1, "The gate groans."), preview(2, "The gate groans. It opens.")]));
+    const growing = screen.getByText("The gate groans. It opens.").closest("[aria-live]")!;
+    expect(growing.getAttribute("aria-live")).toBe("off");
+    expect(screen.getByText("Still writing...")).toBeTruthy();
+    expect(screen.queryByText("The gate groans.")).toBeNull();
+
+    rerender(
+      view([
+        started,
+        preview(1, "The gate groans."),
+        { type: "narration_delta", sequence: 2, timestamp: at, payload: { text: "The gate holds fast." } },
+      ]),
+    );
+    const final = screen.getByText("The gate holds fast.");
+    // The nearest live region is the polite log itself, and the node is new rather than the silent one.
+    expect(final.closest("[aria-live]")).toBe(screen.getByRole("log"));
+    expect(growing.isConnected).toBe(false);
+    expect(screen.queryByText("Still writing...")).toBeNull();
+    expect(screen.queryByText(/The gate groans/)).toBeNull();
+  });
 });

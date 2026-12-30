@@ -887,3 +887,46 @@ describe("campaign agent context repository", () => {
     repo.close();
   });
 });
+
+describe("world status in agent context lines", () => {
+  it("drops a dead NPC from the present cast and labels a damaged location", async () => {
+    const f = await roleFixture();
+    f.repo.mutateNpcPresence("local-owner", {
+      campaignId: f.campaignId,
+      sessionId: f.sessionId,
+      npcId: f.npcId,
+      expectedRevision: 0,
+      idempotencyKey: "status-present",
+      mutation: { kind: "place", locationId: "public-place" },
+    });
+    const moved = new DatabaseDriver(dbPath());
+    moved
+      .prepare("DELETE FROM campaign_actor_locations_v28 WHERE campaign_id=? AND actor_id=? AND session_id=?")
+      .run(f.campaignId, f.actorId, f.sessionId);
+    moved
+      .prepare("INSERT INTO campaign_actor_locations_v28 VALUES(?,?,?,?,0,?)")
+      .run(f.campaignId, f.actorId, "public-place", f.sessionId, at);
+    moved.close();
+    const dm = () => f.repo.getCampaignAgentContextSnapshot("local-owner", f.campaignId, f.sessionId, { kind: "dm" })!;
+    expect(dm().visibleCast).toContain("Marrow at PUBLIC_LOCATION.");
+    expect(dm().visibleWorld).toContain("PUBLIC_LOCATION");
+
+    const statuses = new DatabaseDriver(dbPath());
+    statuses.pragma("foreign_keys=OFF"); // the status command row is not needed for this read-side check
+    statuses
+      .prepare("INSERT INTO world_entity_status VALUES(?,'npc',?,'dead','status-test',?)")
+      .run(f.campaignId, f.npcId, at);
+    statuses
+      .prepare("INSERT INTO world_entity_status VALUES(?,'location','public-place','damaged','status-test',?)")
+      .run(f.campaignId, at);
+    statuses.close();
+    expect(dm().visibleCast.join(" ")).not.toContain("Marrow");
+    expect(dm().visibleWorld).toContain("PUBLIC_LOCATION (damaged)");
+    expect(dm().visibleWorld).not.toContain("PUBLIC_LOCATION");
+    const player = f.repo.getCampaignAgentContextSnapshot("player", f.campaignId, f.sessionId, {
+      kind: "player",
+      actorId: f.actorId,
+    })!;
+    expect(player.visibleCast.join(" ")).not.toContain("Marrow");
+  });
+});

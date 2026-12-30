@@ -51,6 +51,7 @@
  */
 import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -1804,7 +1805,7 @@ export function renderComparisonReport(view: ComparisonView): string {
   lines.push("```bash");
   lines.push(`npx tsx ${SCRIPT} --out ${view.out}`);
   lines.push("# live paired run (owner-approved budget; both variants, interleaved per case):");
-  lines.push("set -a; . /tmp/opencode/jev/jev.env; set +a   # TYPESAFE_API_KEY");
+  lines.push(`set -a; . ${path.join(tmpdir(), "opencode", "jev", "jev.env")}; set +a   # TYPESAFE_API_KEY`);
   lines.push(
     `npx tsx ${SCRIPT} --live --max-calls ${live ? live.maxCalls : LIVE_CALL_CAP} --repeat ${live ? live.repeats : 1}`,
   );

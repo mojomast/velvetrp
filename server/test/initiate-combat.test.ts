@@ -394,3 +394,96 @@ describe("initiateCombatFromTarget", () => {
     ).toEqual({ count: 1 });
   });
 });
+
+describe("prepared encounters and co-location", () => {
+  it("leaves a prepared encounter untouched and startable after the improvised one", async () => {
+    const f = await fixture();
+    try {
+      const prepared = f.repo.createEncounter(OWNER, f.campaign.id, {
+        sessionId: f.session.id,
+        name: "Prepared ambush",
+        combatants: [
+          { kind: "actor", actorId: f.hero.actorId, team: "allies" },
+          { kind: "enemy", template: enemyTemplate(CULTIST).reference as any, team: "enemies" },
+        ],
+        idempotencyKey: "initiate-prepared",
+      }).encounter;
+      const result = initiateCombatFromTarget(f.db, f.deps, input(f));
+      expect(result.encounterId).not.toBe(prepared.encounterId);
+      expect(f.db.prepare("SELECT status FROM encounter WHERE encounter_id=?").get(prepared.encounterId)).toEqual({
+        status: "preparing",
+      });
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("offers only co-located, visible targets and keeps untracked ones", async () => {
+    const f = await fixture();
+    try {
+      const names = () =>
+        f.repo
+          .listCombatInitiationCandidates(OWNER, f.campaign.id, f.session.id, f.hero.actorId)
+          .map((c) => c.name)
+          .sort();
+      expect(names()).toEqual(["Bram the Bold", "Gate Watch", "Old Hob"]);
+      for (const location of ["here", "there"])
+        f.db
+          .prepare(
+            "INSERT INTO campaign_locations_v28(location_id,campaign_id,public_name,visibility,created_at) VALUES(?,?,?,'public',?)",
+          )
+          .run(location, f.campaign.id, location, AT);
+      // Presence rows require an immutable command ancestry that is irrelevant to this read.
+      f.db.pragma("foreign_keys=OFF");
+      f.db.exec("DROP TRIGGER campaign_npc_presence_v43_exact_command_insert_v43");
+      const locate = (actorId: string, location: string) =>
+        f.db
+          .prepare("INSERT INTO campaign_actor_locations_v28 VALUES(?,?,?,?,0,?)")
+          .run(f.campaign.id, actorId, location, f.session.id, AT);
+      const present = (npcId: string, state: string, location: string) =>
+        f.db
+          .prepare("INSERT INTO campaign_npc_presence_v43 VALUES(?,?,?,?,?,1,?,?,?)")
+          .run(f.campaign.id, f.session.id, npcId, state, location, AT, AT, `presence-${npcId}`);
+      present(f.ferryman.npcId, "present", "there");
+      // Unknown actor location: nothing can be enforced.
+      expect(names()).toEqual(["Bram the Bold", "Gate Watch", "Old Hob"]);
+      locate(f.hero.actorId, "here");
+      locate(f.rival.actorId, "there");
+      expect(names()).toEqual(["Gate Watch"]);
+      present(f.watchman.npcId, "left", "here");
+      expect(names()).toEqual([]);
+      // GM-only generated NPCs stay hidden even from the owner.
+      f.db.prepare("DELETE FROM campaign_npc_presence_v43").run();
+      f.db
+        .prepare("INSERT INTO campaign_generation_accepted_artifacts_v52 VALUES(?,?,'npc','gm','{}',?,?,?,?)")
+        .run(f.campaign.id, "secret-watch", "0".repeat(64), "no-draft", f.watchman.npcId, AT);
+      expect(names()).toEqual(["Old Hob"]);
+    } finally {
+      f.db.close();
+    }
+  });
+});
+
+describe("downed party members", () => {
+  it("leaves a downed nearby ally out instead of refusing the fight", async () => {
+    const f = await fixture();
+    try {
+      f.db
+        .prepare(
+          "INSERT INTO campaign_locations_v28(location_id,campaign_id,public_name,visibility,created_at) VALUES('camp',?,'Camp','public',?)",
+        )
+        .run(f.campaign.id, AT);
+      for (const actor of [f.hero, f.rival])
+        f.db
+          .prepare("INSERT INTO campaign_actor_locations_v28 VALUES(?,?,'camp',?,0,?)")
+          .run(f.campaign.id, actor.actorId, f.session.id, AT);
+      f.db
+        .prepare("UPDATE rpg_actor_resources SET current=0 WHERE campaign_id=? AND actor_id=? AND name='health'")
+        .run(f.campaign.id, f.rival.actorId);
+      const result = initiateCombatFromTarget(f.db, f.deps, input(f));
+      expect(result.combat.combatants).toHaveLength(2);
+    } finally {
+      f.db.close();
+    }
+  });
+});

@@ -9,7 +9,7 @@ import {
   createRepository,
 } from "../src/repo/index.js";
 import { createSession, transitionSession } from "../src/repo/sessionRepo.js";
-import { useTmpDataDir } from "./helpers.js";
+import { downgradeToPreVersionedSchema, useTmpDataDir } from "./helpers.js";
 import { generateTacticalMap } from "../src/map/generation.js";
 import { buildApp } from "../src/app.js";
 
@@ -415,6 +415,7 @@ describe("tactical map repository", () => {
     // Reconstruct the exact pre-v2 map schema around real retained map/preview/receipt rows.
     const legacy = new DatabaseDriver(path.join(process.env.VELVET_DATA_DIR!, "velvet.sqlite"));
     legacy.pragma("foreign_keys = OFF");
+    downgradeToPreVersionedSchema(legacy);
     legacy.transaction(() => {
       legacy.exec("DROP TABLE tactical_map_contexts_v2");
       for (const table of ["tactical_maps_v58", "tactical_map_previews_v58"]) {

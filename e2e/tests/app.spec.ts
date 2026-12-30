@@ -3055,7 +3055,9 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   const adventureRequests: string[] = [];
   page.on("request", (browserRequest) => {
     if (new URL(browserRequest.url()).pathname === "/api/rpg/v1/adventure-turns/stream") {
-      adventureRequests.push(browserRequest.postData() ?? "");
+      const body = browserRequest.postData() ?? "";
+      // Automatic narration retries and reconnects use this route too, but only a player's action has a declaration.
+      if (JSON.parse(body).declaration) adventureRequests.push(body);
     }
   });
 

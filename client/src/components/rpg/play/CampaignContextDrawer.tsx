@@ -34,12 +34,13 @@ import { createClientId } from "../../../utils/clientId";
 type Audience = "gm" | "player";
 type Load<T> = { state: "loading"; stale?: T } | { state: "ready"; value: T } | { state: "error"; stale?: T };
 type NamedNpc = { id: string; name: string };
-type Objective = { id: string; description: string; progress: number; target: number };
+type Objective = { id: string; quest: string | null; description: string; progress: number; target: number };
 type EncounterView = {
   encounters: EncounterPublic[];
   activeCombat: {
     encounterId: string;
     round: number;
+    goal: string | null;
     currentCombatant: string | null;
     actorId: string | null;
     combatantId: string | null;
@@ -67,7 +68,7 @@ export interface CampaignContextDrawerApi extends Partial<TacticalMapPanelApi> {
     audience: Audience,
   ) => Promise<{
     data: {
-      quests: Array<{ questId: string; status: string }>;
+      quests: Array<{ questId: string; status: string; title?: string }>;
       objectives: Array<{
         objectiveId: string;
         questId: string;
@@ -321,8 +322,8 @@ function BoundCampaignContextDrawer({
       .listCampaignQuests(campaignId, audience)
       .then((value) => {
         if (!current) return;
-        const active = new Set(
-          value.data.quests.filter((quest) => quest.status === "active").map((quest) => quest.questId),
+        const active = new Map(
+          value.data.quests.filter((quest) => quest.status === "active").map((quest) => [quest.questId, quest.title]),
         );
         setObjectives({
           state: "ready",
@@ -330,6 +331,7 @@ function BoundCampaignContextDrawer({
             .filter((objective) => active.has(objective.questId) && objective.completedAt === null)
             .map((objective) => ({
               id: objective.objectiveId,
+              quest: active.get(objective.questId) ?? null,
               description: objective.description,
               progress: objective.progress,
               target: objective.targetProgress,
@@ -390,6 +392,7 @@ function BoundCampaignContextDrawer({
               activeCombat = {
                 encounterId: active.encounterId,
                 round: combat.round,
+                goal: combat.goal ?? null,
                 currentCombatant: combat.currentCombatant,
                 actorId: selectedActorId,
                 combatantId: verified ? matches[0]!.combatantId : null,
@@ -895,6 +898,7 @@ function BoundCampaignContextDrawer({
           <ul>
             {objectiveValue.map((objective) => (
               <li key={objective.id}>
+                {objective.quest ? <strong>{objective.quest}: </strong> : null}
                 {objective.description}{" "}
                 <span>
                   {objective.progress} / {objective.target}
@@ -937,6 +941,7 @@ function BoundCampaignContextDrawer({
           <p>
             Active combat: round {encounterValue.activeCombat.round}; current combatant{" "}
             {encounterValue.activeCombat.currentCombatant ?? "not assigned"}.
+            {encounterValue.activeCombat.goal && ` At stake: ${encounterValue.activeCombat.goal}.`}
           </p>
         )}
       </section>

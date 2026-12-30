@@ -15,6 +15,7 @@ import {
   type CampaignTransferHttpExportDocument,
   type CreateCampaignExportInput,
 } from "@velvet/contracts";
+import { AUTOMATIC_CHECKPOINT_SQL } from "./automaticCheckpoints.js";
 import type { RepositoryDependencies } from "../campaign/campaignTypes.js";
 import type { AdministrationAuthority } from "./administrationAccessRepo.js";
 import type { createAdministrationEventRepo } from "./administrationEventRepo.js";
@@ -76,7 +77,11 @@ export function buildCampaignTransferPackage(
     )
     .all(campaignId) as any[];
   const checkpoints = db
-    .prepare("SELECT * FROM campaign_checkpoints WHERE campaign_id=? ORDER BY created_at,id")
+    // Automatic checkpoints are a local safety net and do not travel with the campaign.
+    .prepare(
+      `SELECT * FROM campaign_checkpoints checkpoint WHERE campaign_id=? AND NOT ${AUTOMATIC_CHECKPOINT_SQL}
+      ORDER BY created_at,id`,
+    )
     .all(campaignId) as any[];
   const recaps = db
     .prepare("SELECT * FROM campaign_recaps WHERE campaign_id=? ORDER BY created_at,id")

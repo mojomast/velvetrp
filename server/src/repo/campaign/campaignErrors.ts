@@ -58,7 +58,8 @@ export class CampaignSessionAttachmentConflictError extends Error {
     message:
       | "session is already attached to a different campaign"
       | "stopped sessions cannot be attached to campaigns"
-      | "running sessions with present NPCs cannot be detached",
+      | "running sessions with present NPCs cannot be detached"
+      | "rooms with world-state history cannot be detached",
   ) {
     super(message);
     this.name = "CampaignSessionAttachmentConflictError";

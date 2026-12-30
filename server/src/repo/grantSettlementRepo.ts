@@ -226,3 +226,90 @@ export function settleCombatRewardV51(
     input.occurredAt,
   );
 }
+
+/** Credits one wallet and writes its ledger row; the caller owns the surrounding transaction. */
+export function creditRewardWalletV33(
+  db: DatabaseDriver.Database,
+  ids: IdGenerator,
+  input: {
+    campaignId: string;
+    actorId: string;
+    currencyCode: string;
+    amount: number;
+    reason: string;
+    referenceType: string;
+    referenceId: string;
+    occurredAt: string;
+  },
+): void {
+  db.prepare(
+    `INSERT INTO rpg_wallets_v25(campaign_id,actor_id,currency_code,balance_minor,updated_at) VALUES(?,?,?,?,?)
+    ON CONFLICT(campaign_id,actor_id,currency_code) DO UPDATE SET balance_minor=balance_minor+excluded.balance_minor,
+    updated_at=excluded.updated_at`,
+  ).run(input.campaignId, input.actorId, input.currencyCode, input.amount, input.occurredAt);
+  db.prepare(
+    `INSERT INTO rpg_currency_ledger_v25(entry_id,campaign_id,actor_id,currency_code,delta_minor,
+    reason,reference_type,reference_id,occurred_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    ids.nextId(),
+    input.campaignId,
+    input.actorId,
+    input.currencyCode,
+    input.amount,
+    input.reason,
+    input.referenceType,
+    input.referenceId,
+    input.occurredAt,
+  );
+}
+
+/** Adds a pinned catalog item to an actor's inventory; the caller owns the surrounding transaction. */
+export function grantPinnedItemV33(
+  db: DatabaseDriver.Database,
+  ids: IdGenerator,
+  input: {
+    campaignId: string;
+    actorId: string;
+    reference: StarterGrant["reference"];
+    quantity: number;
+    occurredAt: string;
+  },
+): void {
+  ensurePinnedDefinition(db, input.campaignId, input.reference, "item");
+  const stackable = itemIsStackable(db, input.campaignId, input.reference);
+  const insert = db.prepare(
+    `INSERT INTO rpg_inventory_entries_v25(entry_id,campaign_id,actor_id,item_pack_id,item_pack_version,item_kind,
+    item_definition_id,entry_mode,quantity,instance_key,slot_key,equipped,created_at)
+    VALUES(?,?,?,?,?,'item',?,?,?,?,NULL,0,?)`,
+  );
+  if (stackable) {
+    insert.run(
+      ids.nextId(),
+      input.campaignId,
+      input.actorId,
+      input.reference.packId,
+      input.reference.packVersion,
+      input.reference.definitionId,
+      "stackable",
+      input.quantity,
+      null,
+      input.occurredAt,
+    );
+    return;
+  }
+  for (let index = 0; index < input.quantity; index += 1) {
+    const entryId = ids.nextId();
+    insert.run(
+      entryId,
+      input.campaignId,
+      input.actorId,
+      input.reference.packId,
+      input.reference.packVersion,
+      input.reference.definitionId,
+      "instanced",
+      1,
+      entryId,
+      input.occurredAt,
+    );
+  }
+}

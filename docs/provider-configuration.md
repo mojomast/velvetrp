@@ -102,6 +102,12 @@ Treat all configured remote provider endpoints and any provider-selected upstrea
 
 For OpenRouter, Velvet can send `allow_fallbacks`, `require_parameters`, routing sort, `data_collection`, and `zdr` preferences. These are provider request preferences, not locally enforceable privacy guarantees. `allowFallbacks` can route content to another upstream. Verify actual provider support and account policy.
 
+## Transient retries and fallback model
+
+Adventure turns and the campaign DM narration lane retry a request at most twice, and only when the failure proves the provider did not process it: HTTP 429, HTTP 503, HTTP 502 with no body, connection refused, or DNS failure. Timeouts, mid-response disconnects, and 400/401/403/404/422 are never retried. Details are in `docs/provider-hardening.md`.
+
+`VELVET_FALLBACK_MODEL` (optional, same provider) is read by `fallbackModelFromEnv` and supported by `completeWithTransientRetry`, which makes one attempt with it after the retries above are exhausted. Player turns, narration and Director beats started by hand do not apply it, because they record the requested model before dispatch. When autopilot starts a Director beat and its planning call provably went unprocessed, one fresh beat is claimed and run with the fallback model.
+
 ## Live provider tests
 
 The low-level server test makes one real OpenRouter request only when both exact `VELVET_E2E_LIVE=1` and a nonblank `OPENROUTER_API_KEY` are exported. It uses the corresponding `OPENROUTER_*` values rather than the stored SQLite profile:

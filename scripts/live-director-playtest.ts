@@ -411,7 +411,7 @@ async function main() {
   const players = process.argv.includes("--players");
   const output =
     process.argv.find((value) => value.startsWith("--output="))?.slice(9) ??
-    `/tmp/opencode/playtest-${seed}-${Date.now()}.json`;
+    path.join(tmpdir(), "opencode", `playtest-${seed}-${Date.now()}.json`);
   const { artifact } = await runLiveDirectorPlaytest({
     seed,
     beats,

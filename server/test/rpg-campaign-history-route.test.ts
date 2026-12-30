@@ -62,6 +62,7 @@ function setup() {
     createCampaignCheckpoint: vi.fn(),
     listCampaignCheckpoints: vi.fn(),
     forkCampaignTimeline: vi.fn(),
+    restoreCampaignCheckpoint: vi.fn(),
     createCampaignRecap: vi.fn(),
     listCampaignRecaps: vi.fn(),
   };

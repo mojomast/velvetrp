@@ -45,6 +45,7 @@ import {
   resolveCombatArmorClassBonus,
 } from "../combatConditionRuntime.js";
 import { adjustedCombatDamage, resolveCombatDamageAdjustment } from "../damageAdjustment.js";
+import { conditionsWhenStruck, woundsHamperAttack } from "../storyWounds.js";
 import {
   actorStealthModifier,
   consumeCombatMarker,
@@ -52,6 +53,15 @@ import {
   hasCombatMarker,
   opposingPassivePerception,
 } from "../combatMarkerRuntime.js";
+import {
+  extendMovementByDash,
+  moveCombatantInTransaction,
+  movementLeft,
+  planMovement,
+  readBattlefield,
+  standUpInTransaction,
+  type MovementEvidence,
+} from "../combatReach.js";
 import { combatantTerrains, underwaterTerrain, underwaterDamageAdjustment } from "../combatEnvironment.js";
 import {
   applyAttackRiderConditions,
@@ -80,6 +90,16 @@ import { contestScore, dndDamageStatus } from "./survival.js";
 import { resolveDeathSave, resolveStabilization } from "../death/dyingRuntime.js";
 import { endConcentrationOnCondition } from "../concentration/concentrationRuntime.js";
 import { persistTurnAdvance, planTurnAdvance } from "./turn.js";
+import {
+  pushedTo,
+  runToward,
+  STUNT_CONDITIONS,
+  stuntDice,
+  stuntExpiry,
+  stuntReach,
+  type Stunt,
+  type StuntResult,
+} from "../stunts.js";
 
 export function createResolveCombatAction(db: DatabaseDriver.Database, deps: EncounterWriteDependencies) {
   return (
@@ -87,6 +107,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
     combatIdInput: string,
     input: CombatActionCommandRequest,
     legacyRequest?: string,
+    stunt?: Stunt,
   ): EncounterResult<{
     campaignId: string;
     encounterId: string;
@@ -125,7 +146,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           throw new EncounterStaleError("combat revision is stale");
         if (encounter.status !== "active" || encounter.current_turn_combatant_id === null)
           throw new EncounterTurnError("combat has no current turn");
-        const current = db
+        let current = db
           .prepare(
             "SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=? AND status IN ('active','unconscious')",
           )
@@ -143,7 +164,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             (legacyRequest !== undefined &&
               dnd &&
               command.legalActionId === "attack:basic" &&
-              candidate.kind === "attack"),
+              candidate.kind === "attack" &&
+              (candidate.moves === undefined || candidate.targetIds.includes(command.targetIds[0]!))),
         );
         if (!plan) throw new EncounterConflictError("combat action is not legal");
         if (
@@ -172,7 +194,72 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           hideSucceeded = false,
           riderResolutions: readonly AttackRiderResolution[] = Object.freeze([]);
         let readyToDeclare = false;
-        if (plan.kind === "attack") {
+        // Closing in is part of the strike: the hero moves first, and whoever they turned from may answer.
+        let movement: MovementEvidence | null = null,
+          movementCommandId: string | null = null;
+        const stuntField = stunt ? readBattlefield(db, encounter.campaign_id, combatId) : null;
+        const stuntTarget = stunt
+          ? (db
+              .prepare(
+                "SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=? AND team<>? AND status='active'",
+              )
+              .get(combatId, stunt.targetId, current.team) as any)
+          : null;
+        if (stunt && (!stuntTarget || plan.kind !== "end-turn"))
+          throw new EncounterConflictError("stunt target is unavailable");
+        let stuntMove = null;
+        if (stunt?.run) {
+          stuntMove = stuntField && runToward(db, stuntField, current.combatant_id, stunt.targetId, stunt.touch);
+          if (!stuntMove) throw new EncounterConflictError("stunt target cannot be approached");
+        } else if (stunt && stuntField) {
+          stuntMove = planMovement(stuntField, current.combatant_id).strike(
+            stunt.targetId,
+            stuntReach(stunt.touch),
+            movementLeft(db, combatId, current.combatant_id),
+          );
+          if (!stuntMove) throw new EncounterConflictError("stunt target is out of reach");
+        }
+        const move =
+          stuntMove ??
+          (plan.kind === "dash" ? plan.moves?.values().next().value : plan.moves?.get(command.targetIds[0]!));
+        if (plan.kind === "dash" || stunt?.run) {
+          // Getting up costs half the ordinary speed, so it comes before the run doubles it.
+          if (move?.feet) standUpInTransaction(db, combatId, current.combatant_id);
+          extendMovementByDash(db, combatId, current.combatant_id);
+        }
+        if (move?.feet) {
+          movementCommandId = id(deps);
+          movement = moveCombatantInTransaction(db, deps, readBattlefield(db, encounter.campaign_id, combatId)!, {
+            campaignId: encounter.campaign_id,
+            round: encounter.round_number,
+            combatantId: current.combatant_id,
+            actorId: current.actor_id,
+            move,
+            at,
+            command: { commandId: movementCommandId, revision: root.revision + 1 },
+          });
+          current = db
+            .prepare("SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=?")
+            .get(combatId, current.combatant_id) as any;
+        }
+        if (movement?.fell && plan.kind === "attack") {
+          const target = db
+            .prepare("SELECT hit_points,status FROM combatant WHERE encounter_id=? AND combatant_id=?")
+            .get(combatId, command.targetIds[0]!) as { hit_points: number; status: string };
+          // The blow never lands: the hero went down on the way.
+          outcome = {
+            kind: "damage",
+            targetId: command.targetIds[0]!,
+            damageType: "physical",
+            requested: 0,
+            applied: 0,
+            hit: false,
+            hitPointsBefore: target.hit_points,
+            hitPointsAfter: target.hit_points,
+            statusBefore: target.status,
+            statusAfter: target.status,
+          };
+        } else if (plan.kind === "attack") {
           const target = db
             .prepare(
               `SELECT * FROM combatant WHERE encounter_id=? AND combatant_id=? AND status ${dnd ? "IN ('active','unconscious','stable')" : "='active'"}`,
@@ -202,11 +289,16 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             } catch {
               throw new EncounterConflictError("SRD equipment is unavailable");
             }
-            const weapon = equipment.weapon;
+            // A melee plan with a bow in hand means the quiver is empty and the fists do the work.
+            const weapon =
+              plan.attackType === "melee" &&
+              equipment.weapon?.properties.some((value) => value.property === "ammunition")
+                ? null
+                : equipment.weapon;
             // SRD 5.1: every creature is proficient with unarmed strikes and always has one.
             const unarmed = weapon === null;
-            const thrown = !unarmed && weapon.properties.some((value) => value.property === "thrown");
-            const ranged = !unarmed && !thrown && weapon.properties.some((value) => value.property === "ammunition");
+            const thrown = !unarmed && plan.attackType === "thrown";
+            const ranged = !unarmed && plan.attackType === "ranged";
             const thrownCandidate = thrown
               ? buildThrownCombatCandidate(db, encounter.campaign_id, combatId, current.actor_id, [target.combatant_id])
               : null;
@@ -274,7 +366,13 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
               hasCombatMarker(db, combatId, current.combatant_id, "hidden");
             const attackerInMelee =
               (ranged || thrown) && hostileWithinFiveFeet(db, combatId, current.combatant_id, current.team);
-            const targetConditions = conditionsFor(db, combatId, target.combatant_id, encounter.round_number);
+            const targetConditions = conditionsWhenStruck(
+              db,
+              encounter.campaign_id,
+              combatId,
+              target,
+              encounter.round_number,
+            );
             const attackPlan = planDnd5eAttackConditions({
               attacker: [...conditionsFor(db, combatId, current.combatant_id, encounter.round_number)] as ConditionId[],
               target: [...targetConditions] as ConditionId[],
@@ -283,6 +381,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
               attackerExhaustion: current.actor_id
                 ? readActorExhaustion(db, encounter.campaign_id, current.actor_id)
                 : 0,
+              attackerHampered: woundsHamperAttack(db, encounter.campaign_id, current.actor_id),
               attackerBenefit,
               attackerInMelee,
               underwaterDisadvantage: underwater?.disadvantage === true,
@@ -475,7 +574,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
                     normalRangeFeet: candidate.normalRangeFeet,
                     longRangeFeet: candidate.longRangeFeet,
                     ...(candidate.targetEvidence ? { targetEvidence: candidate.targetEvidence } : {}),
-                    ...(rangedCandidate
+                    ...(rangedCandidate?.ammunitionResourceId
                       ? {
                           ammunitionResourceId: rangedCandidate.ammunitionResourceId,
                           ammunitionBefore,
@@ -500,7 +599,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
               encounter.campaign_id,
               combatId,
               target.combatant_id,
-              target.hit_points - hitPointsAfter,
+              // Damage soaked up by temporary hit points still shakes concentration.
+              totalAdjustedDamage,
               outcome.statusAfter,
               at,
             );
@@ -634,18 +734,6 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           if (spent.changes !== 1) throw new EncounterConflictError("stand up movement changed before commit");
           removeCombatCondition(db, combatId, current.combatant_id, "prone");
           outcome = { kind: "stand-up", targetId: current.combatant_id, movementCostFeet: cost };
-        } else if (plan.kind === "dash") {
-          const economy = readCombatTurnEconomy(db, combatId);
-          if (!economy || economy.combatantId !== current.combatant_id)
-            throw new EncounterConflictError("dash requires the current turn economy");
-          const bonus = economy.movement.allowanceFeet;
-          const extended = db
-            .prepare(
-              `UPDATE combat_turn_economy_v60 SET movement_allowance_feet=movement_allowance_feet+?
-           WHERE encounter_id=? AND combatant_id=? AND ended_at IS NULL AND movement_allowance_feet=?`,
-            )
-            .run(bonus, combatId, current.combatant_id, economy.movement.allowanceFeet);
-          if (extended.changes !== 1) throw new EncounterConflictError("dash allowance changed before commit");
         } else if (plan.kind === "ready") {
           // The Ready action spends the action and holds a bounded response
           // against the closed trigger vocabulary. It expires at the start of
@@ -694,6 +782,38 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             modifier !== null &&
             stealth + modifier >= opposingPassivePerception(db, encounter.campaign_id, combatId, current.team);
         }
+        let stuntResult: StuntResult | null = null;
+        if (stunt) {
+          stuntResult = { targetId: stunt.targetId, does: stunt.does, landed: !stunt.run && movement?.fell !== true };
+          if (movement?.fell) stuntResult.fell = true;
+          if (stuntResult.landed && stunt.does === "hurt") {
+            const die = stuntDice(stunt.heavy);
+            const rolls = Array.from({ length: die.count }, () => deps.rng.integer(1, die.sides + 1));
+            if (rolls.some((value) => !Number.isInteger(value) || value < 1 || value > die.sides))
+              throw new Error("combat RNG returned an out-of-range damage die");
+            const requested = rolls.reduce((sum, value) => sum + value, 0);
+            const dealt = adjustedCombatDamage(
+              requested,
+              resolveCombatDamageAdjustment(db, encounter.campaign_id, stuntTarget, "bludgeoning", at),
+            );
+            const absorbed = absorbDamage(db, combatId, stunt.targetId, dealt, at);
+            const hitPointsAfter = Math.max(0, stuntTarget.hit_points - absorbed.hitPointDamage);
+            outcome = {
+              kind: "damage",
+              targetId: stunt.targetId,
+              damageType: "bludgeoning",
+              requested,
+              applied: stuntTarget.hit_points - hitPointsAfter,
+              hit: true,
+              hitPointsBefore: stuntTarget.hit_points,
+              hitPointsAfter,
+              statusBefore: stuntTarget.status,
+              statusAfter: dndDamageStatus(db, stuntTarget, hitPointsAfter, absorbed.hitPointDamage),
+            };
+            stuntResult.damage = outcome.applied;
+            stuntResult.felled = outcome.statusAfter !== "active";
+          }
+        }
         const before = root.revision,
           after = before + 1;
         const stateOverrides = new Map<string, string>();
@@ -714,7 +834,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
             "shove",
             "stand-up",
           ].includes(plan.kind) && dnd;
-        const advancesTurn = !keepsTurn || plannedAdvance.nextId === null;
+        const advancesTurn = !keepsTurn || plannedAdvance.nextId === null || movement?.fell === true;
         const turnPlan = advancesTurn
           ? plannedAdvance
           : { event: null, nextId: current.combatant_id, round: encounter.round_number };
@@ -746,7 +866,7 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
                   },
                 ]
               : [];
-        const commandId = id(deps),
+        const commandId = movementCommandId ?? id(deps),
           actionId = id(deps);
         if (readyToDeclare) {
           const readyPlan = planDnd5eReadyAction({
@@ -816,6 +936,38 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           applyCombatCondition(db, combatId, outcome.targetId, "grappled", current.combatant_id, commandId, null, at);
         if (plan.kind === "shove" && outcome?.success)
           applyCombatCondition(db, combatId, outcome.targetId, "prone", current.combatant_id, commandId, null, at);
+        if (stunt && stuntResult?.landed) {
+          let condition = STUNT_CONDITIONS[stunt.does];
+          if (stunt.does === "push") {
+            // The hero may have moved first, so the way back is measured from where they stand now.
+            const field = stuntField ? readBattlefield(db, encounter.campaign_id, combatId) : null;
+            const push = field ? pushedTo(field, current.combatant_id, stunt.targetId) : null;
+            if (field && push?.feet) {
+              db.prepare(
+                `UPDATE tactical_map_tokens_v58 SET x=?,y=?,state_revision=state_revision+1
+                WHERE map_id=? AND combatant_id=?`,
+              ).run(push.to.x, push.to.y, field.mapId, stunt.targetId);
+              db.prepare("UPDATE tactical_maps_v58 SET token_revision=token_revision+1 WHERE map_id=?").run(
+                field.mapId,
+              );
+              stuntResult.pushedFeet = push.feet;
+              removeCombatCondition(db, combatId, stunt.targetId, "grappled");
+            }
+            // With nowhere to go they are knocked off their feet instead.
+            else condition = "prone";
+          }
+          if (condition)
+            applyCombatCondition(
+              db,
+              combatId,
+              stunt.targetId,
+              condition,
+              current.combatant_id,
+              commandId,
+              stuntExpiry(encounter.round_number),
+              at,
+            );
+        }
         if (plan.kind === "escape-grapple" && outcome?.success)
           removeCombatCondition(db, combatId, current.combatant_id, "grappled");
         if (riderResolutions.length && outcome?.kind === "damage")
@@ -897,7 +1049,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           kind: plan.kind,
           actingCombatantId: current.combatant_id,
           targetIds: command.targetIds,
-          outcomes: contractOutcome ? [contractOutcome] : [],
+          // Ending a turn reports no outcomes, so a trick's damage is told by the stunt beside it.
+          outcomes: contractOutcome && !stunt ? [contractOutcome] : [],
           roundBefore: encounter.round_number,
           roundAfter: combat.round,
           currentCombatantBefore: current.combatant_id,
@@ -934,6 +1087,8 @@ export function createResolveCombatAction(db: DatabaseDriver.Database, deps: Enc
           combat,
           receipt,
           ...(riderResolutions.length ? { riders: riderResolutions } : {}),
+          ...(movement ? { movement } : {}),
+          ...(stuntResult ? { stunt: stuntResult } : {}),
         };
         if (canonical(result).length > 32_768)
           throw new EncounterConflictError("combat action result exceeds receipt bounds");

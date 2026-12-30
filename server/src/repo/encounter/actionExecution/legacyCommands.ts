@@ -251,7 +251,10 @@ export function claim(
     throw new EncounterAuthorizationError("only the reward recipient may claim");
   const bundle = db
     .prepare(
-      "SELECT * FROM reward_bundle WHERE campaign_id=? AND reward_bundle_id=? AND encounter_id=? AND recipient_actor_id=?",
+      `SELECT * FROM reward_bundle bundle WHERE campaign_id=? AND reward_bundle_id=? AND encounter_id=?
+        AND recipient_actor_id=? AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound
+          WHERE rewound.campaign_id=bundle.campaign_id AND rewound.kind='reward-bundle'
+            AND rewound.record_id=bundle.reward_bundle_id)`,
     )
     .get(c.campaignId, c.rewardBundleId, c.encounterId, c.recipientActorId) as any;
   if (!bundle) throw new EncounterUnavailableError("reward bundle unavailable");

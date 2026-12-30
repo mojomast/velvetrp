@@ -18,9 +18,9 @@
  *
  * Usage:
  *   FREEFORM_FUN_EVAL_API_KEY=... npx tsx scripts/freeform-fun-eval.ts \
- *     --data-dir=/tmp/velvet-eval --turns=18 --out=/tmp/opencode/eval.json
+ *     --data-dir=/tmp/velvet-eval --turns=18 --out=$TMPDIR/eval.json
  *   npx tsx scripts/freeform-fun-eval.ts --base-url=http://127.0.0.1:8080 \
- *     --campaign-id=... --session-id=... --actor-id=... --out=/tmp/opencode/eval.json
+ *     --campaign-id=... --session-id=... --actor-id=... --out=$TMPDIR/eval.json
  *
  * Provider configuration is read from the environment:
  *   FREEFORM_FUN_EVAL_BASE_URL / PROXY_BASE_URL   (default http://192.0.2.9:8787/v1)
@@ -1871,7 +1871,7 @@ async function loadBaseline(args: readonly string[]): Promise<BaselineMetrics | 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const baseUrl = argValue(args, "base-url");
-  const out = argValue(args, "out") ?? `/tmp/opencode/freeform-fun-eval-${Date.now()}.json`;
+  const out = argValue(args, "out") ?? path.join(tmpdir(), "opencode", `freeform-fun-eval-${Date.now()}.json`);
   const baseline = await loadBaseline(args);
   const turns = Number(argValue(args, "turns") ?? FREEFORM_DECLARATIONS.length);
   const quiet = args.includes("--quiet");

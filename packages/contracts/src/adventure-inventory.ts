@@ -48,6 +48,20 @@ export const adventureInventorySelectionSchema = z
   })
   .strict();
 
+/** Server-rolled healing an out-of-combat consume applied. Absent on older and no-effect receipts. */
+export const adventureInventoryHealingSchema = z
+  .object({
+    rolled: z.number().int().min(0),
+    applied: z.number().int().min(0),
+    healthBefore: z.number().int().min(0),
+    healthAfter: z.number().int().min(0),
+  })
+  .strict()
+  .refine(
+    (value) => value.applied <= value.rolled && value.healthAfter === value.healthBefore + value.applied,
+    "healing must reconcile with health",
+  );
+
 export const adventureInventoryPublicReceiptSchema = z
   .object({
     itemLabel: z.string().trim().min(1).max(200),
@@ -58,6 +72,7 @@ export const adventureInventoryPublicReceiptSchema = z
     revisionBefore: revisionSchema,
     revisionAfter: revisionSchema,
     occurredAt: utcIsoTimestampSchema,
+    healing: adventureInventoryHealingSchema.optional(),
   })
   .strict()
   .refine((value) => value.revisionAfter === value.revisionBefore + 1, "inventory receipt revision must advance once");

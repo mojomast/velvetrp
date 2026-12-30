@@ -26,12 +26,15 @@ import {
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
 import { projectCombatLogRows, type CombatLogRow } from "./encounterRowTypes.js";
+import { standingGoal } from "../worldState/fightGoals.js";
+import { storyWounds } from "./storyWounds.js";
 import { buildCombatActionPlans, isDndCombat, readCombatTurnEconomy } from "./combatActionPlan.js";
 import {
   buildUseConsumableLegalActions,
   mayActForConsumable,
   readUseConsumableCommandResult,
 } from "./useConsumableRuntime.js";
+import { fatesOf, isHelpless } from "../worldState/fates.js";
 import { readReactionAvailability } from "./opportunityAttackRuntime.js";
 import { readReadyActions } from "./reaction/readyActionRuntime.js";
 
@@ -93,9 +96,9 @@ export interface EncounterReadRepository {
   /** Returns validated public combat-log entries when the principal may view the encounter. */
   listCombatLog(principal: string, campaignId: string, encounterId: string): unknown[];
   /**
-   * Lists the campaign targets one initiating actor may reference by public name: every visible
-   * NPC public name plus every other campaign actor persona name. GM-only generated NPCs stay
-   * hidden from non-GM principals, and the initiating actor is always excluded.
+   * Lists the campaign targets one initiating actor may reference by public name: NPCs and other
+   * campaign actors who are with the initiating actor. Location and presence are only enforced
+   * when tracked. GM-only generated NPCs and the initiating actor are always excluded.
    */
   listCombatInitiationCandidates(
     principal: string,
@@ -369,6 +372,8 @@ export function createEncounterReadRepository(
       ...(turnEconomy ? { cost: plan.cost } : {}),
     }));
     const dndCombat = isDndCombat(db, encounter.campaign_id);
+    const goal =
+      encounter.status === "active" ? standingGoal(db, encounter.campaign_id, combatId, encounter.round_number) : null;
     const combat = combatStateSchema.parse({
       combatId,
       round: encounter.round_number,
@@ -379,6 +384,7 @@ export function createEncounterReadRepository(
           identity.kind === "actor"
             ? actorDisplayName(encounter.campaign_id, identity.actorId)
             : (storedCombatantLabel(row.stored_label) ?? enemyDisplayName(identity.template));
+        const wounds = storyWounds(db, encounter.campaign_id, row.actor_id);
         const markers = dndCombat ? combatMarkers(combatId, row.combatant_id) : [];
         return {
           ...identity,
@@ -391,6 +397,7 @@ export function createEncounterReadRepository(
                 conditions: combatConditions(combatId, row.combatant_id, encounter.round_number),
               }
             : {}),
+          ...(dndCombat && wounds.length ? { storyConditions: wounds } : {}),
           ...(markers.length ? { markers } : {}),
           status: row.status,
           ...(row.actor_id !== null && row.survival_successes !== null
@@ -420,6 +427,7 @@ export function createEncounterReadRepository(
             })),
           }
         : {}),
+      ...(goal ? { goal } : {}),
       revision: encounter.revision,
     });
     return { campaignId: encounter.campaign_id, encounterId: encounter.encounter_id, ...combat };
@@ -484,6 +492,8 @@ export function createEncounterReadRepository(
       if (plan.kind === "grapple") return [{ kind: "grapple", targetCombatantIds: plan.targetIds }];
       if (plan.kind === "escape-grapple") return [{ kind: "escape-grapple" }];
       if (plan.kind === "help") return [{ kind: "help", targetCombatantIds: plan.targetIds }];
+      // A run toward one foe is the ordinary dash with its destination already chosen.
+      if (plan.kind === "dash" && plan.moves) return [];
       if (
         plan.kind === "dash" ||
         plan.kind === "disengage" ||
@@ -631,7 +641,10 @@ export function createEncounterReadRepository(
       .prepare(
         `SELECT bundle.*,claim.reward_claim_id,claim.claimed_at FROM reward_bundle bundle
       LEFT JOIN reward_claim_v27 claim ON claim.reward_bundle_id=bundle.reward_bundle_id
-      WHERE bundle.encounter_id=? ORDER BY bundle.created_at,bundle.reward_bundle_id`,
+      WHERE bundle.encounter_id=? AND NOT EXISTS(SELECT 1 FROM campaign_rewound_records rewound
+        WHERE rewound.campaign_id=bundle.campaign_id AND rewound.kind='reward-bundle'
+          AND rewound.record_id=bundle.reward_bundle_id)
+      ORDER BY bundle.created_at,bundle.reward_bundle_id`,
       )
       .all(combatId) as any[];
     return rows
@@ -668,7 +681,9 @@ export function createEncounterReadRepository(
   };
   /**
    * Bounded, non-mutating target list for declaration detection. Membership and an attached
-   * session are required; GM-only generated NPCs are withheld from non-GM principals.
+   * session are required. GM-only generated NPCs are withheld from every principal. When the
+   * initiating actor's location is known, an NPC with a presence row must be present there, and
+   * another actor with a known location must share it. Untracked campaigns stay eligible.
    */
   const listCombatInitiationCandidates = (
     principal: string,
@@ -679,18 +694,28 @@ export function createEncounterReadRepository(
     if (!member(principal, campaignId)) return [];
     if (!db.prepare("SELECT 1 FROM campaign_sessions WHERE campaign_id=? AND session_id=?").get(campaignId, sessionId))
       return [];
-    const seesHiddenNpcs = gm(principal, campaignId);
+    const location =
+      (
+        db
+          .prepare(
+            "SELECT location_id FROM campaign_actor_locations_v28 WHERE campaign_id=? AND session_id=? AND actor_id=?",
+          )
+          .get(campaignId, sessionId, actorId) as { location_id: string } | undefined
+      )?.location_id ?? null;
     const npcs = db
       .prepare(
         `SELECT npc.npc_id id,npc.public_name name
       FROM campaign_npcs_v28 npc
       WHERE npc.campaign_id=?
-        AND (?=1 OR NOT EXISTS (SELECT 1 FROM campaign_generation_accepted_artifacts_v52 generated
+        AND NOT EXISTS (SELECT 1 FROM campaign_generation_accepted_artifacts_v52 generated
           WHERE generated.campaign_id=npc.campaign_id AND generated.server_resource_id=npc.npc_id
-            AND generated.artifact_kind='npc' AND generated.visibility='gm'))
+            AND generated.artifact_kind='npc' AND generated.visibility='gm')
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM campaign_npc_presence_v43 presence
+          WHERE presence.campaign_id=npc.campaign_id AND presence.session_id=? AND presence.npc_id=npc.npc_id
+            AND (presence.state<>'present' OR presence.location_id<>?)))
       ORDER BY npc.public_name COLLATE BINARY,npc.npc_id COLLATE BINARY`,
       )
-      .all(campaignId, seesHiddenNpcs ? 1 : 0) as Array<{ id: string; name: string }>;
+      .all(campaignId, location, sessionId, location) as Array<{ id: string; name: string }>;
     const actors = db
       .prepare(
         `SELECT actor.id id,persona.name name
@@ -698,11 +723,18 @@ export function createEncounterReadRepository(
       JOIN campaign_characters character ON character.campaign_id=actor.campaign_id AND character.id=actor.campaign_character_id
       JOIN characters persona ON persona.id=character.character_id
       WHERE actor.campaign_id=? AND actor.id<>?
+        AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM campaign_actor_locations_v28 other
+          WHERE other.campaign_id=actor.campaign_id AND other.session_id=? AND other.actor_id=actor.id
+            AND other.location_id<>?))
       ORDER BY persona.name COLLATE BINARY,actor.id COLLATE BINARY`,
       )
-      .all(campaignId, actorId) as Array<{ id: string; name: string }>;
+      .all(campaignId, actorId, location, sessionId, location) as Array<{ id: string; name: string }>;
+    // Whoever is out cold or tied up is in no fight; what is done to them is ruled on.
+    const fates = fatesOf(db, campaignId);
     return [
-      ...npcs.map((row) => ({ kind: "npc" as const, id: row.id, name: row.name })),
+      ...npcs
+        .filter((row) => !isHelpless(fates.get(row.id)))
+        .map((row) => ({ kind: "npc" as const, id: row.id, name: row.name })),
       ...actors.map((row) => ({ kind: "actor" as const, id: row.id, name: row.name })),
     ];
   };

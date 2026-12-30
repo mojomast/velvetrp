@@ -4,6 +4,7 @@ import { resolveSrdEquipment } from "../../srdEquipmentRuntime.js";
 import { authoritativeTacticalMapSchema } from "@velvet/contracts";
 import { lineOfEffectBetween } from "../../../map/geometry.js";
 import { pointKey } from "../../../map/types.js";
+import { isAutonomousCampaign } from "../enemyTactics.js";
 import type { RangedCombatCandidate } from "./types.js";
 
 function rangedProfileRange(weapon: NonNullable<ReturnType<typeof resolveSrdEquipment>["weapon"]>) {
@@ -56,22 +57,20 @@ export function buildRangedCombatCandidate(
   }
   const tokens = db
     .prepare(
-      "SELECT combatant_id,x,y,width,height FROM tactical_map_tokens_v58 WHERE map_id=(SELECT map_id FROM tactical_maps_v58 WHERE campaign_id=? AND encounter_id=? AND mode='combat' AND active=1) AND combatant_id IN (" +
-        targetIds
-          .map(() => "?")
-          .concat("?")
-          .join(",") +
-        ")",
+      "SELECT combatant_id,actor_id,x,y,width,height FROM tactical_map_tokens_v58 WHERE map_id=(SELECT map_id FROM tactical_maps_v58 WHERE campaign_id=? AND encounter_id=? AND mode='combat' AND active=1) AND (actor_id=? OR combatant_id IN (" +
+        targetIds.map(() => "?").join(",") +
+        "))",
     )
-    .all(campaignId, encounterId, ...targetIds, attackerId) as Array<{
+    .all(campaignId, encounterId, attackerId, ...targetIds) as Array<{
     combatant_id: string;
+    actor_id: string | null;
     x: number;
     y: number;
     width: number;
     height: number;
   }>;
   const byId = new Map(tokens.map((token) => [token.combatant_id, token]));
-  const source = byId.get(attackerId);
+  const source = tokens.find((token) => token.actor_id === attackerId);
   if (!source || targetIds.some((id) => !byId.has(id))) return null;
   if ([source, ...targetIds.map((id) => byId.get(id)!)].some((token) => token.width !== 1 || token.height !== 1))
     return null;
@@ -104,7 +103,15 @@ export function buildRangedCombatCandidate(
       AND json_extract(binding.binding_json,'$.kind')='ammunition' ORDER BY ammo.resource_name`,
     )
     .all(campaignId, attackerId) as Array<{ resource_name: string }>;
-  if (ammunition.length !== 1) return null;
+  // Nothing hands out ammunition to count when the server runs the game, so a hero whose shots were never
+  // counted has enough. Once somebody does count them, they run out as usual.
+  const uncounted =
+    ammunition.length === 0 &&
+    isAutonomousCampaign(db, campaignId) &&
+    !db
+      .prepare("SELECT 1 FROM rpg_actor_resource_ammunition_v25 WHERE campaign_id=? AND actor_id=?")
+      .get(campaignId, attackerId);
+  if (ammunition.length !== 1 && !uncounted) return null;
   const attackId = `attack:ranged:${createHash("sha256")
     .update(JSON.stringify({ actorId: attackerId, revision: equipment.revision, weapon, targetEvidence }))
     .digest("hex")
@@ -115,7 +122,7 @@ export function buildRangedCombatCandidate(
     attackAbility: weapon.attackAbility,
     normalRangeFeet: range.normalFeet,
     longRangeFeet: range.longFeet,
-    ammunitionResourceId: ammunition[0]!.resource_name,
+    ammunitionResourceId: ammunition[0]?.resource_name ?? null,
     targetIds: legal,
     rangeFeetByTarget,
     targetEvidence,

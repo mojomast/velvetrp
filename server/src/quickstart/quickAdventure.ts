@@ -100,6 +100,17 @@ export async function createQuickAdventure({
       party: definition.party,
       openingLine: definition.openingLine,
     });
+    // A quick adventure needs no game master: the server drives it and the AI Director narrates.
+    repository.setCampaignAutonomy(ownerId, campaignId, {
+      level: "autopilot",
+      maxBeatsPerTurn: 1,
+      expectedRevision: 0,
+    });
+    repository.setDmControl(ownerId, campaignId, {
+      mode: "ai",
+      expectedRevision: repository.getDmControl(ownerId, campaignId).revision,
+      idempotencyKey: `${keyPrefix}.director`,
+    });
     const heroes = built.heroes.map((hero) => ({
       name: hero.name,
       actorId: hero.actorId,

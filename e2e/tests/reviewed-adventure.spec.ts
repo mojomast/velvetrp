@@ -446,13 +446,28 @@ test("reviewed harbor AI controls accept at Quay and travel once", async ({ page
     await openTableTool(page, "Director");
     await page.getByRole("button", { name: "Continue scene", exact: true }).click();
     expect((await lensContinue).postDataJSON().evidenceTurnId).toBeTruthy();
+    // The scripted director answers whatever is set when its call arrives, so let this beat finish first.
+    expect((await (await lensContinue).response())!.ok()).toBe(true);
     director = { action: "reveal-node", title: "Harbor Finale" };
+    const finaleRevealed = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/beat-commands"),
+    );
     await page.getByRole("button", { name: "Continue scene", exact: true }).click();
+    expect((await finaleRevealed).ok()).toBe(true);
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
     advance();
     intent = "relight";
     await composer.fill("I relight the harbor beacon.");
     await page.getByRole("button", { name: "Send action", exact: true }).click();
+    // The page closes the stream itself, so wait for the completed exchange rather than for the response to end.
+    await expect(
+      page
+        .getByRole("log", { name: "Adventure history" })
+        .getByRole("article")
+        .filter({ hasText: "I relight the harbor beacon." })
+        .getByText("Dungeon Master", { exact: true }),
+    ).toBeVisible();
     await expect(composer).toBeEnabled();
     director = { action: "resolve-node", title: "Harbor Finale" };
     const finaleContinue = page.waitForRequest(
@@ -461,6 +476,7 @@ test("reviewed harbor AI controls accept at Quay and travel once", async ({ page
     await openTableTool(page, "Director");
     await page.getByRole("button", { name: "Continue scene", exact: true }).click();
     expect((await finaleContinue).postDataJSON().evidenceTurnId).toBeTruthy();
+    expect((await (await finaleContinue).response())!.ok()).toBe(true);
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
     intent = "claim";
     await composer.fill("I claim Keeper's acknowledgment.");

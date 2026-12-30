@@ -17,13 +17,13 @@ import type { ProviderCompletionInput, ProviderCompletionResult } from "../../sr
 
 export async function dmFixture(
   dnd = false,
-  repositoryOptions: Pick<CreateRepositoryOptions, "dataDir" | "contextInspectionProvenance"> = {},
+  repositoryOptions: Pick<CreateRepositoryOptions, "dataDir" | "contextInspectionProvenance" | "rng"> = {},
 ) {
   let time = Date.parse("2036-01-01T00:00:00.000Z");
   const options = {
-    ...repositoryOptions,
     clock: { now: () => new Date(time) },
     rng: { integer: (min: number, _max: number) => min },
+    ...repositoryOptions,
   };
   const repo = createRepository(options);
   const campaign = repo.createCampaign("local-owner", { name: "Director campaign" });
@@ -165,7 +165,9 @@ export function dmCompletion(
       usage: { promptTokens: 10, completionTokens: 20, totalTokens: 30 },
       model: { requestedModel: "fake-dm", responseModel: "fake-dm" },
     };
-  const data = JSON.parse(input.messages[1]!.content as string) as { candidates: CampaignDmCandidate[] };
+  // An autopilot request carries its candidates on the first line of the last message.
+  const holder = input.messages.find((message) => String(message.content).includes('"candidates":'))!;
+  const data = JSON.parse(String(holder.content).split("\n")[0]!) as { candidates: CampaignDmCandidate[] };
   const selected = action ? data.candidates.find((candidate) => candidate.action === action) : data.candidates[0];
   return {
     message: {

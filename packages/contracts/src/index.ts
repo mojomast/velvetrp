@@ -438,3 +438,5 @@ export type {
   QuickAdventureCreateResponse,
   QuickAdventureId,
 } from "./quick-adventures.js";
+export * from "./autonomy.js";
+export * from "./world-effects.js";

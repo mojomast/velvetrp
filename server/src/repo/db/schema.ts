@@ -167,7 +167,8 @@ export const ADVENTURE_COMMERCE_EXECUTION_PREDECESSOR_SQL = `CREATE TABLE advent
   FOREIGN KEY(campaign_id,actor_id,command_id,revision_after) REFERENCES rpg_m15_receipts_v25(campaign_id,actor_id,command_id,resulting_revision) ON DELETE RESTRICT
 )`;
 
-const currentSchemaSql =
+/** Frozen v1 inventory: the legacy exact-predecessor recognizers describe only this. */
+const baselineSchemaSql =
   readFileSync(new URL("./currentSchema.sql", import.meta.url), "utf8") +
   "\n" +
   readFileSync(new URL("./campaignDmSchema.sql", import.meta.url), "utf8") +
@@ -196,6 +197,14 @@ const currentSchemaSql =
   "\n" +
   readFileSync(new URL("./campaignInviteSchema.sql", import.meta.url), "utf8");
 
+/** Baseline plus every registered migration. */
+const currentSchemaSql =
+  baselineSchemaSql +
+  "\n" +
+  readFileSync(new URL("./autonomySchema.sql", import.meta.url), "utf8") +
+  "\n" +
+  readFileSync(new URL("./rewindSchema.sql", import.meta.url), "utf8");
+
 interface SchemaObject {
   type: string;
   name: string;
@@ -204,6 +213,7 @@ interface SchemaObject {
 }
 
 let expectedSchemaObjects: SchemaObject[] | undefined;
+let baselineSchemaObjects: SchemaObject[] | undefined;
 
 class CurrentSchemaError extends Error {}
 
@@ -216,17 +226,23 @@ function schemaObjects(db: DatabaseDriver.Database): SchemaObject[] {
     .all() as SchemaObject[];
 }
 
-function expectedObjects(): SchemaObject[] {
-  if (expectedSchemaObjects) return expectedSchemaObjects;
+function inventoryOf(sql: string): SchemaObject[] {
   const canonical = new DatabaseDriver(":memory:");
   try {
     canonical.pragma("foreign_keys = ON");
-    canonical.exec(currentSchemaSql);
-    expectedSchemaObjects = schemaObjects(canonical);
-    return expectedSchemaObjects;
+    canonical.exec(sql);
+    return schemaObjects(canonical);
   } finally {
     canonical.close();
   }
+}
+
+function expectedObjects(): SchemaObject[] {
+  return (expectedSchemaObjects ??= inventoryOf(currentSchemaSql));
+}
+
+function baselineObjects(): SchemaObject[] {
+  return (baselineSchemaObjects ??= inventoryOf(baselineSchemaSql));
 }
 
 function mismatchReason(actual: SchemaObject[], expected: SchemaObject[]): string | null {
@@ -254,8 +270,12 @@ function schemaError(databasePath: string, reason: string): Error {
   );
 }
 
-function assertCurrentDatabase(db: DatabaseDriver.Database, databasePath: string): void {
-  const reason = mismatchReason(schemaObjects(db), expectedObjects());
+function assertCurrentDatabase(
+  db: DatabaseDriver.Database,
+  databasePath: string,
+  expected: SchemaObject[] = expectedObjects(),
+): void {
+  const reason = mismatchReason(schemaObjects(db), expected);
   if (reason) throw schemaError(databasePath, reason);
 
   const quickCheck = db.prepare("PRAGMA quick_check").all() as Array<Record<string, unknown>>;
@@ -857,12 +877,16 @@ function assertIntermediateDatabase(db: DatabaseDriver.Database): void {
  * original `ensureCurrentSchema` body; version stamping and migrations are
  * handled by the caller.
  */
+function assertBaselineDatabase(db: DatabaseDriver.Database, databasePath: string): void {
+  assertCurrentDatabase(db, databasePath, baselineObjects());
+}
+
 function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): void {
   try {
     if (schemaObjects(db).length === 0) {
       db.transaction(() => {
-        db.exec(currentSchemaSql);
-        assertCurrentDatabase(db, databasePath);
+        db.exec(baselineSchemaSql);
+        assertBaselineDatabase(db, databasePath);
       })();
       return;
     }
@@ -873,7 +897,7 @@ function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): 
         .get() as { sql: string } | undefined
     )?.sql;
     if (guardSql === TURN_ECONOMY_GUARD_PREDECESSOR_SQL) {
-      const upgraded = expectedObjects().find((object) => object.name === "combat_turn_economy_v60_guard");
+      const upgraded = baselineObjects().find((object) => object.name === "combat_turn_economy_v60_guard");
       if (upgraded)
         db.transaction(() => {
           db.exec("DROP TRIGGER combat_turn_economy_v60_guard");
@@ -887,7 +911,7 @@ function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): 
         .get() as { sql: string } | undefined
     )?.sql;
     if (deleteTriggerSql === CAMPAIGN_DELETE_TRIGGER_PREDECESSOR_SQL) {
-      const upgraded = expectedObjects().find((object) => object.name === "campaigns_delete_character_drafts_v20");
+      const upgraded = baselineObjects().find((object) => object.name === "campaigns_delete_character_drafts_v20");
       if (upgraded)
         db.transaction(() => {
           db.exec("DROP TRIGGER campaigns_delete_character_drafts_v20");
@@ -942,7 +966,7 @@ function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): 
           missingReadyChecks ||
           missingActorHandoffs ||
           missingCampaignInvites;
-        const expected = expectedObjects().filter(
+        const expected = baselineObjects().filter(
           (object) =>
             !(missingRecall && object.name.startsWith("adventure_narration_contexts")) &&
             !(missingInspection && object.name.startsWith("campaign_context_inspection_")) &&
@@ -979,12 +1003,12 @@ function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): 
         };
         if (mismatchReason(actual, expected) === null) {
           if (!missingLateSchema) {
-            assertCurrentDatabase(db, databasePath);
+            assertBaselineDatabase(db, databasePath);
             return;
           }
           db.transaction(() => {
             installMissingLateSchema();
-            assertCurrentDatabase(db, databasePath);
+            assertBaselineDatabase(db, databasePath);
           }).immediate();
           return;
         }
@@ -994,9 +1018,9 @@ function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): 
         const validate = missingLateSchema
           ? () => {
               installMissingLateSchema();
-              assertCurrentDatabase(db, databasePath);
+              assertBaselineDatabase(db, databasePath);
             }
-          : () => assertCurrentDatabase(db, databasePath);
+          : () => assertBaselineDatabase(db, databasePath);
         let progressed = false;
         for (const recognizer of schemaRecognizers) {
           if (recognizer(db, schemaObjects(db), expected, validate)) {
@@ -1032,7 +1056,7 @@ function ensureLegacySchema(db: DatabaseDriver.Database, databasePath: string): 
         upgradesRemaining -= plan.length;
         if (upgradesRemaining < 0) break;
       }
-      assertCurrentDatabase(db, databasePath);
+      assertBaselineDatabase(db, databasePath);
     } finally {
       if (probe) {
         probe.exec("ROLLBACK");
@@ -1070,6 +1094,10 @@ export function ensureCurrentSchema(db: DatabaseDriver.Database, databasePath: s
         db.pragma(`user_version = ${SCHEMA_VERSION}`);
         assertCurrentDatabase(db, databasePath);
       })();
+    } else if (version === 0 && mismatchReason(schemaObjects(db), expectedObjects()) === null) {
+      // A complete current store that only lost its stamp: validate and re-stamp, never re-migrate.
+      assertCurrentDatabase(db, databasePath);
+      db.pragma(`user_version = ${SCHEMA_VERSION}`);
     } else if (version <= BASELINE_SCHEMA_VERSION) {
       ensureLegacySchema(db, databasePath);
       if (version === 0) db.pragma(`user_version = ${BASELINE_SCHEMA_VERSION}`);

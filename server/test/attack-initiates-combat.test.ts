@@ -1,12 +1,14 @@
 import DatabaseDriver from "better-sqlite3";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { detectAttackTarget, ATTACK_VERBS } from "../src/agent/attackIntent.js";
+import { describe, expect, it, vi } from "vitest";
+import { orchestrateCampaignDmBeat } from "../src/agent/campaignDmOrchestrator.js";
+import { declaresAttack, detectAttackTarget, ATTACK_VERBS } from "../src/agent/attackIntent.js";
 import { orchestrateAdventureTurn, type AdventureAgentDependencies } from "../src/agent/adventureOrchestrator.js";
+import { deliberateHoldNarration } from "../src/routes/rpg/v1/adventureTurns.js";
 import { SRD_5_1_STARTER_CATALOG } from "../src/repo/index.js";
 import { defaultHarnessSettings, defaultProviderSettings } from "../src/defaults.js";
 import type { ProviderCompletionInput } from "../src/provider/index.js";
-import { dmFixture } from "./fixtures/dmCampaign.js";
+import { dmDependencies, dmFixture } from "./fixtures/dmCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
 
 useTmpDataDir();
@@ -316,6 +318,158 @@ describe("player attack declarations initiate real combat", () => {
       } finally {
         after.close();
       }
+    } finally {
+      f.repo.close();
+    }
+  });
+});
+
+describe("attack phrasing", () => {
+  const mara = { kind: "npc" as const, id: "npc-mara", name: "Mara Voss" };
+  const other = { kind: "npc" as const, id: "npc-hob", name: "Old Hob" };
+
+  it.each([
+    "I draw my sword and attack Mara Voss",
+    "I lunge at Mara Voss with my dagger",
+    "I throw my mug at Mara Voss",
+    "I quietly stab Mara Voss",
+    "I tackle Mara Voss",
+    "I shove Mara Voss off the pier",
+    "I shoot an arrow at Mara Voss",
+    "Suddenly, I punch Mara Voss",
+  ])("starts a fight for %s", (declaration) => {
+    expect(detectAttackTarget(declaration, [mara, other])?.id).toBe("npc-mara");
+    expect(declaresAttack(declaration)).toBe(true);
+  });
+
+  it.each(["I hurl a rock at Mara Voss", "I throw a dagger at Mara Voss", "I lob a chunk of brick at Mara Voss"])(
+    "starts a fight when something harmful is thrown: %s",
+    (declaration) => {
+      expect(detectAttackTarget(declaration, [mara, other])?.id).toBe("npc-mara");
+    },
+  );
+
+  it.each([
+    "I throw a rope at Mara Voss",
+    "I toss a coin at Mara Voss",
+    "I fling a bag of coins at Mara Voss",
+    "I lob a flower at Mara Voss",
+  ])("leaves a harmless throw to the ruling: %s", (declaration) => {
+    expect(detectAttackTarget(declaration, [mara])).toBeNull();
+    expect(declaresAttack(declaration)).toBe(false);
+  });
+
+  it.each(["I attack her", "I attack him.", "I attack them with my axe"])(
+    "resolves a pronoun only with exactly one candidate: %s",
+    (declaration) => {
+      expect(detectAttackTarget(declaration, [mara])?.id).toBe("npc-mara");
+      expect(detectAttackTarget(declaration, [mara, other])).toBeNull();
+      expect(detectAttackTarget(declaration, [])).toBeNull();
+      expect(declaresAttack(declaration)).toBe(true);
+    },
+  );
+
+  it.each([
+    "I draw Mara Voss a map",
+    "I shoot Mara Voss a smile",
+    "I shoot Mara a smile",
+    "I strike a deal with Mara Voss",
+    "I kick back with Mara Voss",
+    "I hit it off with Mara Voss",
+    "I shoot a glance at Mara Voss",
+    "I throw a party at Mara Voss's house",
+    "I draw my sword and greet Mara Voss",
+    "I attack her guard",
+    "I do not tackle Mara Voss",
+    "Should I shove Mara Voss?",
+    "Mara Voss tackles me",
+  ])("does not start a fight for %s", (declaration) => {
+    expect(detectAttackTarget(declaration, [mara])).toBeNull();
+  });
+
+  it("reports attack intent without a resolvable target", () => {
+    expect(declaresAttack("I attack the dragon")).toBe(true);
+    expect(declaresAttack("I draw my sword and charge the gate")).toBe(true);
+    for (const declaration of [
+      "I greet Mara Voss",
+      "I strike a deal with Mara Voss",
+      "I hit it off with Mara Voss",
+      "I shoot Mara Voss a smile",
+      "I never attack anyone",
+    ])
+      expect(declaresAttack(declaration), declaration).toBe(false);
+  });
+});
+
+describe("prepared encounters and refused attacks", () => {
+  it("starts an improvised fight beside a prepared encounter", async () => {
+    const f = await fixture();
+    try {
+      const prepared = f.prepare();
+      const created = f.turn("I tackle Gate Watch.", "attack-beside-prepared");
+      const result = await orchestrateAdventureTurn(f.repo, created.turnId, deps(f, recorder().complete));
+
+      expect(result.hold?.reason).not.toBe("combat-refused");
+      const statuses = f.repo.listEncounters(OWNER, f.campaign.id)!.map((e) => [e.encounterId, e.status]);
+      expect(statuses).toHaveLength(2);
+      expect(statuses).toContainEqual([prepared.encounterId, "preparing"]);
+      expect(statuses.filter(([, status]) => status === "active")).toHaveLength(1);
+    } finally {
+      f.repo.close();
+    }
+  });
+
+  it("holds with a readable reason when a named target cannot be fought", async () => {
+    const f = await fixture();
+    try {
+      f.repo.mutateActorResource(OWNER, {
+        type: "set_actor_resource",
+        campaignId: f.campaign.id,
+        actorId: f.actorId,
+        resourceId: "health",
+        current: 0,
+        expectedRevision: 0,
+        idempotencyKey: "attack-downed",
+      });
+      const created = f.turn("I tackle Old Hob.", "attack-downed-turn");
+      const dispatch = recorder();
+      const result = await orchestrateAdventureTurn(f.repo, created.turnId, deps(f, dispatch.complete));
+
+      expect(dispatch.calls).toHaveLength(0);
+      expect(result.hold).toMatchObject({ reason: "combat-refused" });
+      expect(result.hold!.message).toContain("Old Hob");
+      expect(result.hold!.message).toContain("no state to fight");
+      expect(deliberateHoldNarration(result.hold, "I tackle Old Hob.", [])).toContain(result.hold!.message);
+      expect(f.repo.listEncounters(OWNER, f.campaign.id)).toEqual([]);
+    } finally {
+      f.repo.close();
+    }
+  });
+});
+
+describe("AI director beside a prepared encounter", () => {
+  it("never offers to start the prepared encounter while an improvised fight runs", async () => {
+    const f = await fixture();
+    try {
+      f.prepare();
+      f.repo.initiateCombatFromTarget(OWNER, {
+        campaignId: f.campaign.id,
+        sessionId: f.session.id,
+        actorId: f.actorId,
+        target: { kind: "npc", npcId: f.hob.npcId },
+      });
+      f.repo.setDmControl(OWNER, f.campaign.id, { mode: "ai", expectedRevision: 0, idempotencyKey: "beside-ai" });
+      const run = f.repo.openDmBeat(OWNER, f.campaign.id, f.session.id, {
+        intent: "open",
+        expectedModeRevision: 1,
+        idempotencyKey: "beside-open",
+      });
+      const complete = vi.fn(dmDependencies().complete);
+      await orchestrateCampaignDmBeat(f.repo, OWNER, run.runId, { ...dmDependencies(), complete });
+
+      expect(JSON.stringify(complete.mock.calls)).not.toContain("encounter-start");
+      const receipts = f.repo.getDmRun(OWNER, f.campaign.id, f.session.id, run.runId).receipts;
+      expect(receipts.map((receipt) => receipt.action)).not.toContain("encounter-start");
     } finally {
       f.repo.close();
     }

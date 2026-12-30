@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type DatabaseDriver from "better-sqlite3";
 
 /**
@@ -30,7 +31,18 @@ export const BASELINE_SCHEMA_VERSION = 1;
  * The SQL in `up` must be safe to run inside a single immediate transaction and
  * must not change `PRAGMA user_version` itself; `applyMigrations` owns the stamp.
  */
-export const MIGRATIONS: readonly Migration[] = [];
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 2,
+    name: "autonomy and living world state",
+    up: (db) => db.exec(readFileSync(new URL("../autonomySchema.sql", import.meta.url), "utf8")),
+  },
+  {
+    version: 3,
+    name: "campaign rewind",
+    up: (db) => db.exec(readFileSync(new URL("../rewindSchema.sql", import.meta.url), "utf8")),
+  },
+];
 
 /** The schema version a fully migrated database reports. */
 export const SCHEMA_VERSION = BASELINE_SCHEMA_VERSION + MIGRATIONS.length;
@@ -93,7 +105,7 @@ export function applyMigrations(
   for (const migration of list) {
     if (migration.version <= from) continue;
     try {
-      if (databasePath !== "" && databasePath !== ":memory:") {
+      if (!db.memory && databasePath !== "" && databasePath !== ":memory:") {
         const backup = backupPath(databasePath, migration.version);
         const escaped = backup.replace(/'/g, "''");
         db.exec(`VACUUM INTO '${escaped}'`);

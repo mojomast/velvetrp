@@ -48,6 +48,7 @@ export function planDnd5eAttackConditions(input: AttackConditionInput): AttackCo
   for (const condition of DND_5E_ATTACK_DISADVANTAGE_CONDITIONS) if (attacker.has(condition)) disadvantageSources += 1;
   if (input.longRange) disadvantageSources += 1;
   if (deriveDnd5eExhaustionEffects(input.attackerExhaustion ?? 0).attackDisadvantage) disadvantageSources += 1;
+  if (input.attackerHampered) disadvantageSources += 1;
   if (input.attackerBenefit) advantageSources += 1;
   if (attacker.has("invisible")) advantageSources += 1;
   // SRD 5.1 unseen attackers and targets: an unseen attacker has advantage and

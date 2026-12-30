@@ -62,15 +62,20 @@ import { RpgCharacterSheetPage, type RpgCharacterSheetApi } from "../actor/RpgCh
 import type { StudioAuthorization } from "../StudioAuthorization";
 import { AtlasAdvancement, type AtlasAdvancementApi } from "./AtlasAdvancement";
 import { CampaignDmPanel, CampaignDmChronicle, type CampaignDmApi } from "./CampaignDmPanel";
+import { CampaignRewindPanel, type CampaignRewindApi } from "./CampaignRewindPanel";
+import { useActiveCombat } from "./useActiveCombat";
 import { CampaignStartupAction } from "./CampaignStartupAction";
 import { MaterializedWorldPanel, type MaterializedWorldPanelApi } from "./MaterializedWorldPanel";
 import { FreeformSeekPanel, type FreeformSeekApi } from "./FreeformSeekPanel";
 import { CampaignReplay } from "./CampaignReplay";
 import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
+import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
+import { WorldStatePanel } from "./WorldStatePanel";
+import { DayTime } from "./DayTime";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
-import type { CampaignDmHistory } from "@velvet/contracts";
+import type { CampaignAutonomyLevel, CampaignDmHistory, WorldStateProjection } from "@velvet/contracts";
 
 /** Delivery-only handle. Cancelling it never cancels the durable adventure turn. */
 export interface AdventureTurnStreamHandle {
@@ -104,6 +109,12 @@ type PlayStreamRequest =
 /** Narrow API required by the durable campaign play shell. */
 export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicReceiptApi, SessionCommandApi {
   dm: CampaignDmApi;
+  /** Optional player-safe living world state for the Journal tool. */
+  getCampaignWorldState?: (campaignId: string, sessionId: string) => Promise<WorldStateProjection>;
+  /** Optional recap for a returning player. */
+  getStorySoFar?: StorySoFarApi["getStorySoFar"];
+  /** Optional campaign-history transport for the owner and GM Rewind tool. */
+  campaignRewind?: CampaignRewindApi;
   getCampaignPlayBootstrap: (campaignId: string, sessionId: string) => Promise<CampaignPlayBootstrap>;
   streamAdventureTurn: (
     request: PlayStreamRequest,
@@ -294,6 +305,25 @@ export function CampaignPlayPage({
     if (!authorizationCanAct || (bootstrap && !["owner", "gm"].includes(bootstrap.principal.role)))
       setSessionLocked(false);
   }, [authorizationCanAct, bootstrap]);
+  // Autonomy decides whether the combat bar offers enemy-turn and completion controls. Only owners and GMs read it.
+  const [autonomyLevel, setAutonomyLevel] = useState<CampaignAutonomyLevel>("assisted");
+  const readAutonomy = api.dm.getCampaignAutonomy;
+  const managesTable = bootstrap?.principal.role === "owner" || bootstrap?.principal.role === "gm";
+  useEffect(() => {
+    if (!readAutonomy || !managesTable) return;
+    let current = true;
+    void readAutonomy(campaignId).then(
+      (value) => {
+        if (current) setAutonomyLevel(value.level);
+      },
+      () => {
+        if (current) setAutonomyLevel("assisted");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [readAutonomy, campaignId, managesTable]);
   const [activeTool, setActiveTool] = useState<AtlasTool | null>(null);
   const [visitedTools, setVisitedTools] = useState<AtlasTool[]>([]);
   const [activeScene, setActiveScene] = useState<{ sceneKey: string; label: string; description?: string } | null>(
@@ -348,6 +378,15 @@ export function CampaignPlayPage({
   const [liveRefreshRevision, setLiveRefreshRevision] = useState(0);
   const [readyCheck, setReadyCheck] = useState<CampaignReadyCheckState | null>(null);
   const [readyCheckPending, setReadyCheckPending] = useState(false);
+  // Bumps after a committed rewind so the Director panel and world view reload their authoritative reads.
+  const [rewindRevision, setRewindRevision] = useState(0);
+  // Active encounter for this room; a fight blocks rewinding in the Rewind tool.
+  const activeFight = useActiveCombat(
+    campaignId,
+    sessionId,
+    combatAvailable ? combatApi : undefined,
+    reconciliationRevision + liveRefreshRevision,
+  );
   const streamRef = useRef<AdventureTurnStreamHandle | null>(null);
   const deliveryTurnIdRef = useRef<string | null>(null);
   // Original turns already handed to the automatic narration retry in this page session.
@@ -364,6 +403,8 @@ export function CampaignPlayPage({
   const selectedChangeRef = useRef(onSelectedActorChange);
   const turnChangeRef = useRef(onTurnIdChange);
   const bootstrapReadRef = useRef(0);
+  const roomScopeRef = useRef(0);
+  const actionReadRef = useRef(false);
   const transcriptReadRef = useRef(0);
   const liveReadRef = useRef(false);
   const submitInFlightRef = useRef(false);
@@ -459,6 +500,31 @@ export function CampaignPlayPage({
     selectedChangeRef.current?.(selected);
     return value;
   }, [api, authorizationCanAct, campaignId, clearAdventureState, initialSelectedActorId, sessionId]);
+
+  /**
+   * The read that immediately precedes a player's action. Another refresh starting meanwhile only means a newer
+   * read exists, so read again instead of dropping what they sent. Leaving the room or changing role still aborts.
+   */
+  const refreshForAction = useCallback(async (): Promise<CampaignPlayBootstrap> => {
+    const scope = roomScopeRef.current;
+    actionReadRef.current = true;
+    try {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await refreshBootstrap();
+        } catch (failure) {
+          const superseded =
+            typeof failure === "object" &&
+            failure !== null &&
+            "name" in failure &&
+            (failure as { name?: unknown }).name === "AbortError";
+          if (!superseded || !activeRef.current || scope !== roomScopeRef.current || attempt >= 4) throw failure;
+        }
+      }
+    } finally {
+      actionReadRef.current = false;
+    }
+  }, [refreshBootstrap]);
 
   const refreshTranscript = useCallback(
     async (showLoading = true) => {
@@ -595,6 +661,7 @@ export function CampaignPlayPage({
     void refreshTranscript();
     return () => {
       activeRef.current = false;
+      roomScopeRef.current += 1;
       bootstrapReadRef.current += 1;
       transcriptReadRef.current += 1;
       streamRef.current?.cancelDelivery();
@@ -604,7 +671,7 @@ export function CampaignPlayPage({
   useEffect(() => {
     let timer: number | undefined;
     const refreshReads = async () => {
-      if (document.visibilityState === "hidden" || liveReadRef.current) return;
+      if (document.visibilityState === "hidden" || liveReadRef.current || actionReadRef.current) return;
       liveReadRef.current = true;
       await Promise.allSettled([refreshBootstrap(), refreshTranscript(false)]);
       if (activeRef.current) setLiveRefreshRevision((value) => value + 1);
@@ -844,6 +911,7 @@ export function CampaignPlayPage({
           break;
         case "tool_proposed":
         case "mechanics_committed":
+        case "narration_preview":
         case "narration_delta":
         case "choice":
           break;
@@ -928,7 +996,8 @@ export function CampaignPlayPage({
             );
             return;
           }
-          setPhase("ambiguous");
+          // Another telling of a finished turn can fail without anything being in doubt.
+          setPhase(request.kind.startsWith("narration-") ? "terminal" : "ambiguous");
           setError(
             request.kind === "initial"
               ? "No turn identity was received. Use authoritative reconciliation; the declaration will not be replayed."
@@ -999,7 +1068,7 @@ export function CampaignPlayPage({
     setPhase("streaming");
     const references = sheetContext.map((entry) => entry.reference);
     try {
-      const latest = await refreshBootstrap();
+      const latest = await refreshForAction();
       if (
         !latest.playableActors.some((actor) => actor.actorId === selectedActorRef.current) ||
         latest.principal.role === "observer"
@@ -1077,7 +1146,7 @@ export function CampaignPlayPage({
         return;
       setPhase("streaming");
       try {
-        const latest = await refreshBootstrap();
+        const latest = await refreshForAction();
         openStream({
           kind,
           campaignId,
@@ -1092,7 +1161,7 @@ export function CampaignPlayPage({
         setError("Latest play state could not be loaded. No narration variant was submitted.");
       }
     },
-    [campaignId, openStream, phase, refreshBootstrap, roomToolsLocked, selectedActorId, sessionId, sessionLocked, turn],
+    [campaignId, openStream, phase, refreshForAction, roomToolsLocked, selectedActorId, sessionId, sessionLocked, turn],
   );
 
   /**
@@ -1390,6 +1459,23 @@ export function CampaignPlayPage({
         : "Player";
   const sceneImageAvailable = imagesEnabled && Boolean(sceneImageApi) && authorizationCanAct;
   const scene = activeScene ?? { sceneKey: `session:${sessionId}`, label: "This room" };
+  // Rewind is an owner and GM tool; it is hidden from players and observers entirely.
+  const rewindAvailable = audience === "gm" && authorizationCanAct && Boolean(api.campaignRewind);
+  const rewindBlockedReason =
+    phase !== "idle" && phase !== "terminal"
+      ? "A turn is running. Rewind becomes available when the DM has finished responding."
+      : activeFight
+        ? "A fight is in progress. Finish the encounter before rewinding."
+        : sessionLocked || roomToolsLocked
+          ? "Finish the open review or session operation before rewinding."
+          : null;
+  // Sheet, Director, world and transcript reads all reload from the server after a committed rewind.
+  function afterRewind() {
+    setRewindRevision((value) => value + 1);
+    refreshAfterTool();
+    void refreshTranscript(false);
+    if (sheetState.kind !== "closed") void openSheet();
+  }
   const tools: AtlasTool[] = [
     "director",
     "character",
@@ -1400,6 +1486,7 @@ export function CampaignPlayPage({
     ...(audience === "gm" && authorizationCanAct
       ? ["gm" as const, "security" as const, "create" as const, ...(sceneImageAvailable ? ["images" as const] : [])]
       : []),
+    ...(rewindAvailable ? ["rewind" as const] : []),
     "help",
   ];
   const worldViewApi: MaterializedWorldPanelApi | null =
@@ -1693,6 +1780,18 @@ export function CampaignPlayPage({
         storyMode={surface === "story"}
         visible={surface !== "story" || tableView === "story"}
         directorHistory={surface === "story" ? dmHistory : undefined}
+        recap={
+          api.getStorySoFar && (
+            <StorySoFarCard
+              key={`${campaignId}:${sessionId}`}
+              campaignId={campaignId}
+              sessionId={sessionId}
+              getStorySoFar={api.getStorySoFar}
+              returning
+              playing={phase === "streaming"}
+            />
+          )
+        }
         emptyState={
           surface === "story" && actionable ? (
             <FirstTurnGuide disabled={!referenceReady} onSuggestion={prefill} onHelp={() => openTool("help")} />
@@ -1766,6 +1865,7 @@ export function CampaignPlayPage({
         refreshKey={reconciliationRevision + liveRefreshRevision}
         disabled={!referenceReady}
         reviewInTool={surface === "story"}
+        autonomyLevel={autonomyLevel}
         onOpenCombat={() => openTool("combat")}
         onInsertDeclaration={prefill}
         onChanged={refreshAfterTool}
@@ -1892,7 +1992,7 @@ export function CampaignPlayPage({
         onSideChange={drawerSideChange("director")}
       >
         <CampaignDmPanel
-          key={`dm:${campaignId}:${sessionId}:${authorizationGeneration}`}
+          key={`dm:${campaignId}:${sessionId}:${authorizationGeneration}:${rewindRevision}`}
           bootstrap={bootstrap}
           api={api.dm}
           blocked={
@@ -1907,6 +2007,7 @@ export function CampaignPlayPage({
           onHistory={setDmHistory}
           onLockChange={setDmLocked}
           onStateChange={refreshAfterTool}
+          onAutonomyChange={setAutonomyLevel}
           contextTurnId={
             turn?.turn.campaignId === campaignId && turn.turn.sessionId === sessionId ? turn.turn.turnId : undefined
           }
@@ -1999,6 +2100,7 @@ export function CampaignPlayPage({
               reauthorize={authorizeActorTool}
               onLockChange={setInventoryLocked}
               onStateChange={refreshAfterTool}
+              refreshKey={`${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
               onBack={closeTool}
               onUnavailable={() => setError("Character mechanics are unavailable with your current access.")}
               onOpenCombat={() => openTool("combat")}
@@ -2084,6 +2186,22 @@ export function CampaignPlayPage({
       >
         {visitedTools.includes("context") && (
           <>
+            {api.getStorySoFar && (
+              <StorySoFarCard
+                campaignId={campaignId}
+                sessionId={sessionId}
+                getStorySoFar={api.getStorySoFar}
+                refreshKey={`${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
+              />
+            )}
+            {api.getCampaignWorldState && (
+              <WorldStatePanel
+                campaignId={campaignId}
+                sessionId={sessionId}
+                api={{ getCampaignWorldState: api.getCampaignWorldState }}
+                refreshKey={`${reconciliationRevision}:${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
+              />
+            )}
             <p>
               Known locations, present cast, objectives, and published lore. Review direct party travel in Travel; use
               Character for inventory and advancement.
@@ -2170,7 +2288,7 @@ export function CampaignPlayPage({
           </section>
           {worldViewApi && (
             <MaterializedWorldPanel
-              key={`world-view:${campaignId}:${sessionId}:${authorizationGeneration}`}
+              key={`world-view:${campaignId}:${sessionId}:${authorizationGeneration}:${rewindRevision}`}
               campaignId={campaignId}
               sessionId={sessionId}
               audience={audience}
@@ -2243,6 +2361,24 @@ export function CampaignPlayPage({
           )}
         </AtlasDrawer>
       )}
+      {rewindAvailable && api.campaignRewind && (
+        <AtlasDrawer
+          tool="rewind"
+          open={activeTool === "rewind"}
+          onClose={closeTool}
+          side={drawerSide("rewind")}
+          onSideChange={drawerSideChange("rewind")}
+        >
+          {visitedTools.includes("rewind") && (
+            <CampaignRewindPanel
+              campaignId={campaignId}
+              api={api.campaignRewind}
+              blockedReason={rewindBlockedReason}
+              onRestored={afterRewind}
+            />
+          )}
+        </AtlasDrawer>
+      )}
       <AtlasDrawer
         tool="help"
         open={activeTool === "help"}
@@ -2295,6 +2431,17 @@ export function CampaignPlayPage({
           headingRef={headingRef}
           campaignName={identity?.id === campaignId ? identity.name : "Adventure room"}
           scene={activeScene}
+          time={
+            api.getCampaignWorldState && (
+              <DayTime
+                key={`${campaignId}:${sessionId}`}
+                campaignId={campaignId}
+                sessionId={sessionId}
+                getCampaignWorldState={api.getCampaignWorldState}
+                refreshKey={`${reconciliationRevision}:${turn?.turn.turnId ?? ""}:${turn?.turn.state ?? ""}`}
+              />
+            )
+          }
           role={role}
           status={
             playBlocker

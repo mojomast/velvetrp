@@ -12,6 +12,7 @@ import { propagateToldOnArrival } from "../observations/agentObservationPropagat
 import type { WorldDependencies } from "./worldWriteRepo.js";
 import { WorldAuthorizationError, WorldConflictError, WorldStaleError, WorldUnavailableError } from "./worldErrors.js";
 import type { NpcPresenceReadInternals } from "./npcPresenceReadRepo.js";
+import { isNpcDead } from "../worldState/worldEntityStatus.js";
 
 export interface NpcPresenceWriteRepository {
   mutateNpcPresence(principalId: string, command: NpcPresenceCommand): NpcPresenceMutationHttpResponse;
@@ -112,6 +113,10 @@ export function createNpcPresenceWriteRepository(
               .get(intent.campaignId, intent.npcId)
           )
             throw new WorldUnavailableError("NPC does not belong to campaign");
+          // A dead NPC cannot enter or move within a scene; captured or fled NPCs may still be brought back.
+          // Removal stays allowed because a death cascade removes the NPC from scenes after setting its status.
+          if (intent.mutation.kind !== "remove" && isNpcDead(db, intent.campaignId, intent.npcId))
+            throw new WorldUnavailableError("dead NPC cannot be placed or moved");
           const current = db
             .prepare(
               `SELECT state,location_id,state_entered_at,updated_at FROM campaign_npc_presence_v43
