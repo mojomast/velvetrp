@@ -129,6 +129,8 @@ describe("people", () => {
       expect.stringMatching(/hero/),
       expect.stringMatching(/not somebody/),
     ]);
+    // The player and the narrator hear it too, or the story would go on as if they were there.
+    expect(JSON.stringify(f.last().rejected[0])).toContain(`${prepared} is`);
     expect(home).not.toBe("Old Mill");
     await f.game.app.close();
   }, 90_000);

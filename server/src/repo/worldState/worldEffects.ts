@@ -1467,9 +1467,11 @@ function introduceNpc(scope: Scope, effect: Extract<WorldEffect, { kind: "npc.in
     return reject("that is a hero, not somebody new");
   const known = findByName(scope, "npc", name);
   if (known) {
-    if (known.hidden || !isNpcAlive(db, campaignId, known.id)) return reject("that person cannot appear here");
+    if (known.hidden) return reject("that person cannot appear here");
+    if (!isNpcAlive(db, campaignId, known.id))
+      return reject("that person cannot appear here", `${known.name} is gone and cannot be here`);
     if (isPresentAt(scope, known.id, here)) return reject("that person is already here");
-    if (!known.improvised) return reject("that person is somewhere else");
+    if (!known.improvised) return reject("that person is somewhere else", `${known.name} is not here`);
     movePresence(scope, sessionId, known.id, here);
     return `${known.name} is here`;
   }
