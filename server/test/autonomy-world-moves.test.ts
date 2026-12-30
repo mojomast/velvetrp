@@ -189,6 +189,7 @@ describe("plans of others", () => {
       ],
       places: [{ locationId: "loc:1", name: "Mill" }],
       plans: [],
+      companions: [],
     };
     const plan = (npcId: string, sign: string, steps = 2) => ({
       npcId,

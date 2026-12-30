@@ -1,6 +1,7 @@
 import type DatabaseDriver from "better-sqlite3";
 import { isPlayableAlly } from "../autopilotReadRepo.js";
 import { foldName } from "../foldName.js";
+import { hasParted } from "./companions.js";
 import { publicNameOf } from "./worldStateNames.js";
 
 export const locationOfActor = (
@@ -48,7 +49,7 @@ export const travellingParty = (
   actorId,
   ...companionsOf(db, campaignId, sessionId, actorId)
     .map(({ id }) => id)
-    .filter((id) => isPlayableAlly(db, campaignId, sessionId, id, actorId)),
+    .filter((id) => isPlayableAlly(db, campaignId, sessionId, id, actorId) && !hasParted(db, campaignId, id)),
 ];
 
 /** The party for a trip the server resolves itself; an assisted campaign still moves one hero at a time. */

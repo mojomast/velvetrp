@@ -278,6 +278,49 @@ const lawChange = z
 /** Somebody standing by whom the acting character attacks in the middle of a fight. Only the server adds it. */
 const fightJoin = z.object({ kind: z.literal("fight.join"), npcId: resourceIdSchema }).strict();
 
+/** What a companion can stand for or against. Most are judged deeds; the last two the server reads for itself. */
+export const principleTagSchema = z.enum([
+  "theft",
+  "violence",
+  "killing",
+  "threat",
+  "kindness",
+  "destruction",
+  "promise-breaking",
+  "sparing",
+]);
+export type PrincipleTag = z.infer<typeof principleTagSchema>;
+/**
+ * What a companion is like and what becomes of it. The server writes these itself; no list may propose one.
+ */
+const companionChange = z
+  .object({
+    kind: z.literal("companion.change"),
+    does: z.enum(["learn", "voice", "help", "ask"]),
+    companionKind: z.enum(["npc", "actor"]),
+    companionId: resourceIdSchema,
+    principles: z
+      .array(
+        z
+          .object({
+            line: text(100),
+            for: z.array(principleTagSchema).max(4),
+            against: z.array(principleTagSchema).max(4),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(3)
+      .optional(),
+    want: text(100).optional(),
+    skills: z.array(text(20)).max(3).optional(),
+    /** The principle said aloud. */
+    line: text(100).optional(),
+    /** How they asked for what they want. */
+    text: text(300).optional(),
+  })
+  .strict();
+
 const immediateEffects = [
   factSet,
   factRetract,
@@ -330,6 +373,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   npcFate,
   fightJoin,
   lawChange,
+  companionChange,
   eventSchedule,
 ]);
 export type WorldEffect = z.infer<typeof worldEffectSchema>;

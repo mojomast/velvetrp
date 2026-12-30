@@ -36,6 +36,27 @@ describe("WorldStatePanel", () => {
     expect(screen.getByText("2 of 6")).toBeTruthy();
   });
 
+  it("shows each companion's voiced principles and a word for how they feel, without numbers", async () => {
+    const companions = [
+      { name: "Orra", feeling: "close to leaving" as const, principles: ["will not have you rob the poor"] },
+      { name: "Brann", feeling: "devoted" as const, principles: [] },
+    ];
+    render(
+      <WorldStatePanel
+        campaignId="campaign"
+        sessionId="room"
+        refreshKey="a"
+        api={api(vi.fn().mockResolvedValue({ ...world, facts: [], statuses: [], clocks: [], companions }))}
+      />,
+    );
+    expect(await screen.findByText("Orra")).toBeTruthy();
+    expect(screen.getByText("(close to leaving)")).toBeTruthy();
+    expect(screen.getByText("will not have you rob the poor")).toBeTruthy();
+    expect(screen.getByText("(devoted)")).toBeTruthy();
+    expect(screen.queryByText(/Nothing has been settled/)).toBeNull();
+    expect(screen.getByRole("region").textContent).not.toMatch(/\d/);
+  });
+
   it("shows a calm empty state when nothing has been settled", async () => {
     render(
       <WorldStatePanel
