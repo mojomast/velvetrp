@@ -40,7 +40,7 @@ jobs:
             -d "{\"model\":\"$PROXY_MODEL\",\"max_tokens\":200,\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" | head -c 600
           echo
           PROXY_API_KEY=held-by-relay PROXY_BASE_URL=http://127.0.0.1:8899/v1 npm run playtest:autonomy -- --live \
-            --turns=30 --player=brawler --max-calls=280 --max-tokens=4000000 --max-usd=1 --max-minutes=45 --out="$RUNNER_TEMP/live"
+            --turns=30 --player=story --max-calls=280 --max-tokens=4000000 --max-usd=1 --max-minutes=45 --out="$RUNNER_TEMP/live"
       - name: Print the report
         if: ${{ always() }}
         run: |
