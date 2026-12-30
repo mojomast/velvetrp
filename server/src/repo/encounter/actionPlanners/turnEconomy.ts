@@ -45,6 +45,32 @@ export function readCombatTurnEconomy(
   };
 }
 
+/** How far a hero gets in a turn under their load, their exhaustion and a bad leg. */
+export function walkingSpeed(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  actorId: string,
+  base: number,
+  /** What they carry, for a caller who has read it already. */
+  equipment: ReturnType<typeof resolveSrdEquipment> | null = null,
+): number {
+  let feet = base;
+  try {
+    const load = srdEncumbrance(equipment ?? resolveSrdEquipment(db, campaignId, actorId));
+    feet = Math.max(
+      0,
+      base -
+        planDnd5eEncumbrance({ carriedWeight: load.carriedWeight, strengthScore: load.strengthScore }).speedReduction,
+    );
+    feet = Math.floor(
+      feet * deriveDnd5eExhaustionEffects(readActorExhaustion(db, campaignId, actorId)).speedMultiplier,
+    );
+  } catch {
+    /* keep the persisted derived speed when the equipment snapshot is unavailable */
+  }
+  return limpingFeet(db, campaignId, actorId, feet);
+}
+
 function movementAllowance(db: DatabaseDriver.Database, campaignId: string, combatantId: string): number {
   const row = db
     .prepare(
@@ -63,23 +89,7 @@ function movementAllowance(db: DatabaseDriver.Database, campaignId: string, comb
       ? JSON.parse(row.derived_json).speed
       : JSON.parse(row?.definition_json ?? "{}").mechanics?.speed;
     const base = Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : 0;
-    let allowance = base;
-    if (row?.actor_id) {
-      try {
-        const load = srdEncumbrance(resolveSrdEquipment(db, campaignId, row.actor_id));
-        allowance = Math.max(
-          0,
-          base -
-            planDnd5eEncumbrance({ carriedWeight: load.carriedWeight, strengthScore: load.strengthScore })
-              .speedReduction,
-        );
-        allowance = Math.floor(
-          allowance * deriveDnd5eExhaustionEffects(readActorExhaustion(db, campaignId, row.actor_id)).speedMultiplier,
-        );
-      } catch {
-        /* keep the persisted derived speed when the equipment snapshot is unavailable */
-      }
-    }
+    const allowance = row?.actor_id ? walkingSpeed(db, campaignId, row.actor_id, base) : base;
     const encounter = db
       .prepare(
         "SELECT encounter_id,round_number FROM encounter WHERE current_turn_combatant_id=? AND campaign_id=? AND status='active'",
@@ -90,7 +100,7 @@ function movementAllowance(db: DatabaseDriver.Database, campaignId: string, comb
         conditionsFor(db, encounter.encounter_id, combatantId, encounter.round_number).has(condition),
       )
       ? 0
-      : limpingFeet(db, campaignId, row?.actor_id ?? null, allowance);
+      : allowance;
   } catch {
     return 0;
   }

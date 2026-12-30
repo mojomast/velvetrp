@@ -103,7 +103,19 @@ import {
 } from "./relevantRows.js";
 import { adventureTurnBudgets, type TurnBudgetPolicy } from "./turnBudget.js";
 import { DIRECT_TOOL_BODY_OVERRIDES } from "./directToolReasoning.js";
-import { detectAttackTarget } from "./attackIntent.js";
+import { declaresAttack, detectAttackTarget } from "./attackIntent.js";
+import {
+  aimedSnapshot,
+  pickedAction,
+  pickedCheckRows,
+  pickedItemRows,
+  pickedLines,
+  pickedPowerRows,
+  pickedTarget,
+  picksOf,
+  preparePicks,
+  type Picks,
+} from "../autonomy/picks.js";
 import { CombatInitiationError, type CombatInitiationFailureCode } from "../repo/encounter/initiateCombat.js";
 import {
   ATTEMPT_RULING_TOOL,
@@ -884,7 +896,11 @@ export type CombatDeclarationResult =
  * key is derived from the turn and target, so re-entering the same turn can never create a
  * second encounter. A refusal of a clearly named target is reported, never thrown.
  */
-function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdventureTurn): CombatDeclarationResult {
+function initiateCombatFromDeclaration(
+  repository: Repository,
+  turn: PrivateAdventureTurn,
+  picks: Picks | null,
+): CombatDeclarationResult {
   let target: ReturnType<typeof detectAttackTarget>;
   try {
     const candidates = repository.listCombatInitiationCandidates(
@@ -893,7 +909,11 @@ function initiateCombatFromDeclaration(repository: Repository, turn: PrivateAdve
       turn.sessionId,
       turn.actorId,
     );
-    target = detectAttackTarget(turn.declaration, candidates);
+    const picked = pickedTarget(picks, candidates);
+    target =
+      (picked && detectAttackTarget(turn.declaration, [picked])) ??
+      detectAttackTarget(turn.declaration, candidates) ??
+      (declaresAttack(turn.declaration) ? picked : null);
   } catch {
     return { status: "no-target" };
   }
@@ -2755,6 +2775,9 @@ export async function orchestrateAdventureTurn(
     settleRoom(repository, turn.campaignId, turn.sessionId, turn.actorId);
     const waiting = waitingResult(repository, turn);
     if (waiting) return waiting;
+    const picks = picksOf(turn);
+    const refusal = picks && preparePicks(repository, turn, picks);
+    if (refusal) return attemptResult(repository, turn.turnId, { kind: "impossible", message: refusal });
   }
   let selectedContext: ReturnType<typeof selectAudience>;
   try {
@@ -2820,7 +2843,7 @@ export async function orchestrateAdventureTurn(
     snapshot.audience.actorId === turn.actorId &&
     snapshot.authority.control !== "none" &&
     !snapshot.encounter
-      ? initiateCombatFromDeclaration(repository, turn)
+      ? initiateCombatFromDeclaration(repository, turn, picksOf(turn))
       : { status: "no-target" };
   // An unauthorized initiator falls through unchanged: a hold would confirm what the attacker may see.
   if (combatStart.status === "refused" && combatStart.code !== "COMBAT_INITIATION_FORBIDDEN") {
@@ -2844,6 +2867,9 @@ export async function orchestrateAdventureTurn(
     }
     if (!snapshot.ruleset) return { turn, outcome: "fallback", limitations: ADVENTURE_TOOL_LIMITATIONS };
   }
+  // Read again: a fight may have begun, and a picked weapon may be in hand by now.
+  const picks = picksOf(turn);
+  snapshot = aimedSnapshot(snapshot, picks, turn.declaration);
   // Autonomous campaigns adjudicate free-form attempts themselves outside combat.
   const autonomous =
     snapshot.audience.kind === "player" &&
@@ -2869,6 +2895,7 @@ export async function orchestrateAdventureTurn(
     snapshot.audience.actorId === turn.actorId &&
     snapshot.authority.control !== "none" &&
     !snapshot.encounter &&
+    !picks?.people.length &&
     // "Come and travel with us" is a request to a person, not a trip.
     (isPurePersonContactDeclaration(turn.declaration) || (autonomous && asksForCompany(turn.declaration)))
   ) {
@@ -2998,7 +3025,10 @@ export async function orchestrateAdventureTurn(
     // available so the player can actually go there.
     try {
       checkCandidates = locationAllowed
-        ? relevantCheckCandidates(repository.generateAdventureCheckCandidates(OWNER, turn.turnId), turn.declaration)
+        ? relevantCheckCandidates(
+            pickedCheckRows(picks, repository.generateAdventureCheckCandidates(OWNER, turn.turnId)),
+            turn.declaration,
+          )
         : [];
     } catch {
       /* SRD checks are absent unless the complete authoritative sheet is compatible. */
@@ -3055,6 +3085,9 @@ export async function orchestrateAdventureTurn(
       /* Combat powers fail closed. */
     }
   }
+  inventoryCandidates = pickedItemRows(picks, turn.turnId, inventoryCandidates);
+  combatConsumables = pickedItemRows(picks, turn.turnId, combatConsumables);
+  combatPowers = pickedPowerRows(picks, combatPowers);
   const heldHealingPotion = selectHeldHealingPotionConsumeCandidate(turn.declaration, inventoryCandidates);
   const providerTravel = selectTravelCandidates(
     exactTravel.candidates,
@@ -3064,12 +3097,16 @@ export async function orchestrateAdventureTurn(
   const providerQuest = labeled(questCandidates, candidateLabels.questObjective),
     providerChecks = labeled(rawChecksAllowed ? checkCandidates : [], candidateLabels.check),
     allInventory = labeled(inventoryCandidates, candidateLabels.inventory),
-    providerInventory = autonomous
-      ? allInventory.filter(({ semanticLabel }) => itemRowMatters(turn.declaration, semanticLabel.source ?? ""))
-      : allInventory,
+    providerInventory = picks?.things.length
+      ? allInventory
+      : autonomous
+        ? allInventory.filter(({ semanticLabel }) => itemRowMatters(turn.declaration, semanticLabel.source ?? ""))
+        : allInventory,
     providerCommerce = labeled(commerceCandidates, candidateLabels.commerce),
     providerPowers = labeled(
-      autonomous ? powerCandidates.filter((row) => powerRowMatters(turn.declaration, row)) : powerCandidates,
+      autonomous
+        ? pickedPowerRows(picks, powerCandidates).filter((row) => powerRowMatters(turn.declaration, row, picks))
+        : powerCandidates,
       candidateLabels.power,
     ),
     providerRests = labeled(restCandidates, candidateLabels.rest),
@@ -3116,6 +3153,13 @@ export async function orchestrateAdventureTurn(
     (selected.length !== persistedToolNames.size || selected.some((tool) => !persistedToolNames.has(tool.name)))
   )
     return { turn, outcome: "fallback", limitations: ADVENTURE_TOOL_LIMITATIONS };
+  const exactRow = pickedAction(picks, turn.actorId, turn.declaration, {
+    inventory: providerInventory,
+    powers: providerPowers,
+    consumables: providerConsumables,
+    combatPowers: providerCombatPowers,
+  });
+  const pickedRow = exactRow && selected.some((tool) => tool.name === exactRow.toolName) ? exactRow : null;
   const pairOptions = (toolName: string, candidates: readonly LabeledCandidate<any>[]) =>
     candidates.map((candidate) => ({
       toolName,
@@ -3203,13 +3247,14 @@ export async function orchestrateAdventureTurn(
     candidateContext: adventureCandidateContext(candidateOptions, turn.declaration),
     declaration: turn.declaration,
     sheetContext: turn.sheetContext ?? [],
+    picked: pickedLines(turn),
     audience: snapshot.audience.kind,
     campaignRole: snapshot.authority.role,
     control: snapshot.authority.control,
     limitations: ADVENTURE_TOOL_LIMITATIONS,
     harness,
     history,
-    rulesetDescriptor: snapshot.ruleset.descriptor,
+    rulesetDescriptor: snapshot.ruleset!.descriptor,
     safetyPolicy: repository.getSessionZeroSafetyPolicy(OWNER, turn.campaignId),
     worldState:
       snapshot.audience.kind === "player"
@@ -3822,25 +3867,26 @@ export async function orchestrateAdventureTurn(
         signal: AbortSignal.any([AbortSignal.timeout(remainingMs), ...(signal ? [signal] : [])]),
       });
       // A clear drink declaration with a matching held healing potion names an advertised consume
-      // row outright. When the provider selects anything other than that exact row — stay-put prose,
-      // no usable call, or an advertised read such as campaign_context.read alongside fabricated
-      // success prose — settle the same advertised candidate here and let the ordinary confirmation
-      // gate decide. This maps an exact server-issued candidate only: adventure consume stays
-      // inventory-only, and no healing or hit-point effect is invented.
-      const providerSelectedHeldPotion =
-        heldHealingPotion !== null &&
+      // row outright, and so do plain words about something picked on the sheet. When the provider
+      // selects anything other than that exact row — stay-put prose, no usable call, or an advertised
+      // read such as campaign_context.read alongside fabricated success prose — settle the same
+      // advertised candidate here and let the ordinary confirmation gate decide. This maps an exact
+      // server-issued candidate only, and no healing or other effect is invented.
+      const plainRow =
+        pickedRow ??
+        (heldHealingPotion && { toolName: "exact_inventory_action.select" as const, ...heldHealingPotion });
+      const providerSelectedPlainRow =
+        plainRow !== null &&
         (result.message.toolCalls ?? []).some((call) => {
-          if (call.name !== "exact_inventory_action.select") return false;
+          if (call.name !== plainRow.toolName) return false;
           try {
             const arguments_ = JSON.parse(call.arguments) as { candidateId?: unknown; digest?: unknown };
-            return (
-              arguments_.candidateId === heldHealingPotion.candidateId && arguments_.digest === heldHealingPotion.digest
-            );
+            return arguments_.candidateId === plainRow.candidateId && arguments_.digest === plainRow.digest;
           } catch {
             return false;
           }
         });
-      if (heldHealingPotion && !providerSelectedHeldPotion)
+      if (plainRow && !providerSelectedPlainRow)
         result = {
           ...result,
           message: {
@@ -3848,12 +3894,9 @@ export async function orchestrateAdventureTurn(
             content: null,
             toolCalls: [
               {
-                id: id("agent-held-potion", turn.turnId, heldHealingPotion.candidateId),
-                name: "exact_inventory_action.select",
-                arguments: canonicalAgentJson({
-                  candidateId: heldHealingPotion.candidateId,
-                  digest: heldHealingPotion.digest,
-                }),
+                id: id("agent-held-potion", turn.turnId, plainRow.candidateId),
+                name: plainRow.toolName,
+                arguments: canonicalAgentJson({ candidateId: plainRow.candidateId, digest: plainRow.digest }),
               },
             ],
           },
@@ -3928,12 +3971,13 @@ export async function orchestrateAdventureTurn(
       ) {
         throw new Error("provider batch exceeds remaining execution limits");
       }
-      const currentSnapshot = repository.getCampaignAgentContextSnapshot(
+      const unaimed = repository.getCampaignAgentContextSnapshot(
         OWNER,
         turn.campaignId,
         turn.sessionId,
         snapshot.audience,
       );
+      const currentSnapshot = unaimed && aimedSnapshot(unaimed, picks, turn.declaration);
       const currentRecall = repository.getCampaignRecall(OWNER, {
         campaignId: turn.campaignId,
         sessionId: turn.sessionId,

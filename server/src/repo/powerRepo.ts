@@ -1,4 +1,5 @@
 import type DatabaseDriver from "better-sqlite3";
+import type { z } from "zod";
 import {
   abilityCatalogDefinitionSchema,
   actorPowersResponseSchema,
@@ -55,10 +56,147 @@ type DefinitionState = {
   spellLevel: number | null;
   uses: number;
   recovery: "none" | "short-rest" | "long-rest" | "encounter";
+  definition: z.infer<typeof abilityCatalogDefinitionSchema> | z.infer<typeof spellCatalogDefinitionSchema>;
 };
 
 const referenceKey = (reference: PowerReference) =>
   `${reference.kind}\0${reference.packId}\0${reference.packVersion}\0${reference.definitionId}`;
+
+/** Each known power with its definition, what is left of it, and whether slots and uses allow it now. */
+export function readPowerStates(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  actorId: string,
+  known: readonly PowerReference[],
+) {
+  const definitionStatement = db.prepare(`SELECT visibility.public_definition_json,
+      CASE WHEN execution.definition_id IS NULL THEN 0 ELSE 1 END execution_pinned
+      FROM campaign_catalog_current_pins pin
+      JOIN rpg_catalog_definition_visibility visibility ON visibility.pack_id=pin.pack_id AND visibility.pack_version=pin.pack_version
+        AND visibility.kind=? AND visibility.definition_id=? AND visibility.publicly_reachable=1
+      LEFT JOIN rpg_campaign_catalog_definitions_v25 execution ON execution.campaign_id=pin.campaign_id
+        AND execution.pack_id=visibility.pack_id AND execution.pack_version=visibility.pack_version
+        AND execution.kind=visibility.kind AND execution.definition_id=visibility.definition_id
+      WHERE pin.campaign_id=? AND pin.pack_id=? AND pin.pack_version=?`);
+  const definitions: DefinitionState[] = known.map((reference) => {
+    const row = definitionStatement.get(
+      reference.kind,
+      reference.definitionId,
+      campaignId,
+      reference.packId,
+      reference.packVersion,
+    ) as { public_definition_json: string; execution_pinned: number } | undefined;
+    if (!row) throw new Error("known power is outside the current public campaign catalog ancestry");
+    const raw = JSON.parse(row.public_definition_json);
+    if (reference.kind === "ability") {
+      const definition = abilityCatalogDefinitionSchema.parse(raw);
+      return {
+        reference,
+        executionPinned: row.execution_pinned === 1,
+        definition,
+        spellLevel: null,
+        uses: definition.mechanics.uses,
+        recovery: definition.mechanics.recovery,
+      };
+    }
+    const definition = spellCatalogDefinitionSchema.parse(raw);
+    return {
+      reference,
+      executionPinned: row.execution_pinned === 1,
+      definition,
+      spellLevel: definition.mechanics.level,
+      uses: 0,
+      recovery: "none",
+    };
+  });
+
+  const slots = (
+    db
+      .prepare("SELECT name,current,max FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=?")
+      .all(campaignId, actorId) as Array<{ name: string; current: number; max: number }>
+  )
+    .flatMap((row) => {
+      const match = /^(?:spell-)?slot-([1-9]|1[0-9]|20)$/.exec(row.name);
+      return match ? [{ slotId: `slot-${match[1]}`, level: Number(match[1]), current: row.current, max: row.max }] : [];
+    })
+    .filter((slot, index, all) =>
+      all.findIndex((candidate) => candidate.slotId === slot.slotId) < index ? false : true,
+    )
+    .sort((left, right) => left.level - right.level);
+
+  const uses = definitions
+    .filter((definition) => definition.reference.kind === "ability" && definition.uses > 0)
+    .map((definition) => {
+      let recoveredAt: string | null = null;
+      if (definition.recovery === "short-rest" || definition.recovery === "long-rest") {
+        const kinds = definition.recovery === "short-rest" ? ["short", "long"] : ["long"];
+        recoveredAt = (
+          db
+            .prepare(
+              `SELECT max(occurred_at) occurred_at FROM rpg_rest_receipts_v25
+          WHERE campaign_id=? AND actor_id=? AND rest_kind IN (${kinds.map(() => "?").join(",")})`,
+            )
+            .get(campaignId, actorId, ...kinds) as { occurred_at: string | null }
+        ).occurred_at;
+      } else if (definition.recovery === "encounter") {
+        recoveredAt = (
+          db
+            .prepare(
+              `SELECT max(encounter.updated_at) occurred_at FROM encounter
+          JOIN combatant ON combatant.encounter_id=encounter.encounter_id AND combatant.campaign_id=encounter.campaign_id
+          WHERE encounter.campaign_id=? AND combatant.actor_id=? AND encounter.status='completed'`,
+            )
+            .get(campaignId, actorId) as { occurred_at: string | null }
+        ).occurred_at;
+      }
+      const count = (
+        db
+          .prepare(
+            `SELECT count(*) count FROM rpg_power_uses_v26 power
+        JOIN rpg_m16_receipts_v26 receipt ON receipt.campaign_id=power.campaign_id AND receipt.actor_id=power.actor_id AND receipt.command_id=power.command_id
+        WHERE power.campaign_id=? AND power.actor_id=? AND power.power_kind=? AND power.power_pack_id=?
+          AND power.power_pack_version=? AND power.power_definition_id=? AND (? IS NULL OR receipt.occurred_at>?)`,
+          )
+          .get(
+            campaignId,
+            actorId,
+            definition.reference.kind,
+            definition.reference.packId,
+            definition.reference.packVersion,
+            definition.reference.definitionId,
+            recoveredAt,
+            recoveredAt,
+          ) as { count: number }
+      ).count;
+      return {
+        powerRef: definition.reference,
+        current: Math.max(0, definition.uses - count),
+        max: definition.uses,
+        recovery: definition.recovery,
+      };
+    });
+  const useByReference = new Map(uses.map((state) => [referenceKey(state.powerRef), state]));
+  const slotByLevel = new Map(slots.map((slot) => [slot.level, slot]));
+  const legalNow = definitions.map((definition) => {
+    const reasons: ActorPowerAvailabilityReason[] = [];
+    if (!definition.executionPinned) reasons.push("execution-pin-unavailable");
+    if (
+      definition.reference.kind === "ability" &&
+      definition.uses > 0 &&
+      useByReference.get(referenceKey(definition.reference))?.current === 0
+    )
+      reasons.push("finite-uses-exhausted");
+    if (
+      definition.reference.kind === "spell" &&
+      definition.spellLevel !== null &&
+      definition.spellLevel > 0 &&
+      (slotByLevel.get(definition.spellLevel)?.current ?? 0) < 1
+    )
+      reasons.push("spell-slot-unavailable");
+    return { powerRef: definition.reference, legal: reasons.length === 0, reasons };
+  });
+  return { definitions, slots, uses, legalNow };
+}
 
 export function createPowerRepository(
   db: DatabaseDriver.Database,
@@ -85,132 +223,7 @@ export function createPowerRepository(
           known = progression.getValidatedKnownPowers(root).map((reference) => powerReferenceSchema.parse(reference));
         }
 
-        const definitionStatement = db.prepare(`SELECT visibility.public_definition_json,
-      CASE WHEN execution.definition_id IS NULL THEN 0 ELSE 1 END execution_pinned
-      FROM campaign_catalog_current_pins pin
-      JOIN rpg_catalog_definition_visibility visibility ON visibility.pack_id=pin.pack_id AND visibility.pack_version=pin.pack_version
-        AND visibility.kind=? AND visibility.definition_id=? AND visibility.publicly_reachable=1
-      LEFT JOIN rpg_campaign_catalog_definitions_v25 execution ON execution.campaign_id=pin.campaign_id
-        AND execution.pack_id=visibility.pack_id AND execution.pack_version=visibility.pack_version
-        AND execution.kind=visibility.kind AND execution.definition_id=visibility.definition_id
-      WHERE pin.campaign_id=? AND pin.pack_id=? AND pin.pack_version=?`);
-        const definitions: DefinitionState[] = known.map((reference) => {
-          const row = definitionStatement.get(
-            reference.kind,
-            reference.definitionId,
-            actor.campaign_id,
-            reference.packId,
-            reference.packVersion,
-          ) as { public_definition_json: string; execution_pinned: number } | undefined;
-          if (!row) throw new Error("known power is outside the current public campaign catalog ancestry");
-          const raw = JSON.parse(row.public_definition_json);
-          if (reference.kind === "ability") {
-            const definition = abilityCatalogDefinitionSchema.parse(raw);
-            return {
-              reference,
-              executionPinned: row.execution_pinned === 1,
-              spellLevel: null,
-              uses: definition.mechanics.uses,
-              recovery: definition.mechanics.recovery,
-            };
-          }
-          const definition = spellCatalogDefinitionSchema.parse(raw);
-          return {
-            reference,
-            executionPinned: row.execution_pinned === 1,
-            spellLevel: definition.mechanics.level,
-            uses: 0,
-            recovery: "none",
-          };
-        });
-
-        const slots = (
-          db
-            .prepare("SELECT name,current,max FROM rpg_actor_resources WHERE campaign_id=? AND actor_id=?")
-            .all(actor.campaign_id, parsedActor) as Array<{ name: string; current: number; max: number }>
-        )
-          .flatMap((row) => {
-            const match = /^(?:spell-)?slot-([1-9]|1[0-9]|20)$/.exec(row.name);
-            return match
-              ? [{ slotId: `slot-${match[1]}`, level: Number(match[1]), current: row.current, max: row.max }]
-              : [];
-          })
-          .filter((slot, index, all) =>
-            all.findIndex((candidate) => candidate.slotId === slot.slotId) < index ? false : true,
-          )
-          .sort((left, right) => left.level - right.level);
-
-        const uses = definitions
-          .filter((definition) => definition.reference.kind === "ability" && definition.uses > 0)
-          .map((definition) => {
-            let recoveredAt: string | null = null;
-            if (definition.recovery === "short-rest" || definition.recovery === "long-rest") {
-              const kinds = definition.recovery === "short-rest" ? ["short", "long"] : ["long"];
-              recoveredAt = (
-                db
-                  .prepare(
-                    `SELECT max(occurred_at) occurred_at FROM rpg_rest_receipts_v25
-          WHERE campaign_id=? AND actor_id=? AND rest_kind IN (${kinds.map(() => "?").join(",")})`,
-                  )
-                  .get(actor.campaign_id, parsedActor, ...kinds) as { occurred_at: string | null }
-              ).occurred_at;
-            } else if (definition.recovery === "encounter") {
-              recoveredAt = (
-                db
-                  .prepare(
-                    `SELECT max(encounter.updated_at) occurred_at FROM encounter
-          JOIN combatant ON combatant.encounter_id=encounter.encounter_id AND combatant.campaign_id=encounter.campaign_id
-          WHERE encounter.campaign_id=? AND combatant.actor_id=? AND encounter.status='completed'`,
-                  )
-                  .get(actor.campaign_id, parsedActor) as { occurred_at: string | null }
-              ).occurred_at;
-            }
-            const count = (
-              db
-                .prepare(
-                  `SELECT count(*) count FROM rpg_power_uses_v26 power
-        JOIN rpg_m16_receipts_v26 receipt ON receipt.campaign_id=power.campaign_id AND receipt.actor_id=power.actor_id AND receipt.command_id=power.command_id
-        WHERE power.campaign_id=? AND power.actor_id=? AND power.power_kind=? AND power.power_pack_id=?
-          AND power.power_pack_version=? AND power.power_definition_id=? AND (? IS NULL OR receipt.occurred_at>?)`,
-                )
-                .get(
-                  actor.campaign_id,
-                  parsedActor,
-                  definition.reference.kind,
-                  definition.reference.packId,
-                  definition.reference.packVersion,
-                  definition.reference.definitionId,
-                  recoveredAt,
-                  recoveredAt,
-                ) as { count: number }
-            ).count;
-            return {
-              powerRef: definition.reference,
-              current: Math.max(0, definition.uses - count),
-              max: definition.uses,
-              recovery: definition.recovery,
-            };
-          });
-        const useByReference = new Map(uses.map((state) => [referenceKey(state.powerRef), state]));
-        const slotByLevel = new Map(slots.map((slot) => [slot.level, slot]));
-        const legalNow = definitions.map((definition) => {
-          const reasons: ActorPowerAvailabilityReason[] = [];
-          if (!definition.executionPinned) reasons.push("execution-pin-unavailable");
-          if (
-            definition.reference.kind === "ability" &&
-            definition.uses > 0 &&
-            useByReference.get(referenceKey(definition.reference))?.current === 0
-          )
-            reasons.push("finite-uses-exhausted");
-          if (
-            definition.reference.kind === "spell" &&
-            definition.spellLevel !== null &&
-            definition.spellLevel > 0 &&
-            (slotByLevel.get(definition.spellLevel)?.current ?? 0) < 1
-          )
-            reasons.push("spell-slot-unavailable");
-          return { powerRef: definition.reference, legal: reasons.length === 0, reasons };
-        });
+        const { slots, uses, legalNow } = readPowerStates(db, actor.campaign_id, parsedActor, known);
         const revision =
           (
             db

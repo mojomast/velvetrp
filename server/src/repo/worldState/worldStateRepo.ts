@@ -5,6 +5,7 @@ import {
   worldStateProjectionSchema,
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
+  type PlaySheet,
   type StorySoFar,
   type WorldEffect,
   type WorldStateProjection,
@@ -26,6 +27,7 @@ import { isLawFact, isWantedFact } from "./law.js";
 import { isPlanFact } from "./plans.js";
 import { isFightGoalFact } from "./fightGoals.js";
 import { isCompanionFact, isPrincipleFact, partyCards } from "./companions.js";
+import { playSheet } from "./playSheet.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
@@ -121,6 +123,8 @@ export interface WorldStateRepository extends AttemptRepository {
   getRoomWorldState(principalId: string, campaignId: string, sessionId: string): WorldStateProjection;
   /** A player-safe recap for whoever comes back to this room; null when there is nothing to recap. */
   getStorySoFar(principalId: string, campaignId: string, sessionId: string): StorySoFar | null;
+  /** The sheet to play from, for whoever plays this hero or runs the game; null for everybody else. */
+  getPlaySheet(principalId: string, campaignId: string, sessionId: string, actorId: string): PlaySheet | null;
   isNpcAvailable(campaignId: string, npcId: string): boolean;
   recordTurnAttemptRuling(principalId: string, input: RecordTurnAttemptRulingInput): TurnAttempt;
   commitTurnAttempt(
@@ -401,6 +405,10 @@ export function createWorldStateRepository(
       });
       const companions = partyCards(db, campaignId, sessionId, principalId);
       return companions.length ? { ...state, companions } : state;
+    },
+    getPlaySheet(principalId, campaignId, sessionId, actorId) {
+      guard();
+      return db.transaction(() => playSheet(db, principalId, campaignId, sessionId, actorId, nowOf(deps))).deferred();
     },
     isNpcAvailable(campaignId, npcId) {
       guard();

@@ -206,7 +206,14 @@ function specs(
           confirmationRequired: false,
           effect: "inventory-only",
         },
-        plan: { kind: "unequip", slot: row.slot_key },
+        plan: {
+          kind: "unequip",
+          slot: row.slot_key,
+          // With a sword and a shield in hand, the slot alone does not say which of them comes off.
+          ...(rows.some((other) => other !== row && other.equipped && other.slot_key === row.slot_key)
+            ? { entryId: row.entry_id }
+            : {}),
+        },
       } as any);
       continue;
     }

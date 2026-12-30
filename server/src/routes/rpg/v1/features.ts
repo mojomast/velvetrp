@@ -177,6 +177,7 @@ import { npcHttpRoutes } from "./npcRoutes.js";
 import { factionHttpRoutes } from "./factionRoutes.js";
 import { npcPresenceHttpRoutes } from "./npcPresenceRoutes.js";
 import { autonomyHttpRoutes, type AutonomyHttpRepository } from "./autonomy.js";
+import { playSheetHttpRoutes, type PlaySheetHttpRepository } from "./playSheet.js";
 import { companionAdministrationHttpRoutes } from "./companionAdministration.js";
 import type { CompanionRepository } from "../../../repo/companionRepo.js";
 import type { AdventureAgentDependencies } from "../../../agent/adventureOrchestrator.js";
@@ -275,6 +276,7 @@ export interface CampaignListRepository
     >,
     Partial<Pick<WorldRepository, "getNpcCast" | "mutateNpcPresence">>,
     Partial<AutonomyHttpRepository>,
+    Partial<PlaySheetHttpRepository>,
     Partial<
       Pick<
         CompanionRepository,
@@ -913,6 +915,12 @@ function assertAutonomyRepository(
     throw new UnsupportedCampaignRepositoryError();
 }
 
+function assertPlaySheetRepository(
+  repository: CampaignListRepository,
+): asserts repository is CampaignListRepository & PlaySheetHttpRepository {
+  if (typeof repository.getPlaySheet !== "function") throw new UnsupportedCampaignRepositoryError();
+}
+
 function assertNpcPresenceHttpRepository(
   repository: CampaignListRepository,
 ): asserts repository is CampaignListRepository & NpcPresenceHttpLaneRepository {
@@ -1276,6 +1284,11 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
     assertAutonomyRepository(repository);
     return repository;
   };
+  const playSheetRepositoryAccessor = (): PlaySheetHttpRepository => {
+    const repository = getCampaignRepository();
+    assertPlaySheetRepository(repository);
+    return repository;
+  };
   const npcPresenceRepositoryAccessor = (): NpcPresenceHttpLaneRepository => {
     const repository = getCampaignRepository();
     assertNpcPresenceHttpRepository(repository);
@@ -1382,6 +1395,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   await app.register(factionHttpRoutes, { factionRepositoryAccessor });
   await app.register(npcPresenceHttpRoutes, { npcPresenceRepositoryAccessor });
   await app.register(autonomyHttpRoutes, { autonomyRepositoryAccessor });
+  await app.register(playSheetHttpRoutes, { playSheetRepositoryAccessor });
   await app.register(companionAdministrationHttpRoutes, { companionRepositoryAccessor });
   await app.register(tacticalMapHttpRoutes, { tacticalMapRepositoryAccessor });
   await app.register(adventureTurnsHttpRoutes, {
