@@ -220,7 +220,16 @@ async function main(): Promise<void> {
     const db = getRepositoryDatabase();
     const run = (sql: string, ...values: string[]) => db.prepare(sql).run(...values);
     // This table picks its own fights: the world's prepared one is taken out, as a game master may.
-    run("UPDATE encounter SET status='cancelled' WHERE campaign_id=? AND status='preparing'", campaignId);
+    for (const encounter of repository.listEncounters(OWNER, campaignId) ?? [])
+      if (encounter.status === "preparing")
+        await app.inject({
+          method: "POST",
+          url: `/api/rpg/v1/encounters/${encounter.encounterId}/cancel-commands`,
+          headers: { "content-type": "application/json" },
+          payload: { expectedRevision: (encounter as any).revision ?? 0, idempotencyKey: "showcase.cancel" },
+        });
+    if (repository.listEncounters(OWNER, campaignId)?.some((encounter) => encounter.status === "preparing"))
+      throw new Error("the prepared encounter is still there");
     const seats = SEATS.map((seat): Seat => {
       const actorId = built.heroes.find((hero) => hero.name === seat.name)!.actorId;
       const principal = `player-${seat.key}`;
