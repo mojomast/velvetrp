@@ -167,7 +167,7 @@ it("a near miss succeeds and costs something, and a bare failure costs time", as
     const { check } = f.last().result;
     const row = JSON.parse(f.attempts().at(-1)!.result!) as { applied: { effect: WorldEffect }[] };
     const kinds = row.applied.map((entry) => entry.effect.kind);
-    const expected = check.total >= 15 ? "success" : check.total >= 12 ? "partial" : "failure";
+    const expected = check.total >= check.dc ? "success" : check.total >= check.dc - 3 ? "partial" : "failure";
     expect(check.outcome).toBe(expected);
     if (expected === "success") expect(kinds).toEqual(["fact.set"]);
     if (expected === "partial") {
