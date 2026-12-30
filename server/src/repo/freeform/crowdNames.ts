@@ -15,12 +15,14 @@ const PLURAL_PEOPLE = words(`bandits bystanders citizens cultists customers farm
   soldiers strangers thieves thugs townspeople travellers travelers villagers workers youths`);
 /** "guards at the gate" are guards. */
 const DETAIL = /\s+(?:of|in|with|from|at|by|on|near|behind|beside|around|who|that|outside|inside)\s.*$/iu;
+/** Words that belong to the sentence, not the name: "the carters instead". */
+const TRAILING = /\s+(?:instead|again|too|nearby|here|there|now|alone|together)$/iu;
 /** A lower-case word ending like this is several people; "boss" and "thomas" are one, and so is a capitalised name. */
 const PLURAL = /^\p{Ll}[\p{Ll}-]+(?:(?<![suia])s|men|folk|people)$/u;
 
 /** True when a name means a crowd or a garment rather than one person. */
 export function namesNoSinglePerson(name: string): boolean {
-  const head = name.trim().replace(DETAIL, "").split(/\s+/u).at(-1)!;
+  const head = name.trim().replace(TRAILING, "").replace(DETAIL, "").split(/\s+/u).at(-1)!;
   const word = head.toLowerCase();
   // "The Mask" may well be what somebody is called.
   return COLLECTIVE.has(word) || PLURAL_PEOPLE.has(word) || PLURAL.test(head) || WORN.has(head);

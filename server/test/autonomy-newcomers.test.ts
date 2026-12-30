@@ -394,7 +394,16 @@ it("reads names forgivingly and never takes a question for a person", () => {
     expect(refSlug(same)).toBe("yard-foreman");
   expect(newcomerName(" the “yard foreman”. ")).toBe("yard foreman");
   for (const nobody of ["me", "someone", "the crowd", "...", ""]) expect(newcomerName(nobody)).toBeNull();
-  for (const several of ["apron", "crew", "The Others", "onlookers", "guards", "Town Guards", "guards at the gate"])
+  for (const several of [
+    "apron",
+    "crew",
+    "The Others",
+    "onlookers",
+    "guards",
+    "Town Guards",
+    "guards at the gate",
+    "carters instead",
+  ])
     expect(newcomerName(several), several).toBeNull();
   for (const several of ["a group of sailors", "two old watchmen", "night watch", "dock-hands", "the rest"])
     expect(newcomerName(several), several).toBeNull();
