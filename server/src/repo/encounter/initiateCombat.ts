@@ -64,6 +64,8 @@ export const initiateCombatInputSchema = z
     sessionId: resourceIdSchema,
     actorId: resourceIdSchema,
     target: combatInitiationTargetSchema,
+    /** The initiator lands the first blow, so they also act first. */
+    struckFirst: z.boolean().optional(),
     /** Optional stable request identity; defaults to a value derived from the request. */
     idempotencyKey: idempotencyKeySchema.optional(),
   })
@@ -397,11 +399,10 @@ export function initiateCombatFromTarget(
 
       let encounterId: string;
       try {
-        const created = createCreateLifecycleEncounter(db, deps, { allowPreparedSibling: true })(
-          authority,
-          campaignId,
-          createRequest,
-        );
+        const created = createCreateLifecycleEncounter(db, deps, {
+          allowPreparedSibling: true,
+          ...(parsed.data.struckFirst ? { firstActorId: actorId } : {}),
+        })(authority, campaignId, createRequest);
         encounterId = created.encounter.encounterId;
         // Label the materialized enemy with the NPC's public name before the
         // start command generates the tactical map. The combat tracker and the

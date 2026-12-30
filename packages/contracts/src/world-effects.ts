@@ -133,7 +133,14 @@ const clockAdvance = z
   .object({ kind: z.literal("clock.advance"), clockId: resourceIdSchema, by: z.number().int().min(1).max(3) })
   .strict();
 const timeAdvance = z.object({ kind: z.literal("time.advance"), minutes: z.number().int().min(1).max(1440) }).strict();
-const encounterStart = z.object({ kind: z.literal("encounter.start"), npcId: resourceIdSchema }).strict();
+const encounterStart = z
+  .object({
+    kind: z.literal("encounter.start"),
+    npcId: resourceIdSchema,
+    /** Set by the server when the character struck first: they then act first. */
+    struckFirst: z.boolean().optional(),
+  })
+  .strict();
 const encounterEnd = z
   .object({ kind: z.literal("encounter.end"), reason: z.enum(["surrender", "parley", "flee"]) })
   .strict();

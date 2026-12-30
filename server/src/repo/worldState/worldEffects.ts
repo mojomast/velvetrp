@@ -17,7 +17,7 @@ import { createActorResourceReadRepository } from "../actorResource/actorResourc
 import { createActorResourceWriteRepository } from "../actorResource/actorResourceWriteRepo.js";
 import { createEconomyReadRepository } from "../economy/economyReadRepo.js";
 import { createEconomyWriteRepository } from "../economy/economyWriteRepo.js";
-import { combatantsOf } from "../autopilotReadRepo.js";
+import { combatantsOf, npcBehindCombatant } from "../autopilotReadRepo.js";
 import { actorHasActiveEncounter } from "../encounter/activeEncounterPolicy.js";
 import { createEncounterRepository } from "../encounterRepo.js";
 import { createInventoryRepository, InventoryCapacityError } from "../inventoryRepo.js";
@@ -1038,6 +1038,7 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
         sessionId: scope.sessionId,
         actorId,
         target: { kind: "npc", npcId: effect.npcId },
+        ...(effect.struckFirst ? { struckFirst: true } : {}),
         idempotencyKey: `fx:${newId(scope.deps)}`,
       });
       return npc.hidden ? null : `Combat begins with ${npc.name}`;
@@ -1073,10 +1074,17 @@ function performStunt(scope: Scope, { kind: _, ...stunt }: Extract<WorldEffect, 
     )
     .get(scope.campaignId, scope.sessionId, scope.actorId) as { id: string; revision: number } | undefined;
   if (!encounter) return reject("it is not the character's turn in a fight");
-  const target = combatantsOf(scope.db, encounter.id).find((value) => value.combatantId === stunt.targetId);
+  // The opening blow of a fight names the person, who had no place in it yet.
+  const target = combatantsOf(scope.db, encounter.id).find(
+    (value) =>
+      value.combatantId === stunt.targetId ||
+      refSlug(value.name) === refSlug(stunt.targetId) ||
+      (value.kind === "enemy" && npcBehindCombatant(scope.db, scope.campaignId, value.combatantId) === stunt.targetId),
+  );
   if (!target) return reject("there is no such opponent");
   const done = encounters(scope).performStunt(gmPrincipal(scope), encounter.id, {
     ...stunt,
+    targetId: target.combatantId,
     expectedRevision: encounter.revision,
     idempotencyKey: `autopilot-stunt:${newId(scope.deps)}`,
   });
