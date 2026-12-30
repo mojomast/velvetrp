@@ -13,7 +13,9 @@ function linesOf(value: Changing): string[] {
     case "travel":
       return [`You are now at ${value.destination}`];
     case "journey":
-      return [`You are now at ${value.currentLocation}`];
+      return [
+        `You are now at ${value.currentLocation}${value.arrivedWith ? `, together with ${value.arrivedWith}` : ""}`,
+      ];
     case "commerce": {
       const thing = plural(value.quantity, value.itemLabel);
       const purse = `${value.currencyLabel} ${value.balanceBefore} → ${value.balanceAfter}`;

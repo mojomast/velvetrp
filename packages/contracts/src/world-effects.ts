@@ -232,6 +232,8 @@ const fightStunt = z
     does: stuntKindSchema,
     touch: z.boolean(),
     heavy: z.boolean(),
+    /** The target is too far off for it, so the character only runs toward them this turn. */
+    run: z.boolean().optional(),
   })
   .strict();
 

@@ -426,10 +426,8 @@ describe("tricks in combat", () => {
     expect(stored().ruling).toMatchObject({ check: { difficulty: "medium" }, stunt: { target: hob!.id } });
   });
 
-  it("is refused without costing the action when it cannot be done", async () => {
-    const f = await fixture();
-    f.fight();
-    const before = combatCommandCount();
+  /** The hero and Old Hob at opposite ends of an open floor. */
+  const farApart = () => {
     query("DROP TRIGGER IF EXISTS tactical_maps_v58_immutable_layout");
     const [map] = query<{ json: string }>("SELECT tiles_json json FROM tactical_maps_v58");
     const open = JSON.parse(map!.json).map((tile: object) => ({ ...tile, blocksMovement: false, blocksSight: false }));
@@ -442,9 +440,54 @@ describe("tricks in combat", () => {
       `UPDATE tactical_map_tokens_v58 SET x=(SELECT width-1 FROM tactical_maps_v58),y=0 WHERE combatant_id IN
         (SELECT combatant_id FROM combatant WHERE combatant_kind='enemy')`,
     );
-    const value = ruling({ kind: "check", check: throwIt, stunt: { ...sand, does: "disarm", touch: true } });
-    const turn = f.turn("I snatch the oar from Old Hob.");
-    const result = await orchestrateAdventureTurn(f.repo, turn.turnId, scripted(f, { ruling: value }).dependencies);
+  };
+  const heroAt = () =>
+    query<{ x: number }>(
+      `SELECT x FROM tactical_map_tokens_v58 WHERE combatant_id IN
+        (SELECT combatant_id FROM combatant WHERE combatant_kind='actor')`,
+    )[0]!.x;
+  const snatch = (f: Fixture) => {
+    const value = ruling({ kind: "check", check: throwIt, stunt: { ...sand, does: "trip", touch: true } });
+    const turn = f.turn("I hook my boot behind Old Hob's ankle.");
+    return orchestrateAdventureTurn(f.repo, turn.turnId, scripted(f, { ruling: value }).dependencies);
+  };
+
+  it("runs toward an opponent who is too far off to touch, without a roll, and gets there in the end", async () => {
+    const f = await fixture();
+    f.fight();
+    farApart();
+    dice.heroHigh = true;
+    const result = await snatch(f);
+    expect(result.outcome).toBe("mechanics-committed");
+    expect(stored().result.result.check).toBeNull();
+    expect(stored().result.applied.map((entry: any) => entry.summary)).toEqual([
+      expect.stringMatching(/runs toward Old Hob, who was too far off/u),
+    ]);
+    expect(heroAt()).toBeGreaterThan(0);
+    expect(commandKeys("autopilot-stunt:%")).toHaveLength(1);
+    expect(query("SELECT 1 FROM combat_conditions_v62 WHERE condition='prone'")).toHaveLength(0);
+    expect(combatFacts(f.campaign.id, f.session.id, AT).map((fact) => fact.line)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/closes in on Old Hob/u)]),
+    );
+    // Old Hob has answered, it is the hero's turn again, and now the trick can be tried.
+    expect(actorTurn()).toBe(true);
+    await snatch(f);
+    expect(stored().ruling).toMatchObject({ kind: "check", check: { mode: "normal" }, stunt: { does: "trip" } });
+    expect(stored().result.applied.map((entry: any) => entry.summary)).toEqual(["Old Hob is knocked to the ground"]);
+  }, 60_000);
+
+  it("is refused without costing the action when no step brings the hero closer", async () => {
+    const f = await fixture();
+    f.fight();
+    farApart();
+    const before = combatCommandCount();
+    query(
+      `INSERT INTO combat_conditions_v62 SELECT hero.encounter_id,hero.combatant_id,'grappled',foe.combatant_id,
+        (SELECT command_id FROM combat_commands_v27 LIMIT 1),1000000,?
+      FROM combatant hero JOIN combatant foe ON foe.combatant_kind='enemy' WHERE hero.combatant_kind='actor'`,
+      AT,
+    );
+    const result = await snatch(f);
     expect(stored().ruling).toMatchObject({ kind: "impossible", stunt: null });
     expect(JSON.stringify(result.hold)).toContain("You still have your action");
     expect(combatCommandCount()).toBe(before);

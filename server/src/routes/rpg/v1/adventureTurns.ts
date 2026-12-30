@@ -192,6 +192,7 @@ type NarrationReceipt =
       interruption: string | null;
       legs: number;
       elapsedMinutes: number;
+      arrivedWith?: string;
     }
   | {
       kind: "inventory";
@@ -410,6 +411,7 @@ function narrationReceipts(
         interruption: journey.interruption ? journey.interruption.event.summary : null,
         legs: journey.path.length,
         elapsedMinutes: journey.elapsedMinutes,
+        ...(journey.arrivedWith ? { arrivedWith: journey.arrivedWith } : {}),
       });
       continue;
     }
@@ -823,6 +825,7 @@ function composeNarration(values: readonly NarrationReceipt[]): string {
     if (value.kind === "journey") {
       if (value.status === "interrupted")
         return `The journey stops at ${value.currentLocation}; ${value.destination} remains pending.${value.interruption ? ` ${value.interruption}` : ""} Continue the journey when you are ready.`;
+      if (value.arrivedWith) return `You arrive at ${value.currentLocation} together with ${value.arrivedWith}.`;
       return `You arrive at ${value.currentLocation} after ${value.legs} leg${value.legs === 1 ? "" : "s"} of travel (${value.elapsedMinutes} minutes).`;
     }
     if (value.kind === "inventory") {

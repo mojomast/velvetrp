@@ -335,7 +335,7 @@ const TOOL_PARAMETERS = {
 const COMBAT_AUTHORITY = [
   "COMBAT TURN: the acting character is in a fight and this declaration is their action. Anything improvised is allowed: using the scene, tricks, pleading, talking the enemy down, escaping.",
   "Any ruling except conversation, impossible and clarify uses up the action and ends the turn. Plain talk that tries to change nothing is conversation.",
-  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: easy against somebody clumsy, on the ground or busy with someone else, medium against most, hard only against the truly formidable; blinding something without eyes is impossible. Several moves in one sentence are one trick and make it no harder. reach says who can be touched or thrown at this turn. Say what the trick does only in stunt, never as a fact as well.",
+  "In a fight, fill stunt whenever the act is meant to hinder or hurt an opponent in a way no exact combat action covers. It is always a check, set by how hard it is against this very opponent: easy against somebody clumsy, on the ground or busy with someone else, medium against most, hard only against the truly formidable; blinding something without eyes is impossible. Several moves in one sentence are one trick and make it no harder. reach says who can be touched or thrown at this turn; for anybody farther off rule all the same, because the server lets the character run toward them. Say what the trick does only in stunt, never as a fact as well.",
   "The server alone decides how badly a fighting enemy is hurt and whether they fall. Ordinary attacks, grapples and shoves are exact combat actions, not rulings; swinging a weapon or a chair at somebody is an ordinary attack.",
   "Somebody present who is not among the combatants can still be attacked, and only by a ruling: give the deed violence with their npcId and a stunt, and the server brings them into the fight.",
   'To stop the fight use {"kind":"encounter.end","reason":"surrender|parley|flee"}. It is honoured only in effectsOnSuccess of a check.',
@@ -547,6 +547,28 @@ const positionOf = (
     combatantId: target.combatantId,
     isStatBlock: target.kind === "enemy",
   });
+/** What the character does instead when somebody is too far off: like a melee attacker, they run and may act next turn. */
+const runInstead = (ruling: AttemptRuling, stunt: AttemptStunt, target: { combatantId: string; name: string }) => ({
+  ...refusedAct(ruling, ""),
+  kind: "automatic" as const,
+  summary: `You run toward ${target.name}`,
+  cost: [],
+  deed: null,
+  clue: null,
+  scene: null,
+  mark: null,
+  plan: null,
+  effectsOnSuccess: [
+    {
+      kind: "fight.stunt" as const,
+      targetId: target.combatantId,
+      does: stunt.does,
+      touch: stunt.touch,
+      heavy: stunt.heavy,
+      run: true,
+    },
+  ],
+});
 const reachWords = ({ canTouch, canThrowAt }: StuntPosition) =>
   canTouch
     ? canThrowAt
@@ -606,12 +628,14 @@ export function fitStunt(turn: PrivateAdventureTurn, ruling: AttemptRuling, canR
   if (!target) return without;
   const position = positionOf(turn.campaignId, encounter.encounterId, current, target);
   const refused = (reason: string) => refusedAct(ruling, reason);
-  if (!(stunt.touch ? position.canTouch : position.canThrowAt))
-    return refused(`${target.name} is out of reach for that this turn. You still have your action.`);
   if (stunt.does === "disarm" && !position.armed)
     return refused(
       `${target.name} ${target.kind === "actor" ? "keeps a firm grip on their weapon" : "holds no weapon to lose"}. You still have your action.`,
     );
+  if (!(stunt.touch ? position.canTouch : position.canThrowAt))
+    return position.canRun
+      ? runInstead(ruling, stunt, target)
+      : refused(`${target.name} is out of reach for that this turn. You still have your action.`);
   const check =
     ruling.check ??
     (canRoll ? { ...STUNT_CHECKS[stunt.does], difficulty: "medium" as const, mode: "normal" as const } : null);

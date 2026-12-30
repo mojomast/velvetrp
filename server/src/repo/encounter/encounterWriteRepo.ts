@@ -199,7 +199,11 @@ export function createEncounterWriteRepository(
           { round: number } | undefined
       )?.round;
       const command = { legalActionId: "end-turn", targetIds: [], choices: [] as [], expectedRevision, idempotencyKey };
-      const request = canonical({ ...command, stunt: { ...stunt, untilRound: stuntExpiry(round ?? 1) } });
+      // Whoever was only run at has not seen the trick yet.
+      const played = stunt.run
+        ? { approach: stunt.targetId }
+        : { stunt: { ...stunt, untilRound: stuntExpiry(round ?? 1) } };
+      const request = canonical({ ...command, ...played });
       const result = resolveCombatAction(principal, combatId, command, request, stunt) as { stunt?: StuntResult };
       return result.stunt!;
     },
