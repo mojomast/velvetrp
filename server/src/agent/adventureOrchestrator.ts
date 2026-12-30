@@ -90,6 +90,7 @@ import {
   isRoutineObservationDeclaration,
   statesConcreteAction,
 } from "./declarationAttempt.js";
+import { namesNoSinglePerson } from "../repo/freeform/crowdNames.js";
 import { travellingParty } from "../repo/worldState/partyTravel.js";
 import {
   attributeRowsMatter,
@@ -1067,6 +1068,8 @@ function partyTripRuling(
   rawArguments: string,
   candidates: readonly ProviderSafeExactCandidate[],
 ): AttemptRuling | null {
+  // Nobody can be the one person called "guards"; whoever steps forward is for the ruling to say.
+  if (autonomous && classification.npcName && namesNoSinglePerson(classification.npcName)) return null;
   try {
     const db = getRepositoryDatabase();
     if (travellingParty(db, turn.campaignId, turn.sessionId, turn.actorId).length < 2) return null;

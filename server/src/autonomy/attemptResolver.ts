@@ -36,6 +36,7 @@ import {
   type MissedClue,
   type OpenClue,
 } from "../repo/worldState/clues.js";
+import { newcomerName } from "../repo/freeform/freeformNpcRepo.js";
 import { refSlug } from "../repo/worldState/worldEffects.js";
 import { conditionsFor } from "../repo/encounter/combatConditionRuntime.js";
 import { knowsTrick, stuntPosition, type StuntPosition } from "../repo/encounter/stunts.js";
@@ -137,7 +138,7 @@ function tidyCheck(value: unknown): unknown {
   };
 }
 
-/** Keeps whatever half of the scene is usable, and each person who has both a name and a description. */
+/** Keeps whatever half of the scene is usable, and each single person who has both a name and a description. */
 function tidyScene(value: unknown): AttemptScene | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const { endsAt, people } = value as Record<string, unknown>;
@@ -151,7 +152,7 @@ function tidyScene(value: unknown): AttemptScene | null {
       .flatMap((entry) => {
         const { name: called, about } = (entry ?? {}) as Record<string, unknown>;
         const person = { name: short(called, 80), about: short(about, 200) };
-        return person.name && person.about ? [person] : [];
+        return person.about && newcomerName(person.name) ? [person] : [];
       })
       .slice(0, 3),
   };
