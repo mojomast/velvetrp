@@ -23,6 +23,7 @@ import { isClueFact } from "./clues.js";
 import { isFateFact } from "./fates.js";
 import { isLawFact, isWantedFact } from "./law.js";
 import { isPlanFact } from "./plans.js";
+import { isFightGoalFact } from "./fightGoals.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
@@ -328,7 +329,7 @@ export function createWorldStateRepository(
       .sort((a, b) => a.rank - b.rank);
     for (const { fact } of facts) {
       const internal = { subjectKind: fact.kind, predicate: fact.predicate };
-      if (isPlanFact(internal) || isFateFact(internal) || isLawFact(internal)) continue;
+      if ([isPlanFact, isFateFact, isLawFact, isFightGoalFact].some((hidden) => hidden(internal))) continue;
       if (state.facts.length >= MAX_FACTS) break;
       const subject = publicNameOf(db, campaignId, fact.kind, fact.id);
       if (!subject || (!all && subject.hidden)) continue;

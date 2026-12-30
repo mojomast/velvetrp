@@ -19,6 +19,7 @@ import { openClues, type OpenClue } from "./clues.js";
 import { dueChoice, type EarlierChoice } from "./earlierChoices.js";
 import { duePlan, isPlanFact, planBriefs, planningMaterial, type PlanBrief, type PlanningMaterial } from "./plans.js";
 import { fatesOf, fateWords, isFateFact } from "./fates.js";
+import { isFightGoalFact } from "./fightGoals.js";
 import { isLawFact, lawScene, type LawScene } from "./law.js";
 import { publicNameOf } from "./worldStateNames.js";
 import { sleepers } from "./nightWorld.js";
@@ -357,7 +358,8 @@ export function createAttemptRepository(
               fact.value.trim().length >= MIN_SECRET_VALUE_LENGTH &&
               !isPlanFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
               !isFateFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
-              !isLawFact({ subjectKind: fact.kind, predicate: fact.predicate }),
+              !isLawFact({ subjectKind: fact.kind, predicate: fact.predicate }) &&
+              !isFightGoalFact({ subjectKind: fact.kind, predicate: fact.predicate }),
           )
           .map((fact): AttemptSecret => ({
             text: fact.value,

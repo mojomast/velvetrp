@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resourceIdSchema, utcIsoTimestampSchema } from "./domain-primitives.js";
-import { stuntKindSchema, worldEffectListSchema } from "./world-effects.js";
+import { fightGoalSchema, stuntKindSchema, worldEffectListSchema } from "./world-effects.js";
 
 export const campaignAutonomyLevelSchema = z.enum(["assisted", "autopilot", "full"]);
 export type CampaignAutonomyLevel = z.infer<typeof campaignAutonomyLevelSchema>;
@@ -190,6 +190,10 @@ export const attemptRulingSchema = z
     stunt: attemptStuntSchema.nullish(),
     fate: attemptFateSchema.nullish(),
     law: attemptLawSchema.nullish(),
+    /** What the fight is about. Null is a plain brawl; absent means that nobody asked. */
+    fightGoal: fightGoalSchema.nullish(),
+    /** Whether the act works toward the goal the fight already has. */
+    goalStep: z.boolean().optional(),
   })
   .strict()
   .refine((value) => (value.kind === "check") === (value.check !== null), {

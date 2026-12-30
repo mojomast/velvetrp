@@ -26,6 +26,7 @@ import {
 } from "@velvet/contracts";
 import type { Clock } from "../../runtime.js";
 import { projectCombatLogRows, type CombatLogRow } from "./encounterRowTypes.js";
+import { standingGoal } from "../worldState/fightGoals.js";
 import { storyWounds } from "./storyWounds.js";
 import { buildCombatActionPlans, isDndCombat, readCombatTurnEconomy } from "./combatActionPlan.js";
 import {
@@ -371,6 +372,8 @@ export function createEncounterReadRepository(
       ...(turnEconomy ? { cost: plan.cost } : {}),
     }));
     const dndCombat = isDndCombat(db, encounter.campaign_id);
+    const goal =
+      encounter.status === "active" ? standingGoal(db, encounter.campaign_id, combatId, encounter.round_number) : null;
     const combat = combatStateSchema.parse({
       combatId,
       round: encounter.round_number,
@@ -424,6 +427,7 @@ export function createEncounterReadRepository(
             })),
           }
         : {}),
+      ...(goal ? { goal } : {}),
       revision: encounter.revision,
     });
     return { campaignId: encounter.campaign_id, encounterId: encounter.encounter_id, ...combat };

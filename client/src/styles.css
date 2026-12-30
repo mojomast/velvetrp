@@ -4156,6 +4156,10 @@ button:disabled {
 .combat-round small {
   grid-column: 1/-1;
 }
+.combat-round .combat-goal {
+  color: #e6d9ff;
+  font-size: 13px;
+}
 .combat-binding {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

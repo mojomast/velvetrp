@@ -53,6 +53,8 @@ export interface RulingSpec {
   mark?: string | null;
   comeback?: string | null;
   plan?: { planId: string; change: string } | null;
+  /** Further answers as the ruling gives them. In a fight such a ruling is chosen over an attack. */
+  answers?: Record<string, unknown>;
 }
 export interface CandidateSpec {
   /** Exact candidate tool the planner may select, e.g. `exact_actor_travel.select`. */
@@ -366,7 +368,7 @@ export class LongrunGame {
     if (promptVersion.startsWith("campaign-dm")) return silent;
     // The standalone ruling is forced; the planner's request offers it beside its other tools.
     if (promptVersion === "attempt-ruling-v1") return this.ruling(input, this.spec?.retry);
-    if (names.includes("combat_action.execute")) return this.combatAction(input);
+    if (names.includes("combat_action.execute") && !this.spec?.ruling?.answers) return this.combatAction(input);
     if (this.spec?.candidate) {
       const { toolName, keyword } = this.spec.candidate;
       const option = candidateRows(input).find(
@@ -419,6 +421,7 @@ export class LongrunGame {
       ...(spec.mark === undefined ? {} : { mark: spec.mark }),
       ...(spec.comeback === undefined ? {} : { comeback: spec.comeback }),
       ...(spec.plan === undefined ? {} : { plan: spec.plan }),
+      ...spec.answers,
     });
   }
 }
