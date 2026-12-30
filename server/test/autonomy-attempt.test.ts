@@ -256,6 +256,25 @@ describe("autonomous attempt resolution", () => {
     }
   });
 
+  it("makes the next ordinary try easier after a failed one, and only that", async () => {
+    const f = await fixture();
+    try {
+      const dcAfter = async (difficulty: string, die: number, words: string) => {
+        f.dice(die);
+        const provider = scripted(f, ruling({ kind: "check", check: { ...sleight, difficulty } }));
+        const created = f.turn(words);
+        await orchestrateAdventureTurn(f.repo, created.turnId, provider.dependencies);
+        return receiptOf(f, created.turnId).check!.dc;
+      };
+      expect(await dcAfter("medium", 1, "I pickpocket Marta.")).toBe(15);
+      expect(await dcAfter("hard", 1, "I pickpocket Marta while she stares at me.")).toBe(20);
+      expect(await dcAfter("medium", 20, "I pickpocket Marta once more.")).toBe(10);
+      expect(await dcAfter("medium", 20, "I pickpocket Marta yet again.")).toBe(15);
+    } finally {
+      f.repo.close();
+    }
+  });
+
   it("gives the reason for an impossible attempt and commits nothing", async () => {
     const f = await fixture();
     try {
