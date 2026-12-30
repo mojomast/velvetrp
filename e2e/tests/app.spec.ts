@@ -6,6 +6,7 @@ import {
 } from "../../packages/contracts/src/index.js";
 import { calculateCatalogDigest, MECHANICS_STARTER_CATALOG } from "../../server/src/repo/index.js";
 import { AxeBuilder } from "@axe-core/playwright";
+import { openTurnNumbers } from "../support/adventure-table.js";
 
 const runId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const deterministicAdventureNarration = "A concise deterministic reply from the selected character.";
@@ -2837,7 +2838,7 @@ test("M5.4 CampaignPlay shows one provider-committed travel receipt across reloa
   const submitted = await travelStream,
     submittedBody = submitted.postDataJSON() as { actorId: string; expectedRevision: number; idempotencyKey: string };
   expect(submittedBody).toMatchObject({ actorId, expectedRevision: 3 });
-  const receiptRegion = page.getByRole("region", { name: "Committed mechanics" }),
+  const receiptRegion = await openTurnNumbers(page, `Travel → ${destinationName}`),
     receiptLine = receiptRegion.getByText(`Travel → ${destinationName}`);
   await expect(receiptLine).toBeVisible({ timeout: 15_000 });
   await expect(receiptLine).toHaveCount(1);
@@ -2851,7 +2852,7 @@ test("M5.4 CampaignPlay shows one provider-committed travel receipt across reloa
   };
   await assertSafe();
   await page.reload();
-  const reloadedReceipt = page.getByRole("region", { name: "Committed mechanics" }),
+  const reloadedReceipt = await openTurnNumbers(page, `Travel → ${destinationName}`),
     reloadedReceiptLine = reloadedReceipt.getByText(`Travel → ${destinationName}`);
   await expect(reloadedReceiptLine).toBeVisible();
   await expect(reloadedReceiptLine).toHaveCount(1);
@@ -3160,7 +3161,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   expect(submitted.sheetReferences).toHaveLength(3);
   expect(submitted).not.toHaveProperty("sheetContext");
   await expect(page.getByText(deterministicAdventureNarration, { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("region", { name: "Committed mechanics" })).toHaveCount(0);
+  await expect(page.locator(".mechanic-receipts")).toHaveCount(0);
   const afterStats = (await (await request.get("http://127.0.0.1:18788/stats")).json()) as typeof beforeStats;
   expect(afterStats.exactTravelSelections).toBe(beforeStats.exactTravelSelections);
   // Round 9 change A: no read tools are advertised outside combat, so the planner no longer reads the sheet.

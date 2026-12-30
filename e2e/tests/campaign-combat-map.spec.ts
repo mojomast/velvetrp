@@ -323,7 +323,12 @@ for (const viewport of [
         ).toBeVisible();
         await expect(table.getByRole("tab", { name: "Story", exact: true })).toHaveAttribute("aria-selected", "true");
         await expect(table.locator("#table-map")).toBeHidden();
-        await expect(page.getByLabel("Acting character")).toHaveValue(actorId);
+        // One hero to play, so there is nothing to choose: the input names them.
+        await expect(page.getByLabel("Acting character")).toHaveCount(0);
+        await expect(page.getByRole("textbox", { name: "What do you do?", exact: true })).toHaveAttribute(
+          "placeholder",
+          "What does Aster do?",
+        );
         // Encounter start generated the authoritative combat map. Verify that
         // automatic map directly: same room, mode, encounter, and both combatant
         // tokens, with the controlled token bound to the acting character.

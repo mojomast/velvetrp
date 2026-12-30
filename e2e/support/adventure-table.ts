@@ -9,6 +9,20 @@ export async function openTableTools(page: Page) {
   return menu;
 }
 
+/**
+ * The numbers behind a turn stand behind its Details. Opens them for the latest turn, or the latest one whose numbers
+ * say `text`, and returns them.
+ */
+export async function openTurnNumbers(page: Page, text = "") {
+  const details = page
+    .locator(".story-turn details")
+    .filter({ has: page.locator(".mechanic-receipts", { hasText: text }) })
+    .last();
+  await expect(details).toBeVisible({ timeout: 15_000 });
+  if (!(await details.evaluate((node: HTMLDetailsElement) => node.open))) await details.locator("summary").click();
+  return details.getByRole("region", { name: "The numbers", exact: true });
+}
+
 /** Secondary tools open a modal drawer and return focus to Table tools on close. */
 export async function openTableTool(page: Page, name: string) {
   const menu = await openTableTools(page);

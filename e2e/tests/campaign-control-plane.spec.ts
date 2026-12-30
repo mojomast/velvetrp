@@ -499,11 +499,7 @@ for (const device of [
         expect(await canvasHandle!.evaluate((node) => node.isConnected)).toBe(true);
         expect(await composerHandle!.evaluate((node) => node.isConnected)).toBe(true);
         const bounds = (await form.boundingBox())!;
-        for (const control of [
-          form.getByRole("combobox", { name: "Acting character", exact: true }),
-          composer,
-          form.getByRole("button", { name: "Send action", exact: true }),
-        ]) {
+        for (const control of [composer, form.getByRole("button", { name: "Send action", exact: true })]) {
           await expect(control).toBeVisible();
           await expect(control).toBeEnabled();
           const box = (await control.boundingBox())!;
