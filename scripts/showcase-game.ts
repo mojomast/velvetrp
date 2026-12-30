@@ -36,7 +36,7 @@ import { scriptedProvider } from "./live-autonomy-playtest.js";
 import { BEATS, FIGHT_BRIEFS, SEATS, type SeatKey } from "./showcase-scenario.js";
 
 const OWNER = "local-owner";
-const MAX_FIGHT_TURNS = 16;
+const MAX_FIGHT_TURNS = 14;
 const live = process.argv.includes("--live");
 const out = process.argv.find((arg) => arg.startsWith("--out="))?.slice(6) ?? path.join(tmpdir(), "showcase");
 const maxTurns = Number(process.argv.find((arg) => arg.startsWith("--turns="))?.slice(8) ?? 60);
@@ -219,6 +219,8 @@ async function main(): Promise<void> {
     });
     const db = getRepositoryDatabase();
     const run = (sql: string, ...values: string[]) => db.prepare(sql).run(...values);
+    // This table picks its own fights: the world's prepared one is taken out, as a game master may.
+    run("UPDATE encounter SET status='cancelled' WHERE campaign_id=? AND status='preparing'", campaignId);
     const seats = SEATS.map((seat): Seat => {
       const actorId = built.heroes.find((hero) => hero.name === seat.name)!.actorId;
       const principal = `player-${seat.key}`;
@@ -306,13 +308,11 @@ async function main(): Promise<void> {
         view = await get(`/api/rpg/v1/adventure-turns/${turnId}`, seat);
       }
       const attempt = one("SELECT result_json v FROM turn_attempt_executions WHERE turn_id=?", turnId)?.v;
-      const shown = await app.inject({
-        method: "POST",
-        url: "/api/rpg/v1/adventure-turns/transcript",
-        headers: { "content-type": "application/json", cookie: seat.cookie },
-        payload: { campaignId, sessionId },
-      });
-      const entry = shown.statusCode === 200 ? shown.json().turns.find((t: any) => t.turnId === turnId) : null;
+      const shown = await get(
+        `/api/rpg/v1/adventure-turns/transcript?campaignId=${campaignId}&sessionId=${sessionId}`,
+        seat,
+      );
+      const entry = shown.turns?.find((value: any) => value.turnId === turnId);
       const fight = fightNow() ?? fightBefore;
       const map = (() => {
         try {
@@ -387,8 +387,13 @@ async function main(): Promise<void> {
                   .join("; ")}.`,
                 fight
                   ? `A fight is on, round ${fight.state.round}. Fighters: ${fight.state.combatants
-                      .map((c: any) => `${c.name ?? c.label ?? "someone"} (${c.team}, ${c.status})`)
-                      .join(", ")}. It is your turn.`
+                      .map(
+                        (c: any) =>
+                          `${c.displayName} (${c.team === "enemies" ? "OPPONENT" : "friend"}, ${c.status}, ${c.hitPoints} of ${c.maximumHitPoints} health)`,
+                      )
+                      .join(
+                        ", ",
+                      )}. It is your turn. Aim only at an active OPPONENT, by that exact name. If a friend is unconscious or below a third of their health and you can heal, do that first.`
                   : "",
                 `Your intention now: ${brief}`,
                 "What do you do?",

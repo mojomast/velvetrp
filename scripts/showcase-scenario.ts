@@ -195,51 +195,43 @@ export const FIGHT_BRIEFS: Record<SeatKey, readonly { intent: string; line: stri
   orra: [
     {
       intent:
-        "Protect the most hurt friend, or if nobody is hurt, hook an opponent's legs with your hammer to put them on the ground. Name the opponent.",
-      line: "I hook my hammer behind the nearest opponent's knee to put them on the ground.",
+        "If a friend is hurt, cast Cure Wounds on them. Otherwise strike an opponent with your warhammer, to knock them out and not to kill.",
+      line: "I strike the nearest opponent with my warhammer to knock them out.",
     },
     {
-      intent: "Call on the enemies to give up, and give them an honest reason to.",
-      line: "'Enough! Put it down and everybody walks home.'",
-    },
-    {
-      intent: "Strike the opponent who is closest to falling with your warhammer, to knock them out and not to kill.",
-      line: "I strike with my warhammer to knock them out, not to kill.",
+      intent: "Call on the opponent who is losing to give up, and give them an honest reason to.",
+      line: "'Enough! Put it down and you walk home.'",
     },
   ],
   tessel: [
     {
       intent:
-        "Use the furnace itself against one named opponent: frost under their boots, a jet of steam, a swinging hoist.",
-      line: "I loose a jet of steam across the opponent's eyes.",
+        "Use the furnace itself against one named opponent: frost under their boots, steam in their eyes, a swinging hoist.",
+      line: "I freeze the floor under the opponent's boots.",
     },
     {
-      intent: "Attack an opponent with your quarterstaff or freeze the floor under them so that they fall.",
-      line: "I freeze the floor under the opponent's boots.",
+      intent: "Attack an opponent who is off balance with your quarterstaff, to knock them out.",
+      line: "I bring my quarterstaff down on the opponent.",
     },
   ],
   wren: [
     {
-      intent: "Slip in low and cut a purse, a strap or a belt, or knock the weapon out of one named opponent's hand.",
+      intent: "Use the opening: attack a distracted opponent with your shortsword, pommel first, to knock them out.",
+      line: "I attack the opponent with the pommel of my shortsword.",
+    },
+    {
+      intent: "Knock the weapon out of one named opponent's hand.",
       line: "I dart in and knock the weapon from the opponent's hand.",
-    },
-    {
-      intent: "Use the opening: strike a distracted opponent with your shortsword, without killing.",
-      line: "I strike the distracted opponent with the flat of my shortsword.",
-    },
-    {
-      intent: "Tangle one named opponent in a hoist chain or a stoker's apron.",
-      line: "I tangle the opponent in the hoist chain.",
     },
   ],
   brannoch: [
     {
-      intent: "Shove one named opponent bodily back, over a barrow or into a heap of clinker, with your bare hands.",
-      line: "I shove the opponent back into the clinker heap.",
+      intent: "Attack the opponent with your greatclub to knock them out cold. You do not kill.",
+      line: "I hit the opponent with my greatclub to knock them out cold.",
     },
     {
-      intent: "Hit the opponent with your greatclub to knock them out cold. You do not kill.",
-      line: "I hit the opponent with my greatclub to knock them out cold.",
+      intent: "Shove one named opponent bodily back into a heap of clinker, with your bare hands.",
+      line: "I shove the opponent back into the clinker heap.",
     },
   ],
 };
