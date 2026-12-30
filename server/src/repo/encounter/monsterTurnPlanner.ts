@@ -1,6 +1,7 @@
 import type DatabaseDriver from "better-sqlite3";
 import { abilityCatalogDefinitionSchema, enemyTemplateCatalogDefinitionSchema } from "@velvet/contracts";
 import type { MonsterAttackStep } from "../../rulesets/dnd5e/monsters.js";
+import { attacksInHand } from "./stunts.js";
 import { actionBlockingConditions, conditionsFor, mayAttackTarget } from "./combatConditionRuntime.js";
 import { EncounterConflictError } from "./encounterErrors.js";
 import { enemyTemperament, isAutonomousCampaign, rankTargets, type EnemyTemperament } from "./enemyTactics.js";
@@ -161,13 +162,17 @@ function attackSequence(
   return Object.freeze([]);
 }
 
+/** Every attack in a stat block's turn, as if it still held its weapons. */
+export const monsterAttackSequence = (db: DatabaseDriver.Database, encounterId: string, combatantId: string) =>
+  attackSequence(db, pinnedEnemy(db, encounterId, combatantId));
+
 /** The attack a stat block makes when it gets just one, such as a reaction. */
 export function primaryAttackStep(
   db: DatabaseDriver.Database,
   encounterId: string,
   combatantId: string,
 ): MonsterAttackStep | null {
-  return attackSequence(db, pinnedEnemy(db, encounterId, combatantId))[0] ?? null;
+  return attacksInHand(db, encounterId, combatantId, monsterAttackSequence(db, encounterId, combatantId))[0] ?? null;
 }
 
 /** Selects only targets that the combat model can legally attack. No caller input participates. */
@@ -179,7 +184,7 @@ export function planMonsterTurn(
 ): MonsterTurnPlan {
   const enemy = pinnedEnemy(db, encounterId, current.combatant_id);
   const ability = abilityFor(db, enemy);
-  const sequence = attackSequence(db, enemy);
+  const sequence = attacksInHand(db, encounterId, current.combatant_id, attackSequence(db, enemy));
   const behavior = monsterBehavior(enemy.reference.definitionId);
   const blocked = [...actionBlockingConditions].some((condition) =>
     conditionsFor(db, encounterId, current.combatant_id, round).has(condition),

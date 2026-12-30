@@ -5,6 +5,7 @@
  * trusts model output for a mechanic, and every entry point swallows its own failures so that a
  * player's turn never depends on the driver succeeding.
  */
+import type { StuntResult } from "../repo/encounter/stunts.js";
 import type { Repository } from "../repo/index.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import { getM15ActorRevision } from "../repo/actorResource/m15Protocol.js";
@@ -387,12 +388,17 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
           );
         continue;
       }
-      const { resolution, movement } = receipt.result as { resolution?: EnemyResolution; movement?: MovementResult };
+      const { resolution, movement, stunt } = receipt.result as {
+        resolution?: EnemyResolution;
+        movement?: MovementResult;
+        stunt?: StuntResult;
+      };
       const actingId = resolution?.actingCombatantId ?? movement?.combatantId;
       if (!actingId || receipt.key.startsWith("autopilot-end:")) continue;
       const actor = nameOf(actingId);
       if (movement) {
-        const target = resolution?.targetIds[0] ? nameOf(resolution.targetIds[0]) : null;
+        const targetId = stunt?.targetId ?? resolution?.targetIds[0];
+        const target = targetId ? nameOf(targetId) : null;
         add(
           movement.fell
             ? `${actor} breaks away at a run.`
@@ -414,6 +420,14 @@ export function combatFacts(campaignId: string, sessionId: string, since: string
           else add(`${reactor} swings at ${actor} as they turn away, and misses.`);
         });
         if (movement.fell) continue;
+      }
+      if (stunt?.damage !== undefined) {
+        const target = nameOf(stunt.targetId);
+        add(
+          `${target} is hurt for ${stunt.damage} damage.${stunt.felled ? ` ${target} falls.` : ""}`,
+          [target],
+          stunt.felled ? [target] : [],
+        );
       }
       // The hero's own blow is told from its receipt.
       if (!resolution || !receipt.key.startsWith("autopilot-")) continue;

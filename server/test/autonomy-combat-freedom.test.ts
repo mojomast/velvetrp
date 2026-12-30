@@ -347,6 +347,93 @@ describe("improvised actions in combat", () => {
   });
 });
 
+describe("tricks in combat", () => {
+  const sand = { target: "Old Hob", does: "blind", touch: false, heavy: false };
+  const throwIt = { ability: "dexterity", skill: null, difficulty: "medium", mode: "normal" };
+  const stored = () =>
+    query<{ ruling: string; result: string | null }>(
+      "SELECT ruling_json ruling,result_json result FROM turn_attempt_executions ORDER BY rowid DESC LIMIT 1",
+    ).map((row) => ({ ruling: JSON.parse(row.ruling).ruling, result: JSON.parse(row.result ?? "null") }))[0]!;
+  const blinded = () => query("SELECT 1 FROM combat_conditions_v62 WHERE condition='blinded'").length;
+
+  it("lands on a won roll, once, and is told to the player and the narrator", async () => {
+    const f = await fixture();
+    f.fight();
+    dice.heroHigh = true;
+    const provider = scripted(f, { ruling: ruling({ kind: "check", check: throwIt, stunt: sand }) });
+    const turn = await say(f, provider.dependencies, "I throw sand in Old Hob's eyes.", "sand");
+    expect(turn.terminal.outcome).toBe("done");
+    expect(blinded()).toBe(1);
+    expect(commandKeys("autopilot-stunt:%")).toHaveLength(1);
+    expect(commandKeys("autopilot-attempt-end:%")).toEqual([]);
+    expect(stored().result.applied.map((entry: any) => entry.summary)).toEqual(["Old Hob cannot see for a moment"]);
+    const asked = provider.calls.find((call) => call.tools?.some((tool) => tool.name === "submit_attempt_ruling"))!;
+    expect(JSON.stringify(asked.messages)).toMatch(/can be touched or thrown at|can only be thrown at/u);
+    const told = provider.calls.filter((call) => call.tools?.[0]?.name === "submit_adventure_narration");
+    expect(JSON.stringify(told.map((call) => call.messages))).toContain("Old Hob cannot see for a moment");
+  }, 60_000);
+
+  it("does nothing on a lost roll, which still spends the turn", async () => {
+    const f = await fixture();
+    f.fight();
+    const created = f.turn("I throw sand in Old Hob's eyes.");
+    const value = ruling({ kind: "check", check: throwIt, stunt: sand });
+    await orchestrateAdventureTurn(f.repo, created.turnId, scripted(f, { ruling: value }).dependencies);
+    expect(blinded()).toBe(0);
+    expect(commandKeys("autopilot-attempt-end:%")).toHaveLength(1);
+  });
+
+  it("is always rolled, crushes only when that was hard, and is harder the second time", async () => {
+    const f = await fixture();
+    f.fight();
+    const crush = { target: "hob", does: "hurt", touch: false, heavy: true };
+    const first = f.turn("I tip the shelf onto him.");
+    await orchestrateAdventureTurn(
+      f.repo,
+      first.turnId,
+      scripted(f, { ruling: ruling({ stunt: crush }) }).dependencies,
+    );
+    expect(stored().ruling).toMatchObject({
+      kind: "check",
+      check: { ability: "dexterity", difficulty: "medium", mode: "normal" },
+      stunt: { does: "hurt", heavy: false },
+    });
+    dice.heroHigh = true;
+    const again = async () => {
+      const value = ruling({ kind: "check", check: throwIt, stunt: sand });
+      const turn = f.turn("I throw sand in Old Hob's eyes.");
+      await orchestrateAdventureTurn(f.repo, turn.turnId, scripted(f, { ruling: value }).dependencies);
+      return stored().ruling.check.mode;
+    };
+    expect([await again(), await again()]).toEqual(["normal", "disadvantage"]);
+  }, 60_000);
+
+  it("is refused without costing the action when it cannot be done", async () => {
+    const f = await fixture();
+    f.fight();
+    const before = combatCommandCount();
+    query("DROP TRIGGER IF EXISTS tactical_maps_v58_immutable_layout");
+    const [map] = query<{ json: string }>("SELECT tiles_json json FROM tactical_maps_v58");
+    const open = JSON.parse(map!.json).map((tile: object) => ({ ...tile, blocksMovement: false, blocksSight: false }));
+    query("UPDATE tactical_maps_v58 SET tiles_json=?", JSON.stringify(open));
+    query(
+      `UPDATE tactical_map_tokens_v58 SET x=0,y=0 WHERE combatant_id IN
+        (SELECT combatant_id FROM combatant WHERE combatant_kind='actor')`,
+    );
+    query(
+      `UPDATE tactical_map_tokens_v58 SET x=(SELECT width-1 FROM tactical_maps_v58),y=0 WHERE combatant_id IN
+        (SELECT combatant_id FROM combatant WHERE combatant_kind='enemy')`,
+    );
+    const value = ruling({ kind: "check", check: throwIt, stunt: { ...sand, does: "disarm", touch: true } });
+    const turn = f.turn("I snatch the oar from Old Hob.");
+    const result = await orchestrateAdventureTurn(f.repo, turn.turnId, scripted(f, { ruling: value }).dependencies);
+    expect(stored().ruling).toMatchObject({ kind: "impossible", stunt: null });
+    expect(JSON.stringify(result.hold)).toContain("You still have your action");
+    expect(combatCommandCount()).toBe(before);
+    expect(actorTurn()).toBe(true);
+  });
+});
+
 describe("allied heroes", () => {
   it("wins a two-hero fight from one player's declarations, with no GM command", async () => {
     const f = await fixture();
