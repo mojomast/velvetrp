@@ -3,7 +3,7 @@
  * decides who was there to see it, what they think of it, and whom the news has reached.
  */
 import type DatabaseDriver from "better-sqlite3";
-import type { DeedKind } from "@velvet/contracts";
+import type { DeedKind, PrincipleTag } from "@velvet/contracts";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import {
   gossipSampleIncluded,
@@ -27,6 +27,8 @@ export interface DeedInput {
   npcId: string | null;
   /** How an unjudged act is remembered, after the hero's name. */
   text?: string;
+  /** What else it amounts to, for those with principles about it. */
+  tags?: readonly PrincipleTag[];
 }
 
 interface Shift {

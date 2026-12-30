@@ -418,7 +418,7 @@ export const fateMoves = (
     : [{ kind: "npc.fate", npcId, does }];
 };
 
-/** What the end of a fight, or the passing of time, did to people's fates or told the law during a turn: lines players may read. */
+/** What the end of a fight, or the passing of time, did to people's fates and company or told the law during a turn: lines players may read. */
 export const fatesDuringTurn = (db: DatabaseDriver.Database, turnId: string): string[] =>
   (
     db
@@ -428,7 +428,7 @@ export const fatesDuringTurn = (db: DatabaseDriver.Database, turnId: string): st
           AND command.timeline_id=turn.timeline_id AND command.origin IN ('combat','world-tick')
           AND command.occurred_at BETWEEN turn.created_at AND turn.updated_at
         JOIN json_each(command.result_json,'$.applied') applied
-        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change')
+        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change','companion.change')
           AND json_extract(applied.value,'$.summary') IS NOT NULL ORDER BY command.rowid`,
       )
       .all(turnId) as { summary: string }[]

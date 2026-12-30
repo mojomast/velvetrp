@@ -288,12 +288,16 @@ describe("someone the hero recruits", () => {
     expect(together()).toBe(true);
 
     const betray = { kind: "npc.attitude" as const, npcId: npc.id, actorId: game.actorId, affinity: 0, fear: 0 };
-    await automatic(`I rob ${npc.name}`, { ...betray, trust: -20 });
-    expect(
+    const told = () =>
       lastEffects()
         .applied.map((entry) => entry.summary)
-        .join(),
-    ).toMatch(/no longer travels with/);
+        .join();
+    await automatic(`I rob ${npc.name}`, { ...betray, trust: -20 });
+    // Nobody walks off without having said they might.
+    expect(told()).toMatch(/is close to leaving/);
+    expect(told()).not.toMatch(/no longer travels with/);
+    await automatic(`I rob ${npc.name} again`, { ...betray, trust: -5 });
+    expect(told()).toMatch(/no longer travels with/);
     await automatic(`I beg ${npc.name} to come back`, { kind: "npc.join", npcId: npc.id });
     expect(lastEffects().rejected[0]!.playerNotice).toMatch(/does not trust/);
     await automatic("I return to the market square", { kind: "party.travel", destination: "Slake Market" });

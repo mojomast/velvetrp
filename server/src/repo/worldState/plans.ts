@@ -8,6 +8,7 @@ import type { WorldEffect } from "@velvet/contracts";
 import { timelineLineage, visibleTurnSql } from "../campaign/timelineLineage.js";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { elapsedMinutes, isNpcAlive, sha } from "./worldEffects.js";
+import { companionsToDescribe } from "./companions.js";
 import { fatesOf } from "./fates.js";
 import { followersOf } from "./partyFollowers.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -124,6 +125,8 @@ export interface PlanningMaterial {
   people: { npcId: string; name: string; hidden: boolean; wants: string; at: string | null }[];
   places: { locationId: string; name: string }[];
   plans: PlanBrief[];
+  /** Whoever travels with a hero and has no principles yet. */
+  companions: ReturnType<typeof companionsToDescribe>;
 }
 export function planningMaterial(db: DatabaseDriver.Database, campaignId: string, sessionId: string): PlanningMaterial {
   const busy = new Set([
@@ -163,5 +166,6 @@ export function planningMaterial(db: DatabaseDriver.Database, campaignId: string
       return name ? [{ locationId: id, name }] : [];
     }),
     plans: planBriefs(db, campaignId),
+    companions: companionsToDescribe(db, campaignId),
   };
 }
