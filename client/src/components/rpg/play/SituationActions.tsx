@@ -18,6 +18,8 @@ export interface SituationActionsProps {
   refreshKey?: number;
   disabled?: boolean;
   onInsert: (declaration: string) => void;
+  /** One button until the player asks for more: the fight line above the story already says whose turn it is. */
+  compact?: boolean;
 }
 
 const supportedKinds = [
@@ -108,9 +110,10 @@ export function SituationActions({
   refreshKey = 0,
   disabled = false,
   onInsert,
+  compact = false,
 }: SituationActionsProps) {
   const combat = useActiveCombat(campaignId, sessionId, api, refreshKey)?.combat ?? null;
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(!compact);
 
   const labels = useMemo(
     () =>
@@ -165,6 +168,29 @@ export function SituationActions({
   const offer = ownTurn && actionButtons.length > 0;
 
   if (!combat) return null;
+  if (compact)
+    return offer ? (
+      <section className="situation-actions is-compact" aria-label="Situation actions">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="situation-action-buttons"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          What can I do?
+        </button>
+        {expanded && (
+          <div
+            id="situation-action-buttons"
+            className="situation-action-buttons"
+            role="group"
+            aria-label="Put one of these into your words"
+          >
+            {actionButtons}
+          </div>
+        )}
+      </section>
+    ) : null;
 
   return (
     <section className="situation-actions" aria-label="Situation actions">

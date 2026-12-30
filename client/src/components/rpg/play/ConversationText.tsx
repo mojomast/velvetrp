@@ -15,14 +15,17 @@ const NARRATOR_HUE = identityHue(NARRATOR);
 /** Nobody else's name may come closer than this to the Dungeon Master's colour. */
 const NARRATOR_GAP = 30;
 
-export function speakerColor(identity: string, light = false): string {
-  let hue = identityHue(identity);
-  if (identity !== NARRATOR) {
-    // The remaining arc is spread over every identity, so that no two hues are merged by the gap.
-    hue = (NARRATOR_HUE + NARRATOR_GAP + Math.round((hue * (360 - 2 * NARRATOR_GAP)) / 360)) % 360;
-  }
-  return `hsl(${hue} ${light ? "45% 28%" : "75% 78%"})`;
+export function speakerHue(identity: string): number {
+  const hue = identityHue(identity);
+  // The remaining arc is spread over every identity, so that no two hues are merged by the gap.
+  return identity === NARRATOR
+    ? hue
+    : (NARRATOR_HUE + NARRATOR_GAP + Math.round((hue * (360 - 2 * NARRATOR_GAP)) / 360)) % 360;
 }
+/** The same lightness for every hue, so that each is readable on the paper of its theme. */
+export const hueColor = (hue: number, light = false): string => `hsl(${hue} ${light ? "45% 28%" : "75% 78%"})`;
+export const speakerColor = (identity: string, light = false): string => hueColor(speakerHue(identity), light);
+
 export function SpeakerName({ identity, name }: { identity: string; name: string }) {
   return (
     <strong

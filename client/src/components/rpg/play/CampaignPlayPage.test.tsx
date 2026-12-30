@@ -314,7 +314,7 @@ describe("CampaignPlayPage", () => {
     fireEvent.change(composer, { target: { value: "I keep watch." } });
     fireEvent.click(screen.getByRole("button", { name: "Look around" }));
     expect(composer.value).toBe("I keep watch.");
-    fireEvent.click(screen.getByRole("button", { name: "Append suggestion" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to it" }));
     expect(composer.value).toBe("I keep watch. I take a moment to look around. What stands out?");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
   });

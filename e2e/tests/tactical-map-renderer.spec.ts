@@ -799,7 +799,7 @@ test.describe("a player's own turn in a short window", () => {
           await button.scrollIntoViewIfNeeded();
           await expect(button).toBeInViewport({ ratio: 1 });
         }
-        const text = page.getByPlaceholder("What are you trying to do, and how?");
+        const text = page.getByRole("textbox", { name: "What do you do?" });
         await text.focus();
         await expect(text).toBeInViewport({ ratio: 1 });
       });

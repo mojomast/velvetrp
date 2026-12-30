@@ -23,6 +23,8 @@ export interface MechanicReceiptCardProps {
   api: MechanicReceiptApi;
   /** Renders each committed mechanic as one dense line instead of a full definition list. */
   compact?: boolean;
+  /** Titles and messages in the words of the play screen. */
+  plain?: boolean;
 }
 
 type Receipt = CampaignHistoryHttpPublicReceiptResponse["receipt"];
@@ -957,7 +959,13 @@ function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
 }
 
 /** Loads and renders authoritative role-safe receipts, deduplicated by command and proposal identity. */
-export function MechanicReceiptCard({ campaignId, links, api, compact = false }: MechanicReceiptCardProps) {
+export function MechanicReceiptCard({
+  campaignId,
+  links,
+  api,
+  compact = false,
+  plain = false,
+}: MechanicReceiptCardProps) {
   const unique = useMemo(
     () => [...new Map(links.map((link) => [`${link.commandId}\0${link.proposalId}`, link])).values()],
     [links],
@@ -1022,10 +1030,15 @@ export function MechanicReceiptCard({ campaignId, links, api, compact = false }:
   };
   if (compact)
     return (
-      <section className="mechanic-receipts mechanic-receipts-compact" aria-label="Committed mechanics">
-        <h2>
-          <span aria-hidden="true">✓ </span>Committed mechanics
-        </h2>
+      <section
+        className="mechanic-receipts mechanic-receipts-compact"
+        aria-label={plain ? "The numbers" : "Committed mechanics"}
+      >
+        {!plain && (
+          <h2>
+            <span aria-hidden="true">✓ </span>Committed mechanics
+          </h2>
+        )}
         {unique.map((link) => {
           const load = loadOf(link);
           return (
@@ -1033,7 +1046,9 @@ export function MechanicReceiptCard({ campaignId, links, api, compact = false }:
               {!load || load.state === "loading"
                 ? "Resolving…"
                 : load.state === "error"
-                  ? "Committed mechanic unavailable."
+                  ? plain
+                    ? "These numbers could not be loaded."
+                    : "Committed mechanic unavailable."
                   : compactReceiptLine(load.receipt)}
             </p>
           );

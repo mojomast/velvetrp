@@ -123,10 +123,12 @@ export function CampaignQuickPanel({
     <aside className="campaign-quick-panel" aria-label="Character quick tools" tabIndex={-1}>
       <header>
         <div>
-          <p className="eyebrow">YOUR CHARACTER{compact && sheet ? ` · LEVEL ${sheet.progression.level}` : ""}</p>
+          {!compact && <p className="eyebrow">YOUR CHARACTER</p>}
           <h2>{actor?.name ?? "No character selected"}</h2>
           {compact && sheet && (
-            <p className="quick-character-class">{sheet.classes.map((entry) => entry.label).join(" · ")}</p>
+            <p className="quick-character-class">
+              {sheet.classes.map((entry) => entry.label).join(", ")}, level {sheet.progression.level}
+            </p>
           )}
         </div>
       </header>

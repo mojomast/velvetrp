@@ -1,6 +1,8 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { WorldTime } from "@velvet/contracts";
 import { atlasToolLabels, type AtlasTool } from "./PlaySurface";
 import { WorkbenchPreferencesDialog } from "./CommandCenter";
+import { SceneStrip } from "./SceneStrip";
 import type { CampaignWorkbenchPreferences } from "./campaignWorkbenchPreferences";
 import "./adventureTable.css";
 
@@ -8,11 +10,15 @@ export type AdventureTableView = "story" | "map";
 type Props = {
   headingRef: RefObject<HTMLHeadingElement>;
   campaignName: string;
-  scene: { label: string; description?: string } | null;
-  /** The day and time of day, shown under the place name. */
-  time?: ReactNode;
+  /** Null where neither a place nor a time is known, once that is settled: then there is no strip at all. */
+  scene: { place: string | null; time: WorldTime | null; picture?: ReactNode } | null;
+  /** On a phone, what the companion column would show, as one line under the scene. */
+  phoneStrip?: ReactNode;
   role: string;
-  status: string;
+  /** Whose turn it is, and what the others are doing. */
+  status: { lead: string; rest: string };
+  /** Stands beside the status, such as a way to stop waiting. */
+  statusAction?: ReactNode;
   view: AdventureTableView;
   onView: (view: AdventureTableView) => void;
   tools: readonly AtlasTool[];
@@ -20,17 +26,42 @@ type Props = {
   onTool: (tool: AtlasTool) => void;
   onBack: () => void;
   exitDisabled: boolean;
+  /** One slim line while a fight goes on. */
+  fight?: ReactNode;
+  /** At most one notice; see TableNotice. */
+  notice?: ReactNode;
+  /**
+   * Stands to the left of the story: about 380px beside it, and the whole screen on a phone. While something is
+   * mounted here, Character in the header opens and closes it; without it, Character opens its drawer.
+   */
+  sheet?: { content: ReactNode; open: boolean; onOpen: (open: boolean) => void };
   story: ReactNode;
   map: ReactNode;
   composer: ReactNode;
-  notices: ReactNode;
-  character: ReactNode;
-  illustration: ReactNode;
+  /** The column to the right of the story. */
+  companion: ReactNode;
   tableControls: ReactNode;
   campaignNav: ReactNode;
   preferences: CampaignWorkbenchPreferences;
   onPreferences: (preferences: CampaignWorkbenchPreferences) => void;
 };
+
+/** Below this the sheet and a readable story no longer fit side by side. The stylesheet has the same number. */
+const SHEET_COVERS = "(max-width: 860px)";
+
+function useMedia(query: string): boolean {
+  const read = () => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(read);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(query);
+    const change = () => setMatches(media.matches);
+    change();
+    media.addEventListener?.("change", change);
+    return () => media.removeEventListener?.("change", change);
+  }, [query]);
+  return matches;
+}
 
 /** Labelled line icons: meaning always comes from adjacent text. */
 export function TableIcon({ name }: { name: "story" | "map" | "character" | "context" | "dice" | "tools" | "arrow" }) {
@@ -65,9 +96,10 @@ export function AdventureTable({
   headingRef,
   campaignName,
   scene,
-  time,
+  phoneStrip,
   role,
   status,
+  statusAction,
   view,
   onView,
   tools,
@@ -75,12 +107,13 @@ export function AdventureTable({
   onTool,
   onBack,
   exitDisabled,
+  fight,
+  notice,
+  sheet,
   story,
   map,
   composer,
-  notices,
-  character,
-  illustration,
+  companion,
   tableControls,
   campaignNav,
   preferences,
@@ -93,9 +126,21 @@ export function AdventureTable({
   const mapRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const companionRef = useRef<HTMLElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const characterRef = useRef<HTMLButtonElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const primaryTools = ["character", "context", "dice"] as const;
   const secondaryTools = tools.filter((tool) => !primaryTools.some((primary) => primary === tool));
+
+  const sheetOpen = Boolean(sheet?.open);
+  const covered = useMedia(SHEET_COVERS) && sheetOpen;
+  function closeSheet() {
+    sheet?.onOpen(false);
+    characterRef.current?.focus();
+  }
+  useEffect(() => {
+    if (sheetOpen) sheetRef.current?.focus({ preventScroll: true });
+  }, [sheetOpen]);
 
   function fromMenu(tool: AtlasTool) {
     menuRef.current?.close();
@@ -116,10 +161,13 @@ export function AdventureTable({
       }
       if (event.key !== "F6") return;
       const panes = [
+        sheetRef.current,
         view === "story" ? storyRef.current : mapRef.current,
         composerRef.current,
         companionRef.current,
-      ].filter((pane): pane is HTMLElement => Boolean(pane && pane.getClientRects().length));
+      ].filter((pane): pane is HTMLElement =>
+        Boolean(pane && pane.getClientRects().length && !pane.closest("[inert]")),
+      );
       if (!panes.length) return;
       event.preventDefault();
       const index = panes.findIndex((pane) => pane === document.activeElement || pane.contains(document.activeElement));
@@ -136,7 +184,7 @@ export function AdventureTable({
   }, [activeTool, onTool, view]);
 
   return (
-    <main className="adventure-table" data-adventure-table="true">
+    <main className="adventure-table" data-adventure-table="true" data-view={view} data-sheet={sheetOpen}>
       <a
         className="table-skip"
         href="#table-action"
@@ -155,87 +203,110 @@ export function AdventureTable({
           onClick={onBack}
           disabled={exitDisabled}
           aria-label="Back to campaign"
+          title="Back to campaign"
         >
           <span className="table-monogram" aria-hidden="true">
             V
           </span>
-          <span>
-            VELVET<small>Back to campaign</small>
-          </span>
         </button>
-        <div className="table-campaign">
-          <span className="table-eyebrow">ADVENTURE TABLE</span>
-          <h1 ref={headingRef} tabIndex={-1}>
-            {campaignName}
-          </h1>
-        </div>
-        <span className="table-role">{role}</span>
-        <button
-          ref={menuButtonRef}
-          type="button"
-          className="table-menu-button"
-          aria-haspopup="dialog"
-          onClick={() => menuRef.current?.showModal()}
-        >
-          <TableIcon name="tools" />
-          Table tools
-        </button>
-      </header>
-      <div className="table-layout">
-        <section className="table-stage" aria-label="Adventure room">
-          <nav className="table-navigation" aria-label="Play tools">
-            <div
-              ref={tabsRef}
-              className="table-view-tabs"
-              role="tablist"
-              aria-label="Adventure view"
-              onKeyDown={(event) => {
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-                event.preventDefault();
-                const next =
-                  event.key === "Home" ? "story" : event.key === "End" ? "map" : view === "story" ? "map" : "story";
-                onView(next);
-                tabsRef.current?.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus();
-              }}
-            >
-              {(["story", "map"] as const).map((mode) => (
+        <h1 ref={headingRef} tabIndex={-1}>
+          {campaignName}
+        </h1>
+        <nav className="table-navigation" aria-label="Play tools">
+          <div
+            ref={tabsRef}
+            className="table-view-tabs"
+            role="tablist"
+            aria-label="Adventure view"
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next =
+                event.key === "Home" ? "story" : event.key === "End" ? "map" : view === "story" ? "map" : "story";
+              onView(next);
+              tabsRef.current?.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus();
+            }}
+          >
+            {(["story", "map"] as const).map((mode) => (
+              <button
+                type="button"
+                role="tab"
+                data-view={mode}
+                id={`table-${mode}-tab`}
+                key={mode}
+                aria-selected={view === mode}
+                aria-controls={`table-${mode}`}
+                tabIndex={view === mode ? 0 : -1}
+                onClick={() => onView(mode)}
+              >
+                {mode === "story" ? "Story" : "Map"}
+              </button>
+            ))}
+          </div>
+          {primaryTools
+            .filter((tool) => tools.includes(tool))
+            .map((tool) => {
+              const beside = tool === "character" && sheet;
+              return (
                 <button
                   type="button"
-                  role="tab"
-                  data-view={mode}
-                  id={`table-${mode}-tab`}
-                  key={mode}
-                  aria-selected={view === mode}
-                  aria-controls={`table-${mode}`}
-                  tabIndex={view === mode ? 0 : -1}
-                  onClick={() => onView(mode)}
+                  key={tool}
+                  ref={tool === "character" ? characterRef : undefined}
+                  data-atlas-tool={tool}
+                  aria-label={atlasToolLabels[tool]}
+                  title={atlasToolLabels[tool]}
+                  aria-expanded={beside ? sheetOpen : activeTool === tool}
+                  aria-controls={beside ? "table-sheet" : `atlas-${tool}`}
+                  aria-haspopup={beside ? undefined : "dialog"}
+                  onClick={() => (beside ? beside.onOpen(!sheetOpen) : onTool(tool))}
                 >
-                  <TableIcon name={mode} />
-                  {mode === "story" ? "Story" : "Map"}
+                  <TableIcon name={tool} />
+                  <span>{tool === "context" ? "Journal" : atlasToolLabels[tool]}</span>
                 </button>
-              ))}
-            </div>
-            <div className="table-primary-tools">
-              {primaryTools
-                .filter((tool) => tools.includes(tool))
-                .map((tool) => (
-                  <button
-                    type="button"
-                    key={tool}
-                    data-atlas-tool={tool}
-                    aria-label={atlasToolLabels[tool]}
-                    aria-expanded={activeTool === tool}
-                    aria-controls={`atlas-${tool}`}
-                    aria-haspopup="dialog"
-                    onClick={() => onTool(tool)}
-                  >
-                    <TableIcon name={tool} />
-                    <span>{tool === "context" ? "Journal" : atlasToolLabels[tool]}</span>
-                  </button>
-                ))}
-            </div>
-          </nav>
-          <div className="table-notices">{notices}</div>
+              );
+            })}
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="table-menu-button"
+            aria-haspopup="dialog"
+            aria-label="Table tools"
+            title="Table tools"
+            onClick={() => menuRef.current?.showModal()}
+          >
+            <TableIcon name="tools" />
+            <span>Tools</span>
+          </button>
+        </nav>
+      </header>
+      {scene && <SceneStrip place={scene.place} time={scene.time} picture={scene.picture} slim={view === "map"} />}
+      {phoneStrip && <div className="table-phone-strip">{phoneStrip}</div>}
+      <div className="table-notices">{fight}</div>
+      <div className="table-layout">
+        {sheet && (
+          <section
+            ref={sheetRef}
+            id="table-sheet"
+            className="table-sheet"
+            aria-label="Character sheet"
+            tabIndex={-1}
+            hidden={!sheetOpen}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              event.preventDefault();
+              closeSheet();
+            }}
+          >
+            {covered && (
+              <button type="button" className="table-sheet-close" onClick={closeSheet}>
+                Back to the story
+              </button>
+            )}
+            {sheet.content}
+          </section>
+        )}
+        <section className="table-stage" aria-label="Adventure room" {...(covered ? { inert: "" } : {})}>
+          <div className="table-notice-slot">{notice}</div>
           <section
             ref={storyRef}
             id="table-story"
@@ -245,16 +316,6 @@ export function AdventureTable({
             tabIndex={0}
             hidden={view !== "story"}
           >
-            <div className="table-scene-heading">
-              <div>
-                <p className="table-eyebrow">YOUR STORY, ONE CHOICE AT A TIME</p>
-                <h2>{scene?.label ?? "Your next chapter"}</h2>
-                {time}
-              </div>
-              <span className="table-scene-seal" aria-hidden="true">
-                ✧
-              </span>
-            </div>
             {story}
           </section>
           <section
@@ -269,61 +330,34 @@ export function AdventureTable({
             {map}
           </section>
           <div ref={composerRef} className="table-action" id="table-action" tabIndex={-1}>
-            <div className="table-action-status" role="status">
-              <span aria-hidden="true" className="table-status-dot" />
-              {status}
+            <div className="table-action-status">
+              <p role="status">
+                <strong>{status.lead}</strong> {status.rest}
+              </p>
+              {statusAction}
             </div>
             {composer}
           </div>
         </section>
         <aside ref={companionRef} className="table-companion" tabIndex={-1} aria-label="Your adventure companion">
-          <div className="table-location-card">
-            <div className="table-compass" aria-hidden="true">
-              <span>N</span>✧
-            </div>
-            <p className="table-eyebrow">AT THIS MOMENT</p>
-            <h2>{scene?.label ?? "The adventure awaits"}</h2>
-            {scene?.description ? (
-              <p className="table-location-description">{scene.description}</p>
-            ) : (
-              <p>Follow the story. Explore your surroundings. Choose what happens next.</p>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                onView("map");
-                requestAnimationFrame(() => mapRef.current?.focus());
-              }}
-            >
-              Explore the map <TableIcon name="arrow" />
-            </button>
-          </div>
-          {illustration}
-          {character}
-          <button type="button" className="table-guide-link" data-atlas-tool="help" onClick={() => onTool("help")}>
-            <span>
-              New to the table?<strong>Open the player’s guide</strong>
-            </span>
-            <span aria-hidden="true">↗</span>
-          </button>
+          {companion}
         </aside>
       </div>
       <dialog ref={menuRef} className="table-dialog" aria-labelledby="table-tools-heading">
         <header>
-          <div>
-            <p className="table-eyebrow">AT YOUR TABLE</p>
-            <h2 id="table-tools-heading">Table tools</h2>
-          </div>
+          <h2 id="table-tools-heading">Table tools</h2>
           <button type="button" onClick={() => menuRef.current?.close()} aria-label="Close table tools">
             Close
           </button>
         </header>
-        <p className="table-dialog-intro">Your story and draft stay here while you explore.</p>
+        <p className="table-dialog-intro">
+          {role === "Spectator" ? "You are watching this game." : `You are here as ${role.toLowerCase()}.`} The story
+          and your words stay as they are.
+        </p>
         <nav className="table-tool-grid" aria-label="More play tools">
           {secondaryTools.map((tool) => (
             <button type="button" key={tool} data-atlas-tool={tool} onClick={() => fromMenu(tool)}>
               {atlasToolLabels[tool]}
-              <span aria-hidden="true">↗</span>
             </button>
           ))}
         </nav>
@@ -342,7 +376,8 @@ export function AdventureTable({
           {campaignNav}
         </div>
         <p className="table-keyboard-hint">
-          <kbd>F6</kbd> Move between play areas · <kbd>?</kbd> Player’s guide
+          <kbd>Ctrl</kbd> <kbd>Enter</kbd> sends your words. <kbd>F6</kbd> moves between the parts of the screen.{" "}
+          <kbd>?</kbd> opens the player’s guide.
         </p>
       </dialog>
       <WorkbenchPreferencesDialog
@@ -355,42 +390,39 @@ export function AdventureTable({
   );
 }
 
+const FIRST_MOVES: readonly { label: string; text: string }[] = [
+  { label: "Look around", text: "I take a moment to look around. What stands out?" },
+  { label: "Introduce myself", text: "I introduce myself to the people here and ask what is happening." },
+  { label: "Find a lead", text: "I look for a clue about where to go next." },
+];
+
 /** Suggestions are editable intentions, never submitted commands. */
 export function FirstTurnGuide({
   disabled,
+  ideas = [],
   onSuggestion,
   onHelp,
 }: {
   disabled: boolean;
+  /** First moves that fit this moment. Without any, moves that fit every beginning. */
+  ideas?: readonly { label: string; text: string }[];
   onSuggestion: (text: string) => void;
   onHelp: () => void;
 }) {
   return (
     <section className="table-first-turn" aria-labelledby="first-turn-heading">
-      <span className="table-first-mark" aria-hidden="true">
-        ✦
-      </span>
-      <p className="table-eyebrow">MAKE YOUR FIRST MOVE</p>
       <h3 id="first-turn-heading">What will you do?</h3>
-      <p>Describe what your character tries. The DM brings the world to life and handles the rules.</p>
-      <div className="table-starters" aria-label="First action ideas">
-        {[
-          ["Look around", "I take a moment to look around. What stands out?"],
-          ["Introduce myself", "I introduce myself to the people here and ask what is happening."],
-          ["Find a lead", "I look for a clue about where to go next."],
-        ].map(([label, text]) => (
-          <button type="button" disabled={disabled} key={label} onClick={() => onSuggestion(text!)}>
+      <p>Write what your hero tries, in your own words. Or start from one of these and change it.</p>
+      <div className="table-starters" role="group" aria-label="First action ideas">
+        {(ideas.length ? ideas : FIRST_MOVES).map(({ label, text }) => (
+          <button type="button" disabled={disabled} key={label} onClick={() => onSuggestion(text)}>
             {label}
-            <span aria-hidden="true">↗</span>
           </button>
         ))}
-      </div>
-      <p className="table-starter-hint">
-        Choose an idea to edit, or write your own below.{" "}
-        <button type="button" onClick={onHelp}>
+        <button type="button" className="table-starter-help" onClick={onHelp}>
           How to play
         </button>
-      </p>
+      </div>
     </section>
   );
 }

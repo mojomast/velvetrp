@@ -71,356 +71,158 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 15px max(28px, env(safe-area-inset-right)) 15px max(28px, env(safe-area-inset-left));
+  gap: 16px;
+  min-height: 56px;
+  padding: 6px max(20px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
   background: #203d32;
   color: #f3f1e5;
-  border-bottom: 1px solid #607258;
 }
-.table-header .table-eyebrow {
-  color: #bed0b2;
+.table-header h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font:
+    400 18px/1.4 Georgia,
+    serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.table-header .table-brand {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding: 0;
+.table-header button {
   color: #f3f1e5;
-  border: 0;
   background: transparent;
-  text-align: start;
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: 0.2em;
+  border: 0;
 }
-.table-header .table-brand:hover:not(:disabled) {
+.table-header button:hover:not(:disabled) {
   background: #304f40;
 }
-.table-brand small {
-  display: block;
-  color: #c5d2c0;
-  font-size: 11px;
-  letter-spacing: 0.015em;
-  font-weight: 400;
-  margin-top: 3px;
+.table-header :focus-visible {
+  outline-color: #f4cf88;
+  outline-offset: 0;
+}
+.table-header .table-brand {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
 }
 .table-monogram {
   display: grid;
   place-items: center;
-  width: 43px;
-  height: 46px;
+  width: 32px;
+  height: 34px;
   border: 1px solid #b9c999;
-  border-radius: 14px 3px 14px 3px;
+  border-radius: 11px 3px 11px 3px;
   color: #d9d6ad;
   font:
-    italic 34px/1 Georgia,
+    italic 25px/1 Georgia,
     serif;
 }
-.table-campaign {
-  flex: 1;
-  min-width: 0;
-  border-left: 1px solid #66785c;
-  padding-left: 24px;
-}
-.table-campaign h1 {
-  font:
-    400 21px/1.25 Georgia,
-    serif;
-  margin: 3px 0 0;
-  overflow-wrap: anywhere;
-}
-.table-eyebrow {
-  color: var(--eyebrow);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  line-height: 1.4;
-  margin: 0;
-}
-.table-role {
-  font-size: 12px;
-  color: #ced9c6;
-  white-space: nowrap;
-}
-.table-header .table-menu-button {
-  display: inline-flex;
+.table-navigation,
+.table-view-tabs {
+  flex: none;
+  display: flex;
   align-items: center;
-  gap: 9px;
-  color: #f3f1e5;
-  background: #2d4b3b;
-  border: 1px solid #718366;
-  white-space: nowrap;
+  gap: 4px;
 }
-.table-header .table-menu-button:hover:not(:disabled) {
-  background: #3c5c47;
-  border-color: #aabd99;
+.table-navigation button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+}
+.table-navigation button svg {
+  display: none;
+}
+.table-navigation button[aria-selected="true"] {
+  background: #38584a;
+}
+.table-navigation button[aria-expanded="true"] {
+  background: #38584a;
+}
+.table-phone-strip {
+  display: none;
 }
 .table-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 296px;
-  gap: 26px;
-  width: min(1440px, 100%);
-  padding: 24px 32px;
-  margin: 0 auto;
+  grid-template-columns: minmax(0, 1fr) 312px;
   flex: 1;
   min-height: 0;
+}
+.adventure-table[data-sheet="true"] .table-layout {
+  grid-template-columns: 380px minmax(480px, 1fr) 312px;
+}
+.table-sheet {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  scrollbar-width: thin;
 }
 .table-stage {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: 14px;
   background: var(--table-paper);
-  box-shadow: 0 8px 30px #0c231209;
-  overflow: hidden;
-}
-.table-navigation {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  flex: none;
-}
-.table-view-tabs,
-.table-primary-tools {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.table-view-tabs button,
-.table-primary-tools button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-color: transparent;
-  background: transparent;
-  font-size: 13px;
-}
-.table-view-tabs button[aria-selected="true"] {
-  background: var(--surface-2);
-  border-color: var(--control-border);
-  box-shadow: inset 0 -2px var(--accent);
-  font-weight: 650;
-}
-.table-primary-tools {
-  border-left: 1px solid var(--border);
-  padding-left: 12px;
 }
 .table-notices {
   flex: none;
-  max-height: 30dvh;
-  overflow: auto;
-}
-.table-notices:empty {
-  display: none;
-}
-.table-notices :is(.atlas-notice, .atlas-reconcile) {
-  margin: 0;
-  border-radius: 0;
-  background: var(--surface-2);
-  color: var(--text);
-  border-color: var(--border);
 }
 .table-story {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
 }
-.table-scene-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 18px;
-  padding: 23px 36px 18px;
-  flex: none;
-}
-.table-scene-heading .table-day-time {
-  margin: 0.25rem 0 0;
-  opacity: 0.75;
-}
-.table-scene-heading h2 {
-  font:
-    400 clamp(24px, 2.5vw, 34px)/1.18 Georgia,
-    serif;
-  letter-spacing: -0.025em;
-  margin: 7px 0 0;
-  overflow-wrap: anywhere;
-}
-.table-scene-seal {
-  color: var(--table-gold);
-  font:
-    45px Georgia,
-    serif;
-}
-.table-story .campaign-conversation {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  background: none;
-  border: none;
-  border-radius: 0;
-  overflow: hidden;
-}
-.table-story .campaign-conversation > header {
-  padding: 0 36px 12px;
-  border: 0;
-}
-.table-story .campaign-conversation > header h2 {
-  color: var(--muted);
-  font:
-    500 11px/1.5 system-ui,
-    sans-serif;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.table-story .campaign-conversation-log {
-  display: grid;
-  flex: 1 1 auto;
-  align-content: start;
-  gap: 22px;
-  min-height: 0;
-  max-height: none;
-  overflow: auto;
-  padding: 4px 36px 24px;
-}
-.table-story .conversation-turn {
-  gap: 18px;
-}
-.table-story .conversation-exchange {
-  max-width: 100%;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  line-height: 1.75;
-}
-.table-story .conversation-exchange.declaration {
-  border-left: 2px solid var(--table-gold);
-  background: var(--surface-2);
-  padding: 12px 18px;
-  border-radius: 0 8px 8px 0;
-}
-.table-story .conversation-exchange.dm {
-  padding: 0 4px;
-  background: transparent;
-}
-.table-story .conversation-exchange :is(.text-narration, .text-action) {
-  border: 0;
-  padding: 0;
-}
-.table-story .campaign-conversation .live-proposal,
-.table-story .campaign-conversation .live-receipts,
-.table-story .campaign-conversation .live-confirmation {
-  color: var(--text);
-  border-color: var(--accent);
-}
-.table-story .conversation-speaker {
-  color: light-dark(var(--speaker-color-light), var(--speaker-color));
-  font-size: 12px;
-  letter-spacing: 0.03em;
-}
-.table-story .conversation-exchange.dm .text-narration {
-  font:
-    17px/1.8 Georgia,
-    serif;
-  color: var(--text);
-}
-.table-story .conversation-text p + p {
-  margin-top: 14px;
-}
-.table-story .conversation-kind {
-  display: none;
-}
-.table-story .conversation-dialogue {
-  color: var(--text);
-}
-.table-story .conversation-action {
-  color: var(--muted);
-}
-.table-story .conversation-exchange time {
-  font:
-    10px/1.5 system-ui,
-    sans-serif;
-  color: var(--muted);
-}
-.table-story .conversation-roll {
-  color: var(--text);
-  background: var(--surface-2);
-}
-.table-story .conversation-jump {
-  position: sticky;
-  bottom: 8px;
-  align-self: center;
-  background: var(--surface);
-  margin: 0 0 12px;
-}
-.table-story > :is(.mechanic-receipts, .atlas-turn-tools) {
-  flex: none;
-  margin: 0 28px 12px;
+.table-story:focus-visible,
+.table-map:focus-visible,
+.table-action:focus-visible,
+.table-companion:focus-visible,
+.table-sheet:focus-visible {
+  outline-offset: -3px;
 }
 .table-story .campaign-replay {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 24px 24px;
+  padding: 16px max(28px, calc((100% - 760px) / 2)) 24px;
 }
 .table-first-turn {
-  padding: 16px 0 8px;
-  text-align: center;
-  max-width: 570px;
-  margin: auto;
-}
-.table-first-mark {
-  display: block;
-  color: var(--table-gold);
-  font:
-    36px/1.2 Georgia,
-    serif;
-  margin-bottom: 12px;
+  margin-top: 30px;
 }
 .table-first-turn h3 {
   font:
-    400 28px/1.2 Georgia,
+    400 20px/1.3 Georgia,
     serif;
-  margin: 8px 0 12px;
 }
-.table-first-turn > p:not(.table-eyebrow) {
+.table-first-turn > p {
+  margin-top: 4px !important;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 15px;
 }
 .table-starters {
   display: flex;
-  justify-content: center;
-  gap: 8px;
   flex-wrap: wrap;
-  margin: 22px 0 10px;
+  gap: 8px;
+  margin-top: 12px;
 }
 .table-starters button {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 12px;
   border-color: var(--control-border);
+  background: var(--table-paper);
+  font-size: 15px;
 }
-.table-starter-hint {
-  font-size: 12px !important;
-}
-.table-starter-hint button {
-  padding: 4px 8px;
-  border: 0;
+.adventure-table .table-starters .table-starter-help {
+  border-color: transparent;
+  color: var(--muted);
   text-decoration: underline;
-  background: transparent;
-  font-size: 12px;
+}
+.adventure-table[data-view="map"] .table-location-card button {
+  display: none;
 }
 .table-map {
   flex: 1;
@@ -478,218 +280,68 @@
 }
 .table-action {
   flex: none;
+  padding: 10px max(28px, calc((100% - 760px) / 2)) 14px;
   border-top: 1px solid var(--border);
-  padding: 15px 24px 18px;
   background: var(--surface);
-  max-height: 50dvh;
+  max-height: 60dvh;
   overflow: auto;
 }
 .table-action-status {
   display: flex;
   align-items: center;
-  gap: 7px;
-  color: var(--eyebrow);
-  font-size: 11px;
-  margin-bottom: 10px;
-}
-.table-status-dot {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.adventure-table form.adventure-composer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px 14px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  position: static;
-  border-radius: 0;
-  box-shadow: none;
-}
-.table-composer .composer-topline {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
-  min-width: 0;
-}
-.composer-topline > label {
-  font:
-    500 18px/1.3 Georgia,
-    serif;
-}
-.table-composer .composer-identity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  min-width: 0;
-  max-width: 65%;
-}
-.table-composer .composer-identity select {
-  padding: 4px 10px;
-  max-width: 100%;
-  width: auto;
-  min-width: 0;
-  background: var(--surface-2);
-  color: var(--text);
-  border-color: var(--control-border);
-}
-.table-composer .adventure-declaration {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 7px;
-}
-.table-composer .adventure-declaration > span {
-  font:
-    500 17px Georgia,
-    serif;
-}
-.table-composer textarea {
-  width: 100%;
-  min-height: 74px;
-  max-height: 180px;
-  resize: vertical;
-  border: 1px solid var(--control-border);
-  border-radius: 8px;
-  background: var(--table-paper);
-  color: var(--text);
-  font:
-    16px/1.5 system-ui,
-    sans-serif;
-  padding: 12px;
-}
-.table-composer textarea::placeholder {
+  gap: 8px 12px;
+  margin-bottom: 8px;
   color: var(--muted);
+  font-size: 14px;
 }
-.table-composer .action-context {
-  grid-column: 1 / -1;
+.table-action-status p {
+  margin: 0;
 }
-.table-composer .action-context-heading {
-  gap: 8px;
+.table-action-status strong {
+  color: light-dark(#2f6f55, #8fcfae);
+  font-weight: 700;
 }
-.table-composer .action-context-heading > span {
-  font-weight: 400;
+.adventure-table .table-action-status button {
+  flex: none;
+  margin-block: -10px;
+  padding: 0 4px;
+  border: 0;
   color: var(--muted);
-}
-.table-composer .action-context-heading button {
-  padding: 5px 8px;
-  background: transparent;
-  border: 1px solid var(--control-border);
-  font-size: 12px;
-}
-.table-composer .action-context-hint {
-  display: none;
-}
-.table-composer .declaration-help {
-  grid-column: 1;
-  font-size: 11px;
-  align-self: center;
-}
-.table-composer .primary {
-  grid-column: 2;
-  color: light-dark(#fffdf7, #17241a);
-  background: var(--accent);
-  border-color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-  padding-inline: 22px;
-}
-.table-composer .primary:hover:not(:disabled) {
-  color: light-dark(#fffdf7, #17241a);
-  background: var(--accent-hover);
-}
-.table-composer .adventure-composer-status {
-  grid-column: 1 / -1;
-  color: var(--muted);
-  font-size: 12px;
-}
-.table-composer .adventure-composer-status[data-ready="true"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  background: none;
+  font-size: 14px;
+  text-decoration: underline;
 }
 .table-companion {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  padding: 16px 18px;
+  border-left: 1px solid var(--border);
   scrollbar-width: thin;
-  padding: 0 3px 4px;
 }
 .table-companion > * {
   flex: none;
 }
-.table-location-card {
-  padding: 23px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background:
-    radial-gradient(ellipse at 85% 0, color-mix(in srgb, var(--table-gold) 12%, transparent), transparent 70%),
-    var(--surface);
-}
-.table-compass {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  border: 1px solid var(--control-border);
-  border-radius: 50%;
-  color: var(--table-gold);
-  font:
-    53px Georgia,
-    serif;
-  margin-bottom: 24px;
-  outline: 1px solid var(--border);
-  outline-offset: 5px;
-}
-.table-compass span {
-  position: absolute;
-  top: -13px;
-  background: var(--surface);
-  padding: 0 4px;
-  font:
-    9px system-ui,
-    sans-serif;
-  color: var(--eyebrow);
-}
-.table-location-card h2 {
-  font:
-    400 24px/1.2 Georgia,
-    serif;
-  margin: 8px 0 10px;
-  overflow-wrap: anywhere;
-}
-.table-location-card > p:not(.table-eyebrow) {
-  font-size: 12px;
-  line-height: 1.65;
+.table-location-card p {
+  margin: 0 0 6px;
   color: var(--muted);
-  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
 }
-.table-location-description {
-  max-height: 8em;
-  overflow: auto;
-}
-.table-location-card button {
+.adventure-table :is(.table-location-card button, .table-guide-link) {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  margin-top: 16px;
   background: transparent;
-  border: 0;
-  padding: 8px 0;
-  font-size: 12px;
+  font-size: 14px;
+  text-align: start;
 }
 .table-companion .campaign-quick-panel {
   position: static;
@@ -715,14 +367,14 @@
 }
 .table-companion .campaign-quick-panel .eyebrow {
   color: var(--eyebrow);
-  font-size: 10px;
+  font-size: 14px;
 }
 .table-companion .quick-sheet-action {
   padding: 10px 16px 0;
 }
 .adventure-table .quick-sheet-action button.primary {
   width: 100%;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--text);
   background: var(--surface);
 }
@@ -730,7 +382,7 @@
   padding: 8px 18px;
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .table-companion .campaign-quick-panel > section {
   padding: 0 18px 14px;
@@ -738,18 +390,16 @@
 .table-companion .quick-section-heading h3 {
   color: var(--eyebrow);
   font:
-    600 11px system-ui,
-    sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+    400 17px/1.3 Georgia,
+    serif;
 }
 .table-companion .quick-empty {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .quick-character-class {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   margin: 6px 0 0;
 }
 .table-companion .quick-more {
@@ -760,7 +410,7 @@
   align-items: center;
   min-height: 44px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--eyebrow);
 }
 .table-companion .quick-more > summary::before {
@@ -775,25 +425,11 @@
 }
 .table-companion .quick-reference-list button {
   background: var(--surface-2);
-  font-size: 12px;
+  font-size: 14px;
 }
 .table-companion .quick-reference-list button > span > span {
   color: var(--muted);
-  font-size: 11px;
-}
-.table-guide-link {
-  display: flex;
-  text-align: start;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px !important;
-  gap: 12px;
-  font-size: 12px !important;
-}
-.table-guide-link strong {
-  display: block;
-  font-weight: 500;
-  margin-top: 4px;
+  font-size: 14px;
 }
 .table-dialog {
   width: min(600px, calc(100vw - 28px));
@@ -824,7 +460,7 @@
 .table-dialog-intro,
 .table-keyboard-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .table-tool-grid {
   display: grid;
@@ -874,195 +510,108 @@
   background: var(--accent);
   color: light-dark(#fff, #17241a);
 }
+/* Its button stands in the status line, what it opens below that line. */
 .adventure-table .situation-actions {
-  margin-bottom: 12px;
+  display: contents;
 }
-@media (min-width: 1550px) {
-  .table-layout {
-    padding-block: 32px;
-  }
-  .table-scene-heading {
-    padding-top: 30px;
-  }
+.adventure-table .situation-action-buttons {
+  flex-basis: 100%;
+  max-height: 24dvh;
+  overflow: auto;
 }
-@media (max-width: 1080px) {
-  .table-layout {
-    grid-template-columns: minmax(0, 1fr) 250px;
-    gap: 16px;
-    padding: 16px;
+.adventure-table .situation-action-buttons button {
+  margin: 0;
+  padding: 0 13px;
+  border: 1px solid;
+  color: var(--text);
+  text-decoration: none;
+  border-color: var(--control-border);
+  background: var(--table-paper);
+  font-size: 14px;
+}
+/* Beside an open sheet the story keeps its width, and the companion gives way. */
+@media (max-width: 1171px) {
+  .adventure-table[data-sheet="true"] .table-layout {
+    grid-template-columns: 380px minmax(0, 1fr);
   }
-  .table-navigation {
-    padding-inline: 12px;
-  }
-  .table-primary-tools button {
-    padding-inline: 9px;
-  }
-  .table-scene-heading {
-    padding-inline: 26px;
-  }
-  .table-story .campaign-conversation-log {
-    padding-inline: 26px;
+  .adventure-table[data-sheet="true"] .table-companion {
+    display: none;
   }
 }
 @media (max-width: 900px) {
   .table-layout {
     grid-template-columns: minmax(0, 1fr);
-    max-width: 800px;
   }
   .table-companion {
     display: none;
   }
-  .table-role {
-    display: none;
-  }
-}
-@media (max-width: 600px) {
-  .adventure-table {
-    min-height: 100dvh;
-    height: auto;
-  }
-  .adventure-table .table-header {
-    padding: 12px 16px;
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .table-header .table-brand {
-    font-size: 13px;
-    gap: 9px;
-  }
-  .table-brand small {
-    font-size: 10px;
-  }
-  .table-monogram {
-    width: 34px;
-    height: 38px;
-    font-size: 29px;
-  }
-  .table-campaign {
-    order: 3;
-    flex-basis: 100%;
-    border-left: 0;
-    padding: 12px 0 0;
-    border-top: 1px solid #607258;
-  }
-  .table-campaign h1 {
-    font-size: 20px;
-  }
-  .table-campaign .table-eyebrow {
-    font-size: 9px;
-  }
-  .table-header .table-menu-button {
-    margin-left: auto;
-    font-size: 12px;
-    padding-inline: 10px;
-  }
-  .table-layout {
-    padding: 0;
+  .table-phone-strip {
     display: block;
-  }
-  .table-stage {
-    border: 0;
-    border-radius: 0;
-    overflow: visible;
-  }
-  .table-navigation {
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 6px 10px;
-  }
-  .table-view-tabs button,
-  .table-primary-tools button {
-    gap: 5px;
-    font-size: 12px;
-    padding-inline: 7px;
-  }
-  .table-primary-tools {
-    padding-left: 4px;
-    gap: 0;
-  }
-  .table-primary-tools svg {
-    display: none;
-  }
-  .table-scene-heading {
-    padding: 22px 20px 14px;
-  }
-  .table-scene-heading h2 {
-    font-size: 27px;
-  }
-  .table-story {
-    overflow: visible;
-  }
-  .table-story .campaign-conversation > header {
-    padding-inline: 20px;
-  }
-  .table-story .campaign-conversation {
     flex: none;
   }
-  .table-story .campaign-conversation-log {
-    padding: 4px 20px 22px;
-    gap: 22px;
-    overflow: auto;
-    max-height: 52dvh;
-    min-height: 160px;
+}
+@media (max-width: 860px) {
+  .adventure-table[data-sheet="true"] .table-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .table-story .conversation-exchange.dm .text-narration {
-    font-size: 17px;
+  .table-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: 0;
+    padding-bottom: env(safe-area-inset-bottom);
   }
-  .table-first-turn h3 {
-    font-size: 25px;
+  .adventure-table .table-sheet-close {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    width: 100%;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    font-size: 15px;
   }
-  .table-first-turn > p:not(.table-eyebrow) {
-    font-size: 13px;
+}
+@media (max-width: 760px) {
+  .adventure-table {
+    min-height: 0;
   }
-  .table-starters {
-    margin-top: 18px;
+  .adventure-table .table-header {
+    gap: 4px;
+    padding-inline: 8px;
   }
-  .table-starters button {
-    flex: 1 1 120px;
+  .table-header h1 {
+    /* Still read out and still focused on arrival; the phone has no room to show it. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
-  .table-notices {
-    max-height: none;
-    overflow: visible;
+  .table-navigation {
+    flex: 1;
+    gap: 0;
   }
-  .table-map {
-    padding: 10px;
-    min-height: 360px;
-    overflow: visible;
+  .table-view-tabs {
+    flex: 1;
+    gap: 2px;
   }
-  /* Here the page scrolls instead of the pane, and the bar wraps onto two lines. */
-  .table-map .tactical-map-panel {
-    --confirm-bar-clearance: 5.5rem;
+  .table-navigation button {
+    padding: 0 10px;
   }
-  .table-map .tactical-map-confirm {
-    bottom: var(--confirm-bar-gap);
+  .table-navigation > button {
+    padding: 0;
+  }
+  .table-navigation > button svg {
+    display: block;
+  }
+  .table-navigation > button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .table-action {
-    position: static;
-    padding: 14px 16px max(18px, env(safe-area-inset-bottom));
-    max-height: none;
-    overflow: visible;
-  }
-  .table-composer .composer-identity {
-    font-size: 11px;
-    max-width: 56%;
-  }
-  .table-composer .composer-identity > span {
-    display: none;
-  }
-  .table-composer .composer-identity select {
-    font-size: 12px;
-  }
-  .composer-topline > label {
-    font-size: 16px;
-  }
-  .table-composer .action-context-heading > span {
-    font-size: 11px;
-  }
-  .table-composer .primary {
-    padding-inline: 15px;
-  }
-  .table-composer .declaration-help {
-    font-size: 10px;
+    padding: 8px 16px max(12px, env(safe-area-inset-bottom));
   }
   .table-dialog {
     padding: 18px;
@@ -1070,8 +619,46 @@
   .table-tool-grid {
     grid-template-columns: 1fr;
   }
+  .table-story .campaign-replay {
+    padding-inline: 16px;
+  }
+  /* Around the map the page scrolls instead of the pane: a pane this small would show a slice of the map. */
+  .adventure-table[data-view="map"] {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .table-map {
+    padding: 10px;
+    min-height: 360px;
+    overflow: visible;
+  }
+  /* The bar wraps onto two lines here. */
+  .table-map .tactical-map-panel {
+    --confirm-bar-clearance: 5.5rem;
+  }
+  .table-map .tactical-map-confirm {
+    bottom: var(--confirm-bar-gap);
+  }
+  .adventure-table[data-view="map"] .table-action {
+    max-height: none;
+    overflow: visible;
+  }
 }
-@media (max-height: 650px) and (min-width: 601px) {
+/* A phone held sideways: the page scrolls and the story keeps a readable share of it. */
+@media (max-height: 460px) {
+  .adventure-table {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .table-story {
+    flex: none;
+    height: 70dvh;
+  }
+  .table-action {
+    max-height: none;
+  }
+}
+@media (max-height: 650px) and (min-width: 761px) {
   .adventure-table {
     height: auto;
     min-height: 100dvh;
@@ -1099,7 +686,7 @@
  * windows lower than this, and nothing at all at 720px. So let the page scroll instead of the pane, as on phones, but
  * only while the map is shown. Clipping keeps the rounded corners without making a scroll container.
  */
-@media (min-width: 601px) and (max-height: 1199px) {
+@media (min-width: 761px) and (max-height: 1199px) {
   .adventure-table:has(.combat-command-bar):has(.table-map:not([hidden])) {
     height: auto;
     min-height: 100dvh;
@@ -1141,15 +728,16 @@
   --table-gold: #ffe194;
   --focus: #ffe194;
 }
-:root[data-theme="contrast"] .table-story .conversation-speaker {
-  color: var(--eyebrow);
-}
 @media (forced-colors: active) {
-  .table-view-tabs button[aria-selected="true"] {
+  .table-view-tabs button[aria-selected="true"],
+  .table-navigation button[aria-expanded="true"] {
     border: 3px solid Highlight;
   }
   .table-header,
   .table-header button {
     border-color: ButtonText;
   }
+}
+.table-companion :is(.quick-section-heading > span, .quick-party-list span) {
+  font-size: 13px;
 }

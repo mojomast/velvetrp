@@ -11,7 +11,7 @@ import {
   REVIEWED_ADVENTURE_PRIVATE_SENTINEL,
 } from "../../server/test/fixtures/reviewedAdventure.js";
 import { campaignDmRunSchema } from "../../packages/contracts/src/index.js";
-import { openTableTool } from "../support/adventure-table.js";
+import { openTableTool, openTurnNumbers } from "../support/adventure-table.js";
 
 const completion = (name: string, value: unknown) => ({
   message: {
@@ -168,7 +168,7 @@ test("reviewed harbor human controls accept at Quay and travel once", async ({ p
     const composer = page.getByRole("textbox", { name: "What do you do?", exact: true });
     await composer.fill("I accept Restore the Harbor Light.");
     await page.getByRole("button", { name: "Send action", exact: true }).click();
-    await page.getByRole("button", { name: "Approve selected batch", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, do it", exact: true }).click();
     await expect(composer).toBeEnabled();
     await expect(page.locator(".conversation-text.text-narration").first()).toBeVisible();
     await expect(page.locator(".conversation-text.text-action").first()).toBeVisible();
@@ -259,9 +259,9 @@ test("reviewed harbor human controls accept at Quay and travel once", async ({ p
     declarationIntent = "claim";
     await composer.fill("I claim Keeper's acknowledgment.");
     await page.getByRole("button", { name: "Send action", exact: true }).click();
-    await page.getByRole("button", { name: "Approve selected batch", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, do it", exact: true }).click();
     await expect(composer).toBeEnabled();
-    await expect(page.getByRole("heading", { name: "Committed mechanics", exact: true })).toBeVisible();
+    await expect(await openTurnNumbers(page)).toBeVisible();
     await page.getByRole("button", { name: "Back to campaign", exact: true }).click();
     await expect(page.getByRole("region", { name: "Campaign maps", exact: true, includeHidden: true })).toHaveCount(0);
     await page
@@ -406,7 +406,7 @@ test("reviewed harbor AI controls accept at Quay and travel once", async ({ page
     const composer = page.getByRole("textbox", { name: "What do you do?", exact: true });
     await composer.fill("I accept Restore the Harbor Light.");
     await page.getByRole("button", { name: "Send action", exact: true }).click();
-    await page.getByRole("button", { name: "Approve selected batch", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, do it", exact: true }).click();
     await expect(composer).toBeEnabled();
     const map = await page
       .getByRole("region", { name: "Campaign maps", exact: true, includeHidden: true })
@@ -481,9 +481,9 @@ test("reviewed harbor AI controls accept at Quay and travel once", async ({ page
     intent = "claim";
     await composer.fill("I claim Keeper's acknowledgment.");
     await page.getByRole("button", { name: "Send action", exact: true }).click();
-    await page.getByRole("button", { name: "Approve selected batch", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, do it", exact: true }).click();
     await expect(composer).toBeEnabled();
-    await expect(page.getByRole("heading", { name: "Committed mechanics", exact: true })).toBeVisible();
+    await expect(await openTurnNumbers(page)).toBeVisible();
     await page.getByRole("button", { name: "Back to campaign", exact: true }).click();
     await expect(page.getByRole("region", { name: "Campaign maps", exact: true, includeHidden: true })).toHaveCount(0);
     await page

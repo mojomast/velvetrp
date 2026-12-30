@@ -38,3 +38,67 @@
   font-size: 0.82rem;
   color: var(--muted);
 }
+/* The play screen's one line: what round it is, whose turn, and what can be done about it. */
+.combat-command-bar.is-slim {
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-height: 48px;
+  padding: 2px 24px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text);
+  background: light-dark(#e3e8d9, #26382f);
+}
+.combat-command-bar.is-slim .combat-command-status {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+.combat-command-bar.is-slim .combat-command-status .eyebrow {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.is-slim :is(.combat-command-hint, .combat-command-notice, .combat-command-auto) {
+  margin: 0;
+  font-size: 14px;
+  opacity: 1;
+}
+.is-slim .combat-command-notice {
+  flex-basis: auto;
+}
+.is-slim .combat-command-actions {
+  flex: none;
+}
+.adventure-table .is-slim button {
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
+}
+.adventure-table .is-slim button.primary {
+  color: light-dark(#fffdf7, #17241a);
+  background: var(--accent);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .combat-command-bar.is-slim {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding-inline: 16px 8px;
+  }
+  .is-slim .combat-command-actions {
+    gap: 0;
+  }
+}
