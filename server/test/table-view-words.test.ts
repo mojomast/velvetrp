@@ -10,6 +10,11 @@ it("reads a picture from a place's own words, the name first", () => {
   expect(placeLook("Sweetwater Head", "Where the cistern is filled.")).toBe("water");
   expect(placeLook("Concord Hall", "")).toBe("indoors");
   expect(placeLook("Passage of Arms", "A busy square.")).toBe("town");
+  // Tunnels below a town do not put its streets underground, and "road-worn" is no road.
+  expect(
+    placeLook("Slake-Head", "The busiest crossing, over a subsidence dish where the first galleries were. Road-worn."),
+  ).toBe("town");
+  expect(placeLook("The Deep", "Old galleries, dark and close.")).toBe("underground");
 });
 
 it("cuts what is known of somebody to one short clause", () => {
