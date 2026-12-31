@@ -34,6 +34,8 @@ import {
   setCampaignAutonomyRequestSchema,
   worldStateProjectionSchema,
   tableViewSchema,
+  playSheetSchema,
+  type PlaySheet,
   type TableView,
   storySoFarResponseSchema,
   type CampaignAutonomy,
@@ -152,6 +154,20 @@ export async function getTableView(campaignId: string, sessionId: string, actorI
     { status: 200, message: "The table was not confirmed" },
   );
   return tableViewSchema.parse(response.body);
+}
+/** The sheet a hero is played from: every entry with its number and what can be done with it now. */
+export async function getPlaySheet(campaignId: string, sessionId: string, actorId: string): Promise<PlaySheet> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const room = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(sessionId)));
+  const hero = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(actorId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/rooms/${room}/actors/${hero}/play-sheet`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "The character sheet was not confirmed" },
+  );
+  const sheet = playSheetSchema.parse(response.body);
+  if (sheet.who.actorId !== actorId) throw new Error("The character sheet did not match the hero");
+  return sheet;
 }
 /** Player-safe living world state (facts, statuses, clocks) for one room. */
 export async function getCampaignWorldState(campaignId: string, sessionId: string): Promise<WorldStateProjection> {

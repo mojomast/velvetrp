@@ -3,6 +3,7 @@ import type { AdventureTurnGetResponse } from "@velvet/contracts";
 import type { CampaignConversationProps } from "./CampaignConversation";
 import { ConversationText } from "./ConversationText";
 import { isAuthoredOpening, readLiveTurn } from "./liveTurn";
+import { PressableNames } from "./intent/StoryWords";
 import type { MechanicReceiptLink } from "./MechanicReceiptCard";
 import { HeroWords, StoryTurn } from "./StoryTurn";
 
@@ -269,23 +270,25 @@ export function StoryLog({
             <h3 id="legacy-campaign-history-heading" className={authoredOpening ? "sr-only" : undefined}>
               {authoredOpening ? "Opening" : "Read-only pre-campaign history"}
             </h3>
-            {legacyMessages.map((message) => {
-              if (message.role === "system") return <Reply key={message.id} text={message.content} />;
-              const name =
-                message.role === "user"
-                  ? "Player"
-                  : (legacyParticipants.find((participant) => participant.id === message.speakerCharacterId)?.name ??
-                    "Character");
-              return (
-                <HeroWords
-                  key={message.id}
-                  identity={idOfName.get(name) ?? message.speakerCharacterId ?? message.role}
-                  name={name}
-                  text={message.content}
-                  kind="dialogue"
-                />
-              );
-            })}
+            <PressableNames stops={entries.length === 0}>
+              {legacyMessages.map((message) => {
+                if (message.role === "system") return <Reply key={message.id} text={message.content} />;
+                const name =
+                  message.role === "user"
+                    ? "Player"
+                    : (legacyParticipants.find((participant) => participant.id === message.speakerCharacterId)?.name ??
+                      "Character");
+                return (
+                  <HeroWords
+                    key={message.id}
+                    identity={idOfName.get(name) ?? message.speakerCharacterId ?? message.role}
+                    name={name}
+                    text={message.content}
+                    kind="dialogue"
+                  />
+                );
+              })}
+            </PressableNames>
           </section>
         )}
         {entries.map((entry, index) => {
@@ -302,7 +305,9 @@ export function StoryLog({
                   <time dateTime={entry.at}>{dayWords(entry.at)}</time>
                 </p>
               )}
-              {entry.content}
+              <PressableNames stops={entry.key === latestKey} off={entry.key === activeKey}>
+                {entry.content}
+              </PressableNames>
             </div>
           );
         })}

@@ -154,8 +154,7 @@ export function AdventureTable({
     const keydown = (event: KeyboardEvent) => {
       if (activeTool || document.querySelector("dialog[open]")) return;
       const editing =
-        event.target instanceof Element &&
-        Boolean(event.target.closest("input,textarea,select,[contenteditable=true]"));
+        event.target instanceof Element && Boolean(event.target.closest("input,textarea,select,[role=textbox]"));
       if (event.key === "?" && !editing && !event.altKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         onTool("help");

@@ -122,6 +122,7 @@ import {
   getCampaignContextInspection,
   getCampaignWorldState,
   getTableView,
+  getPlaySheet,
   getStorySoFar,
   generateSceneImage,
   getSceneImageGallery,
@@ -354,6 +355,7 @@ const campaignPlayApi: CampaignPlayApi = {
   dm: { ...campaignDmApi, getCampaignContextInspectionReferences, getCampaignContextInspection },
   getCampaignWorldState,
   getTableView,
+  getPlaySheet,
   getStorySoFar,
   campaignRewind: {
     getAdministration: getCampaignAdministration,

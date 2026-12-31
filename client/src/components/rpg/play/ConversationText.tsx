@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { StoryWords } from "./intent/StoryWords";
 import "./conversationText.css";
 
 // Stable across reloads, independent of transcript order. The speaker's name
@@ -42,6 +43,7 @@ export function ConversationText({
   text: string;
   kind: "action" | "narration" | "dialogue" | "system";
 }) {
+  const seen = new Set<string>();
   return (
     <div className={`conversation-text text-${kind}`}>
       <span className="conversation-kind">{kind}</span>
@@ -55,18 +57,18 @@ export function ConversationText({
               .map((part, partIndex) =>
                 /^(?:"[^"\n]+"|“[^”\n]+”)$/u.test(part) ? (
                   <q className="conversation-dialogue" key={partIndex}>
-                    {part.slice(1, -1)}
+                    <StoryWords text={part.slice(1, -1)} seen={seen} />
                   </q>
                 ) : /^\*[^*]+\*$/u.test(part) ? (
                   <em className="conversation-action" key={partIndex}>
-                    {part.slice(1, -1)}
+                    <StoryWords text={part.slice(1, -1)} seen={seen} />
                   </em>
                 ) : /^\d*d\d+(?:\s*[+-]\s*\d+)?$/u.test(part) ? (
                   <code className="conversation-roll" title="Dice notation (text, not a new roll)" key={partIndex}>
                     {part}
                   </code>
                 ) : (
-                  part
+                  <StoryWords text={part} seen={seen} key={partIndex} />
                 ),
               )}
           </p>

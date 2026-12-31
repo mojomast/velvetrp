@@ -14,6 +14,8 @@ import "../components/rpg/play/combatCommandBar.css";
 import "../components/rpg/play/situationActions.css";
 import { TacticalMapCanvas } from "../components/rpg/map/TacticalMapCanvas";
 import { TableComposer } from "../components/rpg/play/TableComposer";
+import { IntentProvider } from "../components/rpg/play/intent/IntentProvider";
+import { useSentenceBuilder } from "../components/rpg/play/intent/useSentenceBuilder";
 import { SceneStrip } from "../components/rpg/play/SceneStrip";
 import { buildScene, type Scene } from "./mapFixtureScenes";
 
@@ -61,6 +63,7 @@ const situationActions = (
  * bare wrapper hid layout and button-style faults. Its own controls are out of the Tab order, which starts at the map.
  */
 function Table({ ownTurn, children }: { ownTurn: boolean; children: ReactNode }) {
+  const builder = useSentenceBuilder({ campaignId: "map", sessionId: "map", actorId: "", sheet: null, view: null });
   return (
     <main>
       <div className="adventure-table" data-view="map">
@@ -114,20 +117,16 @@ function Table({ ownTurn, children }: { ownTurn: boolean; children: ReactNode })
                 <p>Your turn, Visible Hero.</p>
                 {ownTurn && situationActions}
               </div>
-              <TableComposer
-                text=""
-                onText={ignore}
-                references={[]}
-                onAddReference={ignore}
-                onRemoveReference={ignore}
-                onClearReferences={ignore}
-                heroes={[{ actorId: "hero", name: "Visible Hero" }]}
-                heroId="hero"
-                onHero={ignore}
-                onSend={ignore}
-                blocked={null}
-                inputRef={noInput}
-              />
+              <IntentProvider builder={builder} ready hues={new Map()}>
+                <TableComposer
+                  heroes={[{ actorId: "hero", name: "Visible Hero" }]}
+                  heroId="hero"
+                  onHero={ignore}
+                  onSend={ignore}
+                  blocked={null}
+                  inputRef={noInput}
+                />
+              </IntentProvider>
             </div>
           </section>
           <aside className="table-companion" aria-label="Your adventure companion" />

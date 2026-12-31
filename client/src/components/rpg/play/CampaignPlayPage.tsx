@@ -76,11 +76,14 @@ import { useDayTime } from "./DayTime";
 import { TableComposer } from "./TableComposer";
 import { TableCompanion } from "./TableCompanion";
 import { TableNotice, useLasting, type TableNoticeItem } from "./TableNotice";
-import { heroHues, HeroHuesContext } from "./heroColors";
+import { heroHues } from "./heroColors";
 import { StoryLight } from "../../../theme/ThemeControls";
 import { inPlayerWords, tableStatus } from "./playWords";
 import { sharedReceipts } from "./turnReceipts";
 import { useTableView, type TableViewApi } from "./useTableView";
+import { IntentProvider } from "./intent/IntentProvider";
+import { usePlaySheet, type GetPlaySheet } from "./intent/usePlaySheet";
+import { useSentenceBuilder } from "./intent/useSentenceBuilder";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
 import type { CampaignAutonomyLevel, CampaignDmHistory, WorldStateProjection } from "@velvet/contracts";
@@ -121,6 +124,8 @@ export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicRecei
   getCampaignWorldState?: (campaignId: string, sessionId: string) => Promise<WorldStateProjection>;
   /** Optional: everything the play screen shows beside the story, for one hero. */
   getTableView?: TableViewApi["getTableView"];
+  /** Optional: the sheet a hero is played from, with what can be done with each entry. */
+  getPlaySheet?: GetPlaySheet;
   /** Optional recap for a returning player. */
   getStorySoFar?: StorySoFarApi["getStorySoFar"];
   /** Optional campaign-history transport for the owner and GM Rewind tool. */
@@ -373,13 +378,6 @@ export function CampaignPlayPage({
   const [transcript, setTranscript] = useState<AdventureTurnTranscriptEntry[]>([]);
   const [transcriptState, setTranscriptState] = useState<"loading" | "ready" | "error">("loading");
   const [liveEvents, setLiveEvents] = useState<AdventureTurnStreamEvent[]>([]);
-  const { declaration, setDeclaration, sheetContext, setSheetContext, clearDraft } = useActionDraft(
-    campaignId,
-    sessionId,
-    selectedActorId,
-  );
-  const clearDraftRef = useRef(clearDraft);
-  clearDraftRef.current = clearDraft;
   const [contextNotice, setContextNotice] = useState("");
   const [pendingPrefill, setPendingPrefill] = useState<string | null>(null);
   const prefillReviewRef = useRef<HTMLDivElement>(null);
@@ -405,6 +403,26 @@ export function CampaignPlayPage({
     surface === "story" ? api.getTableView : undefined,
     `${settledTurnKey}:${liveRefreshRevision}`,
   );
+  const playSheet = usePlaySheet(
+    campaignId,
+    sessionId,
+    selectedActorId,
+    surface === "story" ? api.getPlaySheet : undefined,
+    `${settledTurnKey}:${liveRefreshRevision}`,
+  );
+  // The story table writes a sentence with pieces in it; the older tables write words with a list beside them.
+  const builder = useSentenceBuilder({
+    campaignId,
+    sessionId,
+    actorId: selectedActorId,
+    sheet: playSheet,
+    view: tableData,
+  });
+  const plainDraft = useActionDraft(campaignId, sessionId, selectedActorId);
+  const { declaration, setDeclaration, sheetContext, setSheetContext, clearDraft } =
+    surface === "story" ? builder.draft : plainDraft;
+  const clearDraftRef = useRef(clearDraft);
+  clearDraftRef.current = clearDraft;
   const dayTime = useDayTime({
     campaignId,
     sessionId,
@@ -1275,7 +1293,11 @@ export function CampaignPlayPage({
     selectedActorRef.current = actorId;
     selectedChangeRef.current?.(actorId);
     setPendingPrefill(null);
-    setContextNotice("Switched character. Each character keeps their own draft and references in this tab.");
+    setContextNotice(
+      surface === "story"
+        ? "Each hero keeps the words you wrote for them."
+        : "Switched character. Each character keeps their own draft and references in this tab.",
+    );
     persist({
       ...(turn ? { turnId: turn.turn.turnId } : {}),
       selectedActorId: actorId,
@@ -1432,6 +1454,11 @@ export function CampaignPlayPage({
       const sheet = await api.getActorGameplaySheet(actorId);
       if (!activeRef.current || request !== sheetRequestRef.current || selectedActorRef.current !== actorId) return;
       if (sheet.identity.actorId !== actorId) throw new Error("Character sheet identity did not match");
+      if (surface === "story") {
+        // The sentence follows the play sheet: a piece that is no longer true says so where it stands.
+        setSheetState({ kind: "ready", actorId, sheet });
+        return;
+      }
       const currentEntries = new Map(
         gameplaySheetEntries(sheet).map((entry) => [sheetReferenceKey(entry.reference), entry]),
       );
@@ -1939,6 +1966,7 @@ export function CampaignPlayPage({
     ) : null;
   const sendAction = (words: string) => {
     setTableView("story");
+    builder.rememberSent();
     void submit(words);
   };
   const removeReference = (key: string) => {
@@ -2596,7 +2624,7 @@ export function CampaignPlayPage({
       requestAnimationFrame(() => document.getElementById("table-map")?.focus());
     };
     return (
-      <HeroHuesContext.Provider value={heroHues(actorNames.keys())}>
+      <IntentProvider builder={builder} ready={referenceReady} hues={heroHues(actorNames.keys())}>
         <StoryLight phase={time?.phase} settled={phase === "idle" || phase === "terminal"} />
         <AdventureTable
           headingRef={headingRef}
@@ -2627,13 +2655,7 @@ export function CampaignPlayPage({
           map={contextNode}
           composer={
             <TableComposer
-              text={declaration}
-              onText={setDeclaration}
-              references={sheetContext}
-              onAddReference={() => openTool("character")}
-              onRemoveReference={removeReference}
-              onClearReferences={clearReferences}
-              referenceNotice={contextNotice}
+              notice={contextNotice}
               heroes={actionable ? bootstrap.playableActors : []}
               heroId={selectedActorId}
               onHero={setActor}
@@ -2675,7 +2697,7 @@ export function CampaignPlayPage({
           )}
           {drawersNode}
         </div>
-      </HeroHuesContext.Provider>
+      </IntentProvider>
     );
   }
   // Top and bottom drawers keep to the centre lane between the visible side columns.

@@ -26,28 +26,6 @@
   border-color: var(--focus);
   box-shadow: 0 0 0 1.5px var(--focus);
 }
-.adventure-table .table-composer textarea,
-.adventure-table .table-composer textarea:focus-visible {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  max-height: calc(6 * 1.4em + 20px);
-  padding: 10px 0;
-  resize: none;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
-  color: var(--text);
-  background: none;
-  font:
-    17px/1.4 Georgia,
-    serif;
-  scrollbar-width: thin;
-}
-.table-composer textarea::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
 .adventure-table .table-composer-box button {
   flex: none;
   width: auto;
@@ -66,7 +44,7 @@
   background: var(--accent-hover);
 }
 /* Nothing written yet: it waits for words, it is not out of order. */
-.adventure-table .table-composer-box:has(textarea:placeholder-shown) .primary:disabled {
+.adventure-table .table-composer-box[data-empty="true"] .primary:disabled {
   opacity: 1;
   color: var(--on-accent);
   background: var(--accent);
@@ -104,47 +82,6 @@
   border-radius: 8px;
   color: var(--text);
   background: var(--table-paper);
-  font-size: 14px;
-}
-.table-composer-things {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.table-composer-things ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-height: 100px;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-}
-.table-composer-things li {
-  display: flex;
-  align-items: center;
-  max-width: 100%;
-  padding-left: 12px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  font-size: 14px;
-}
-.table-composer-things li span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.adventure-table .table-composer-things button {
-  flex: none;
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  padding: 0 8px;
-  border: 0;
-  color: var(--muted);
-  background: none;
   font-size: 14px;
 }
 .table-composer-note {
