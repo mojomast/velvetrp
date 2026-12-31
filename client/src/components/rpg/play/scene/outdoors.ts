@@ -344,7 +344,9 @@ function* sunkenTown(stage: Stage): Steps {
   land.ground2 = mix(land.ground2, [142, 122, 104], 0.4);
   land.shape = (x, z) => 24 * bump(x, z, 30, 600, 260, 170);
   land.level = (x, z) => bump(x, z, 0, 330, 200, 150);
-  const dish = { x: 4, z: 385, wide: 46, deep: 58 };
+  // On a phone everything moves closer together, clear of the name and of the tree at the edge.
+  const narrow = stage.width < 700;
+  const dish = narrow ? { x: -12, z: 385, wide: 36, deep: 52 } : { x: 4, z: 385, wide: 46, deep: 58 };
   land.path = { at: (z) => 20 + (325 - z) * 0.4, half: 4.5, to: 330 };
   const inside = (x: number, z: number) =>
     ((x - dish.x) / (dish.wide * 1.5)) ** 2 + ((z - dish.z) / (dish.deep * 1.55)) ** 2 < 1 ||
@@ -355,7 +357,7 @@ function* sunkenTown(stage: Stage): Steps {
   houses(stage, land, things, { rows: [690, 640, 590, 545, 505, 470], reach: 260, keep: 0, clear: inside });
   houses(stage, land, things, { rows: [430, 392, 355, 320, 285], reach: 215, keep: 0, left: 0.36, clear: inside });
   things.push({ z: dish.z + dish.deep * 1.1, draw: () => sunkenDish(stage, dish, at) });
-  const post = { x: dish.x + dish.wide * 1.02, z: dish.z - dish.deep * 0.55 };
+  const post = { x: dish.x + dish.wide * (narrow ? 0.98 : 1.02), z: dish.z - dish.deep * 0.55 };
   if (details.mine && !details.post)
     things.push({ z: post.z, draw: () => headframe(stage, post.x, at(post.x, post.z), post.z, 27) });
   else if (details.bell || details.post)
