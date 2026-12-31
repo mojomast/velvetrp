@@ -17,6 +17,9 @@ import {
 import { DND_5E_RULESET_DESCRIPTOR, resolveCampaignRuleset } from "../rulesets/index.js";
 import { exactPairParameters, stripCandidateLabels } from "../agent/providerCandidateProjection.js";
 import { actorConditions, hamperedMode } from "./worldState/actorCondition.js";
+import { SKILLS, skillNamed } from "./skills.js";
+
+export { skillNamed };
 
 const ABILITIES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"] as const;
 const ABILITY_NAMES: Record<(typeof ABILITIES)[number], string> = {
@@ -27,26 +30,6 @@ const ABILITY_NAMES: Record<(typeof ABILITIES)[number], string> = {
   wisdom: "Wisdom",
   charisma: "Charisma",
 };
-const SKILLS = [
-  ["athletics", "Athletics", "strength"],
-  ["acrobatics", "Acrobatics", "dexterity"],
-  ["sleight-of-hand", "Sleight of Hand", "dexterity"],
-  ["stealth", "Stealth", "dexterity"],
-  ["arcana", "Arcana", "intelligence"],
-  ["history", "History", "intelligence"],
-  ["investigation", "Investigation", "intelligence"],
-  ["nature", "Nature", "intelligence"],
-  ["religion", "Religion", "intelligence"],
-  ["animal-handling", "Animal Handling", "wisdom"],
-  ["insight", "Insight", "wisdom"],
-  ["medicine", "Medicine", "wisdom"],
-  ["perception", "Perception", "wisdom"],
-  ["survival", "Survival", "wisdom"],
-  ["deception", "Deception", "charisma"],
-  ["intimidation", "Intimidation", "charisma"],
-  ["performance", "Performance", "charisma"],
-  ["persuasion", "Persuasion", "charisma"],
-] as const;
 const DIFFICULTIES = DND_5E_RULESET_DESCRIPTOR.difficultyClasses;
 const MODES = ["normal", "advantage", "disadvantage"] as const;
 const selectionSchema = z
@@ -132,6 +115,64 @@ export interface AdventureCheckRepository {
   ): AdventureCheckPublicReceipt | null;
 }
 
+/** What every ability and skill check reads from a character's sheet. */
+export interface CheckSheet {
+  scores: Record<(typeof ABILITIES)[number], number>;
+  level: number;
+  proficiencies: Set<string>;
+}
+
+/** Null when the sheet is not one the ruleset can roll with. */
+export function readCheckSheet(db: DatabaseDriver.Database, campaignId: string, sheetId: string) {
+  const attributes = db
+    .prepare(
+      "SELECT attribute_id,value FROM rpg_character_attributes WHERE campaign_id=? AND sheet_id=? ORDER BY attribute_id",
+    )
+    .all(campaignId, sheetId) as Array<{ attribute_id: string; value: number }>;
+  if (
+    attributes.length !== ABILITIES.length ||
+    attributes.some(
+      (entry) =>
+        !ABILITIES.includes(entry.attribute_id as any) ||
+        !Number.isInteger(entry.value) ||
+        entry.value < 1 ||
+        entry.value > 30,
+    )
+  )
+    return null;
+  const classes = db
+    .prepare(
+      "SELECT position,pack_id,pack_version,definition_id,level FROM rpg_character_classes WHERE campaign_id=? AND sheet_id=? ORDER BY position",
+    )
+    .all(campaignId, sheetId) as Array<{ level: number }>;
+  const level = classes.reduce((sum, entry) => sum + entry.level, 0);
+  if (classes.length === 0 || level < 1 || level > 20) return null;
+  const proficiencies = db
+    .prepare(
+      "SELECT category,proficiency_id FROM rpg_character_proficiencies WHERE campaign_id=? AND sheet_id=? ORDER BY category,proficiency_id",
+    )
+    .all(campaignId, sheetId) as Array<{ category: string; proficiency_id: string }>;
+  const sheet: CheckSheet = {
+    level,
+    scores: Object.fromEntries(attributes.map((entry) => [entry.attribute_id, entry.value])) as CheckSheet["scores"],
+    proficiencies: new Set(
+      proficiencies.filter((entry) => entry.category === "skill").map((entry) => normalize(entry.proficiency_id)),
+    ),
+  };
+  return { ...sheet, rows: { attributes, classes, proficiencies } };
+}
+
+/** What the hero brings to a check besides the die. The play sheet shows its sum, and every roll adds it. */
+export const checkInput = (
+  module: ReturnType<typeof resolveCampaignRuleset>["module"],
+  sheet: CheckSheet,
+  ability: (typeof ABILITIES)[number],
+  skillId: string | null,
+) => ({
+  abilityScore: sheet.scores[ability],
+  proficiencyBonus: skillId && skillProficient(sheet, skillId) ? module.proficiencyBonus(sheet.level) : 0,
+});
+
 type SheetSnapshot = {
   campaignId: string;
   turnId: string;
@@ -187,34 +228,9 @@ function sheetSnapshot(db: DatabaseDriver.Database, principalId: string, turnId:
     binding.rulesetVersion !== DND_5E_RULESET_DESCRIPTOR.version
   )
     return null;
-  const attributes = db
-    .prepare(
-      "SELECT attribute_id,value FROM rpg_character_attributes WHERE campaign_id=? AND sheet_id=? ORDER BY attribute_id",
-    )
-    .all(row.campaignId, row.sheetId) as Array<{ attribute_id: string; value: number }>;
-  if (
-    attributes.length !== ABILITIES.length ||
-    attributes.some(
-      (entry) =>
-        !ABILITIES.includes(entry.attribute_id as any) ||
-        !Number.isInteger(entry.value) ||
-        entry.value < 1 ||
-        entry.value > 30,
-    )
-  )
-    return null;
-  const classes = db
-    .prepare(
-      "SELECT position,pack_id,pack_version,definition_id,level FROM rpg_character_classes WHERE campaign_id=? AND sheet_id=? ORDER BY position",
-    )
-    .all(row.campaignId, row.sheetId) as Array<{ level: number }>;
-  const level = classes.reduce((sum, entry) => sum + entry.level, 0);
-  if (classes.length === 0 || level < 1 || level > 20) return null;
-  const proficiencies = db
-    .prepare(
-      "SELECT category,proficiency_id FROM rpg_character_proficiencies WHERE campaign_id=? AND sheet_id=? ORDER BY category,proficiency_id",
-    )
-    .all(row.campaignId, row.sheetId) as Array<{ category: string; proficiency_id: string }>;
+  const sheet = readCheckSheet(db, row.campaignId, row.sheetId);
+  if (!sheet) return null;
+  const { attributes, classes, proficiencies } = sheet.rows;
   const sheetDigest = sha(
     canonicalAgentJson({ updatedAt: row.sheetUpdatedAt, attributes, classes, proficiencies } as never),
   );
@@ -222,11 +238,9 @@ function sheetSnapshot(db: DatabaseDriver.Database, principalId: string, turnId:
     ...row,
     rulesProfile: binding.rulesProfileId,
     sheetDigest,
-    level,
-    scores: Object.fromEntries(attributes.map((entry) => [entry.attribute_id, entry.value])) as SheetSnapshot["scores"],
-    proficiencies: new Set(
-      proficiencies.filter((entry) => entry.category === "skill").map((entry) => normalize(entry.proficiency_id)),
-    ),
+    level: sheet.level,
+    scores: sheet.scores,
+    proficiencies: sheet.proficiencies,
   };
 }
 
@@ -392,7 +406,7 @@ function requireCurrentCheckCandidate(
  * execution row, advancing the actor check revision and propagating observations. Both origins
  * share every receipt rule; only the provenance written beside the row differs.
  */
-const skillProficient = (snapshot: SheetSnapshot, skillId: string) =>
+export const skillProficient = (snapshot: CheckSheet, skillId: string) =>
   [...snapshot.proficiencies].some((entry) => entry === skillId || entry.endsWith(`-${skillId}`));
 
 function rollDice(deps: M16Dependencies, mode: string) {
@@ -519,17 +533,6 @@ function commitCheckExecution(
   return { commandId, receipt };
 }
 
-const skillLetters = (name: string): string => name.toLowerCase().replace(/[^a-z]/g, "");
-/**
- * The skill a model meant by "Persuasion", "sleight-of-hand" or "Dexterity (Stealth)". A name that is no
- * skill gives null, and the check is rolled on its plain ability: a label must never cost the player a roll.
- */
-export function skillNamed(name: string): (typeof SKILLS)[number] | null {
-  const inner = /\(([^)]+)\)/.exec(name)?.[1];
-  const wanted = [name, ...(inner ? [inner] : [])].map(skillLetters);
-  return SKILLS.find(([id]) => wanted.includes(skillLetters(id))) ?? null;
-}
-
 export function createAdventureCheckRepository(
   db: DatabaseDriver.Database,
   deps: M16Dependencies,
@@ -561,9 +564,7 @@ export function createAdventureCheckRepository(
           deps,
           hamperedMode(actorConditions(db, snapshot.campaignId, snapshot.actorId), ability, check.mode),
         ).keptValue,
-        abilityScore: snapshot.scores[ability],
-        proficiencyBonus:
-          skill && skillProficient(snapshot, skill[0]) ? binding.module.proficiencyBonus(snapshot.level) : 0,
+        ...checkInput(binding.module, snapshot, ability, skill?.[0] ?? null),
         dc: difficulty.value,
       });
       return {

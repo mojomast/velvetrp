@@ -99,6 +99,7 @@ import { applyDefeat, isDefeatFact, isDefeatNews, type DefeatScope } from "./def
 import { newcomerName } from "../freeform/freeformNpcRepo.js";
 import { duelMemory, duelRefusal } from "./heroDuels.js";
 import { publicNameOf } from "./worldStateNames.js";
+import { weaponReadiness, wieldWeapon } from "./wield.js";
 
 export interface SceneOf {
   campaignId: string;
@@ -268,7 +269,7 @@ const IMPORTANT_ITEM_GOLD = 10;
  * ask for confirmation, so only items that are equipped, magical or worth 10 gold or more are held
  * back. The catalog records no rarity; rare items are caught by their magic binding or their price.
  */
-function isImportantItem(
+export function isImportantItem(
   db: DatabaseDriver.Database,
   entry: { packId: string; packVersion: string; definitionId: string; equipped: number },
 ): boolean {
@@ -311,6 +312,7 @@ const NEEDS_ACTING_CHARACTER = new Set<WorldEffect["kind"]>([
   "item.take",
   "item.gain",
   "item.sell",
+  "item.wield",
   "encounter.start",
   "fight.join",
   "actor.harm",
@@ -1145,6 +1147,8 @@ function applyEffect(scope: Scope, effect: WorldEffect): string | null {
       return effect.toActorId ? handOver(scope, effect, effect.toActorId) : partWith(scope, effect);
     case "item.sell":
       return sell(scope, effect);
+    case "item.wield":
+      return takeInHand(scope, effect.itemId);
     case "item.gain":
       return gainItem(scope, effect.label, effect.quantity);
     case "goal.set":
@@ -1729,6 +1733,18 @@ function handOver(scope: Scope, effect: { itemId: string; quantity: number }, to
     countKeepsake(scope, toActorId, thing.name, effect.quantity);
   }
   return `${name} gives ${thing.name} to ${receiver.name}`;
+}
+
+/** Draws a weapon as part of the act, putting away what was in that hand. */
+function takeInHand(scope: Scope, itemId: string): string {
+  const { db, campaignId } = scope;
+  const actorId = requireActor(scope);
+  const { name } = named(scope, "actor", actorId);
+  const ready = weaponReadiness(db, campaignId, actorId, itemId) ?? reject("the character has no such weapon");
+  if ("refusal" in ready) return reject("the weapon cannot be taken in hand", ready.refusal.replace(/[.]$/u, ""));
+  if (ready.inHand) return reject("the weapon is in hand already");
+  wieldWeapon(db, scope.deps, { principalId: gmPrincipal(scope), campaignId, actorId }, itemId);
+  return `${name} takes the ${ready.name} in hand`;
 }
 
 const isMagical = (scope: Scope, itemId: string): boolean =>

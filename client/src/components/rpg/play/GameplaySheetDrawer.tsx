@@ -53,7 +53,10 @@ export function GameplaySheetDrawer({
     ),
   );
   const atLimit = selectedKeys.size >= MAX_SHEET_REFERENCES;
-  const sections = Object.keys(sheetSectionLabels) as SheetReferenceSection[];
+  // People and aims are picked elsewhere; this sheet has no entries for them.
+  const sections = (Object.keys(sheetSectionLabels) as SheetReferenceSection[]).filter(
+    (section) => section !== "people" && section !== "story",
+  );
   function toggle(entry: SheetContextEntry) {
     const selected = selectedKeys.has(sheetReferenceKey(entry.reference));
     if (!canReference || (!selected && atLimit)) return;

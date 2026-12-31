@@ -182,7 +182,7 @@ export function createAttemptRepository(
     if (!row) return null;
     if (!isMember(db, principalId, campaignId)) throw new WorldAuthorizationError("campaign membership is required");
     const stored = JSON.parse(row.json) as {
-      result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check"> & { night?: string };
+      result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check"> & { night?: string; noted?: string };
       applied: ApplyWorldEffectsResult["applied"];
       rejected?: ApplyWorldEffectsResult["rejected"];
     };
@@ -195,6 +195,7 @@ export function createAttemptRepository(
       check: stored.result.check,
       effects: [
         ...(stored.result.night ? [stored.result.night] : []),
+        ...(stored.result.noted ? [stored.result.noted] : []),
         ...visible.map((entry) => entry.summary!),
         ...refused,
       ],

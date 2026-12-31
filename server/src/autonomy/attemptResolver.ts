@@ -66,6 +66,8 @@ import {
   tidyFightGoal,
   withGoal,
 } from "./fightGoals.js";
+import { aimPicked, rollPicked } from "./pickedRuling.js";
+import { pickedLines, picksOf } from "./picks.js";
 import { standingDown } from "./standDown.js";
 import { standingGoal } from "../repo/worldState/fightGoals.js";
 import type { DeedInput } from "../repo/worldState/deeds.js";
@@ -93,6 +95,8 @@ const storedRulingSchema = z
     placeId: z.string().nullable().optional(),
     /** The warned turn whose ruling this one goes ahead with. */
     accepts: z.string().optional(),
+    /** Told with the result: why something the player picked was of no use. */
+    noted: z.string().optional(),
   })
   .loose();
 
@@ -145,6 +149,7 @@ function usableEffects(value: unknown): WorldEffect[] {
         !parsed.data.kind.startsWith("fight.") &&
         !parsed.data.kind.startsWith("law.") &&
         !parsed.data.kind.startsWith("companion.") &&
+        parsed.data.kind !== "item.wield" &&
         parsed.data.kind !== "npc.fate"
         ? [parsed.data]
         : [];
@@ -501,6 +506,8 @@ function sceneMessages(input: {
   includePublicState: boolean;
   /** The planner already carries the safety agreement as well. */
   safetyPolicy?: unknown;
+  /** What the player picked for the act; the planner has been told already. */
+  picked?: string | null;
 }): CompletionMessage[] {
   const known = new Set(input.publicState.facts.map((fact) => canonicalAgentJson(fact)));
   // Secret clocks keep their ids, so the ruling can advance them, but only under the private label.
@@ -547,6 +554,7 @@ function sceneMessages(input: {
           : {}),
       } as never)}`,
     },
+    ...(input.picked ? [{ role: "user" as const, content: input.picked }] : []),
   ];
 }
 
@@ -1360,6 +1368,7 @@ export function settleStoredAttempt(repository: Repository, turn: PrivateAdventu
             ruling: ruling.kind,
             check,
             ...(seen?.note ? { night: seen.note } : {}),
+            ...(stored.noted ? { noted: stored.noted } : {}),
             ...(clue.missed ? { missed: clue.missed } : {}),
             ...(mark ? { mark } : {}),
             ...(comeback ? { answers: comeback.answers } : {}),
@@ -1482,6 +1491,7 @@ export function attemptRulingRequest(
         clues: repository.getOpenClues(OWNER, turn.turnId),
         moves: repository.getWorldMoves(OWNER, turn.turnId),
         includePublicState: lane === "resolver",
+        picked: lane === "resolver" ? pickedLines(turn) : null,
         safetyPolicy: lane === "resolver" ? repository.getSessionZeroSafetyPolicy(OWNER, turn.campaignId) : null,
       }),
       sheet,
@@ -1529,7 +1539,11 @@ export function settleAcceptedStakes(repository: Repository, turn: PrivateAdvent
     sessionId: turn.sessionId,
     actorId: turn.actorId,
     turnId: turn.turnId,
-    ruling: { ruling: stored.data.ruling, accepts: warned.id },
+    ruling: {
+      ruling: stored.data.ruling,
+      accepts: warned.id,
+      ...(stored.data.noted ? { noted: stored.data.noted } : {}),
+    },
   });
   return settleStoredAttempt(repository, turn);
 }
@@ -1592,7 +1606,7 @@ function fitAct(
 export function recordAttemptRuling(
   repository: Repository,
   turn: PrivateAdventureTurn,
-  ruled: AttemptRuling,
+  proposed: AttemptRuling,
   combat: { encounterId: string } | null = null,
   /** Only for calls made outside the planning-round accounting. */
   usage?: { promptTokens: number; completionTokens: number; source: string },
@@ -1600,16 +1614,20 @@ export function recordAttemptRuling(
   const canRoll = repository.getAdventureAttemptCheckSheet(turn.principalId, turn.turnId) !== null;
   const context = repository.getAttemptContext(OWNER, turn.turnId);
   const here = [...(context?.presentNpcs ?? []), ...(context?.hiddenPresentNpcs ?? [])];
+  const picks = picksOf(turn);
+  const ruled = aimPicked(proposed, picks, turn.declaration, context);
   const fates = fatesOf(getRepositoryDatabase(), turn.campaignId);
   const fated = combat ? { ...ruled, fate: null } : fitFate(ruled, turn.declaration, here, fates);
   const answered = combat ? { ruling: { ...fated, law: null } } : fitLaw(turn, fated, context?.law, canRoll);
   const captive =
     "refusal" in answered ? answered : fitCaptor(turn, answered.ruling, combat ? undefined : context?.captor, canRoll);
   const scene = { people: ableToFight(here, fates, fated.fate), heroes: context?.companions ?? [] };
-  const ruling =
+  const act =
     "refusal" in captive
       ? refusedAct(fated, captive.refusal)
       : afterBadLuck(fitAct(turn, captive.ruling, scene, Boolean(combat), canRoll), turn);
+  const used = rollPicked(act, picks, turn.declaration);
+  const ruling = "refusal" in used ? refusedAct(act, used.refusal) : used.ruling;
   const { objection, ...warning } = (combat ? null : warningFor(repository, turn, ruling)) ?? {};
   repository.recordTurnAttemptRuling(turn.principalId, {
     campaignId: turn.campaignId,
@@ -1624,6 +1642,7 @@ export function recordAttemptRuling(
           .map((clue): AttemptSecret => ({ text: clue.text, match: "verbatim", subject: null })),
         ...(ruling.clue?.text ? [{ text: ruling.clue.text, match: "verbatim" as const, subject: null }] : []),
       ]),
+      ...("noted" in used && used.noted ? { noted: used.noted } : {}),
       ...(combat ? { combat: { encounterId: combat.encounterId } } : warning),
       ...(usage ? { usage } : {}),
     },

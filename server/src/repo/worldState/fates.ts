@@ -433,7 +433,7 @@ export const fateChangesDuringTurn = (
           AND command.timeline_id=turn.timeline_id AND command.origin IN ('combat','world-tick')
           AND command.occurred_at BETWEEN turn.created_at AND turn.updated_at
         JOIN json_each(command.result_json,'$.applied') applied
-        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change','companion.change')
+        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change','companion.change','item.wield')
           AND json_extract(applied.value,'$.summary') IS NOT NULL ORDER BY command.rowid`,
       )
       .all(turnId) as { effect: string; summary: string }[]

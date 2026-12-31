@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { daylightOfCommands } from "../../../repo/worldState/nightWorld.js";
+import { pickedLines } from "../../../autonomy/picks.js";
 import { getRepositoryDatabase } from "../../../repo/repoContext.js";
 import { campaignPublicContext } from "../../../context.js";
 import {
@@ -2337,6 +2338,7 @@ async function performNarration(
       ? conversationNarrationMessages({
           declaration: turn.declaration,
           sheetContext: turn.sheetContext ?? [],
+          picked: pickedLines(turn),
           currentLocation: publicContext.currentLocation,
           currentActorName: publicContext.currentActorName,
           publicContext: publicContext.context,
@@ -2351,6 +2353,7 @@ async function performNarration(
       : adventureNarrationMessages({
           declaration: turn.declaration,
           sheetContext: turn.sheetContext ?? [],
+          picked: pickedLines(turn),
           receipts: safeReceipts.map(plainOutcome),
           currentLocation: publicContext.currentLocation,
           currentActorName: publicContext.currentActorName,
