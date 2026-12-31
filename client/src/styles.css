@@ -1041,6 +1041,7 @@ body {
 }
 .admin-section {
   min-width: 0;
+  overflow-wrap: anywhere;
   padding: 22px;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -1065,6 +1066,7 @@ body {
 .campaign-generator {
   grid-column: 1 / -1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .campaign-generator fieldset {
@@ -3208,6 +3210,7 @@ fieldset {
 small,
 code {
   font-size: max(0.875em, 13px);
+  overflow-wrap: anywhere;
 }
 hr {
   border: 0;
