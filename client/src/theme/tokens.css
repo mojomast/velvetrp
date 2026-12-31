@@ -20,6 +20,9 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
+  /* Light letters on dark look heavier than they are. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 :root,
 .adventure-table,

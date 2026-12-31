@@ -3142,7 +3142,8 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   for (const theme of ["light", "dark", "contrast"]) {
     await page.getByRole("button", { name: "Table tools", exact: true }).click();
     await page.getByRole("button", { name: "Display", exact: true }).click();
-    await page.getByRole("combobox", { name: "Theme", exact: true }).selectOption(theme);
+    await page.getByRole("radio", { name: theme === "light" ? "Light" : "Dark", exact: true }).check();
+    await page.getByRole("switch", { name: /High contrast/ }).setChecked(theme === "contrast");
     await page
       .getByRole("dialog", { name: "Campaign workbench" })
       .getByRole("button", { name: "Close", exact: true })

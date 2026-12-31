@@ -115,7 +115,7 @@ The text equivalent uses exactly the supplied projection and therefore cannot ex
 
 ## Development fixture
 
-`client/map-fixture.html` renders `TacticalMapCanvas` inside the Adventure Table's wrapper classes with canned projections from `client/src/dev/`, for E2E, screenshots, and timing. Run the client dev server and open `/map-fixture.html?scene=preview`. Scenes are `idle`, `path`, `preview` (select cell 5, 5 to preview a move), `combat`, `terrains`, `conceal`, `move`, and `large`. Add `theme=light`, `system`, or `contrast` (the default is dark), or `renderer=2d` to force the fallback. The production build takes only `index.html` as input, so the page does not ship.
+`client/map-fixture.html` renders `TacticalMapCanvas` inside the Adventure Table's wrapper classes with canned projections from `client/src/dev/`, for E2E, screenshots, and timing. Run the client dev server and open `/map-fixture.html?scene=preview`. Scenes are `idle`, `path`, `preview` (select cell 5, 5 to preview a move), `combat`, `terrains`, `conceal`, `move`, and `large`. Add `theme=light`, `system`, or `contrast` (the default is dark, which shows the board in its night colours), or `renderer=2d` to force the fallback. The production build takes only `index.html` as input, so the page does not ship.
 
 ## Client integration
 

@@ -3183,10 +3183,6 @@ button,
   color: var(--text);
   background: var(--surface-2);
 }
-button:not([class]) {
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--line), var(--line-strong) 45%);
-}
-button:not([class]):hover:not(:disabled),
 ::file-selector-button:hover {
   background: var(--surface-3);
 }
@@ -3227,6 +3223,13 @@ button {
   cursor: pointer;
   font-family: inherit;
 }
+/* As weak as a bare element, so that any rule of a page or a bar comes before it. */
+button:where(:not([class])) {
+  border: 1px solid color-mix(in oklab, var(--line), var(--line-strong) 45%);
+}
+button:where(:not([class]):hover:not(:disabled)) {
+  background: var(--surface-3);
+}
 
 button:disabled {
   opacity: 0.45;
@@ -3249,13 +3252,17 @@ button:disabled {
   background: var(--surface-3);
 }
 
+/* In the dark a filled red would be the brightest thing on the page, so there it is only edged with it. */
 .danger {
-  background: var(--danger);
-  color: var(--on-status);
+  border: 1px solid light-dark(var(--danger), var(--bad-line));
+  background: light-dark(var(--danger), var(--bad-soft));
+  color: light-dark(var(--on-status), var(--danger));
 }
 
 .danger:hover:not(:disabled) {
+  border-color: var(--danger-hover);
   background: var(--danger-hover);
+  color: var(--on-status);
 }
 
 .ghost {

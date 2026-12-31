@@ -144,6 +144,9 @@
 .theme-preview-page[data-light="dark"] {
   color-scheme: dark;
 }
+.theme-preview[data-count="2"] .theme-preview-page[data-light="light"] {
+  clip-path: polygon(0 0, 59% 0, 43% 100%, 0 100%);
+}
 .theme-preview[data-count="2"] .theme-preview-page[data-light="dark"] {
   clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%);
 }
