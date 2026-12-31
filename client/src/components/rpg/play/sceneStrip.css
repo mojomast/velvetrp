@@ -39,9 +39,24 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(#0a0c14b8, #0a0c149e 40px, #0a0c1430 68px, transparent 94px),
+    linear-gradient(#0a0c14b8, #0a0c149e 40px, #0a0c142e 64px, transparent 86px),
     radial-gradient(440px 150px at 90px calc(100% - var(--scene-fade)), #0a0c14c7 30%, #0a0c1480 62%, transparent),
     light-dark(transparent, #0b0a1014);
+}
+/* The page below makes room for the end of the picture; what scrolls up passes behind it and fades away with it. */
+.scene-strip ~ :is(.table-phone-strip, .table-notices) {
+  position: relative;
+  z-index: 2;
+}
+.scene-strip:not([data-folded="true"]) ~ .table-layout :is(.campaign-replay, .table-companion) {
+  padding-top: 44px;
+  scroll-padding-top: 44px;
+}
+@media (min-width: 861px) {
+  .scene-strip:not([data-folded="true"]) ~ .table-layout .table-sheet {
+    padding-top: 44px;
+    scroll-padding-top: 44px;
+  }
 }
 .scene-strip-words {
   position: absolute;

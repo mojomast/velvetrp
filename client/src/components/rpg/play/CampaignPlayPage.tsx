@@ -2612,7 +2612,7 @@ export function CampaignPlayPage({
                   place,
                   time,
                   look: tableData?.scene?.look,
-                  description: tableData?.scene?.description ?? undefined,
+                  description: tableData?.scene?.description ?? activeScene?.description,
                   image: sceneImage,
                   heroes: tableData?.party,
                 }

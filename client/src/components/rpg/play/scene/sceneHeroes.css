@@ -1,7 +1,7 @@
 .scene-heroes {
   position: absolute;
   right: 72px;
-  bottom: calc(var(--scene-fade) + 8px);
+  bottom: calc(var(--scene-fade) - 2px);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -68,7 +68,7 @@
 @media (max-width: 760px) {
   .scene-heroes {
     right: 58px;
-    bottom: calc(var(--scene-fade) + 6px);
+    bottom: calc(var(--scene-fade) - 12px);
   }
   .scene-heroes-here {
     gap: 5px;
