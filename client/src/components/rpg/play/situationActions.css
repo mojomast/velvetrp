@@ -2,7 +2,7 @@
   display: grid;
   gap: 0.4rem;
   padding: 0.5rem 0.65rem;
-  border: 1px solid #73664a;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
 .situation-actions-heading {
@@ -24,7 +24,7 @@
 .situation-count {
   min-width: 20px;
   padding: 1px 6px;
-  border: 1px solid #73664a;
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   color: var(--muted);
   font:

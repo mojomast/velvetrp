@@ -6,7 +6,7 @@
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
-  border: 1px solid #73664a;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 .campaign-replay-controls .button-row {
@@ -21,14 +21,14 @@
 .campaign-replay-seek input[type="range"] {
   flex: 1;
   min-width: 6rem;
-  accent-color: #b98746;
+  accent-color: var(--gold);
 }
 .campaign-replay-log {
   max-height: min(60vh, 34rem);
   overflow-y: auto;
 }
 .campaign-replay-log .conversation-turn {
-  border-left: 2px solid #b98746;
+  border-left: 2px solid var(--gold);
   padding-left: 1rem;
 }
 .replay-kicker {
@@ -41,7 +41,7 @@
 .replay-mechanics {
   margin: 0.4rem 0 0.6rem;
   padding-left: 1rem;
-  border-left: 2px solid #4f745d;
+  border-left: 2px solid var(--good-line);
 }
 .replay-mechanics .mechanic-receipts-compact {
   display: grid;
@@ -61,11 +61,11 @@
   opacity: 0.92;
 }
 .replay-mechanics [data-outcome="success"] {
-  color: #6fcf97;
+  color: var(--good);
   font-weight: 600;
 }
 .replay-mechanics [data-outcome="failure"] {
-  color: #e08a8a;
+  color: var(--bad);
   font-weight: 600;
 }
 .replay-receipt {
@@ -74,5 +74,5 @@
 }
 .replay-blocker {
   display: block;
-  color: #b98746;
+  color: var(--gold);
 }

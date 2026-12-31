@@ -1,0 +1,178 @@
+/*
+ * Every colour of the app, by what it is for. This is the one place where a colour has a value; all other stylesheets
+ * use these names, and tokens.test.ts holds them to it. Each value is a light-dark() pair, the color-scheme of the
+ * root picks the side, and high contrast has a set of its own below.
+ *
+ * In the dark the surfaces take a little of --scene-tint, the colour of the hour in the story: ember in the evening,
+ * blue at night. The play screen sets it on its own root, so the names are declared again there; a custom property
+ * that was worked out on :root would keep the tint it had there.
+ */
+@property --scene-tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7c7488;
+}
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root:is([data-theme="dark"], [data-theme="contrast"]) {
+  color-scheme: dark;
+}
+:root,
+.adventure-table,
+.adventure-overlays {
+  /* Surfaces, from the page up to what lies on top of everything. In the dark, higher is lighter. */
+  --surface-0: light-dark(#edece5, color-mix(in oklab, #101117, var(--scene-tint) 7%));
+  --surface-1: light-dark(#fcfaf4, color-mix(in oklab, #14151c, var(--scene-tint) 6%));
+  --surface-2: light-dark(#f0eee5, color-mix(in oklab, #20222c, var(--scene-tint) 9%));
+  --surface-3: light-dark(#e4e6d9, color-mix(in oklab, #2a2c37, var(--scene-tint) 9%));
+  --paper: light-dark(#fffdf7, color-mix(in oklab, #14151c, var(--scene-tint) 6%));
+  --well: light-dark(#ffffff, color-mix(in oklab, #0c0d12, var(--scene-tint) 4%));
+
+  /* Words. */
+  --text: light-dark(#263c32, #ece6d9);
+  --text-story: light-dark(#263c32, #ddd6c8);
+  --muted: light-dark(#52604f, #aaa59b);
+
+  /* Hairlines, and the edge of something that can be used. */
+  --line: light-dark(#d8dccf, color-mix(in oklab, #2a2c37, var(--scene-tint) 12%));
+  --line-strong: light-dark(#7d8b77, color-mix(in oklab, #7f8290, var(--scene-tint) 10%));
+
+  /* The main action, and where you are. */
+  --accent: light-dark(#365d48, #edbd72);
+  --accent-hover: light-dark(#284b39, #f6cf92);
+  --on-accent: light-dark(#fffdf7, #231a0a);
+  --gold: light-dark(#856125, #edbd72);
+  --focus: light-dark(#375eaa, #f4cf88);
+
+  /* What happened. Always beside a word or a sign, never alone. */
+  --good: light-dark(#2f6f55, #86d3a4);
+  --bad: light-dark(#a13d2b, #f2937b);
+  --warn: light-dark(#7d4f08, #e6c46a);
+  --info: light-dark(#2f5f8f, #97c1ee);
+  --on-status: light-dark(#fffdf7, #14151c);
+  --accent-soft: color-mix(in oklab, var(--surface-1), var(--accent) 12%);
+  --good-soft: color-mix(in oklab, var(--surface-1), var(--good) 13%);
+  --bad-soft: color-mix(in oklab, var(--surface-1), var(--bad) 13%);
+  --warn-soft: color-mix(in oklab, var(--surface-1), var(--warn) 13%);
+  --info-soft: color-mix(in oklab, var(--surface-1), var(--info) 13%);
+  --accent-line: color-mix(in oklab, var(--surface-1), var(--accent) 52%);
+  --good-line: color-mix(in oklab, var(--surface-1), var(--good) 52%);
+  --bad-line: color-mix(in oklab, var(--surface-1), var(--bad) 52%);
+  --warn-line: color-mix(in oklab, var(--surface-1), var(--warn) 52%);
+  --info-line: color-mix(in oklab, var(--surface-1), var(--info) 52%);
+
+  /* Eight colours for eight people. */
+  --hero-1: light-dark(#a14d25, #f0a37c);
+  --hero-2: light-dark(#1c6a80, #7fcbe0);
+  --hero-3: light-dark(#6b4aa8, #c3a8f2);
+  --hero-4: light-dark(#44702f, #a5d68a);
+  --hero-5: light-dark(#a0365f, #f3a1bf);
+  --hero-6: light-dark(#74600f, #dccb7c);
+  --hero-7: light-dark(#3a5aa6, #9fb9f6);
+  --hero-8: light-dark(#1d6e60, #7ed8c1);
+
+  /* The title bar. */
+  --bar: light-dark(#203d32, var(--surface-0));
+  --bar-active: light-dark(#38584a, var(--surface-3));
+  --bar-line: light-dark(#203d32, var(--line));
+  --on-bar: light-dark(#f3f1e5, #f3eee2);
+  --on-bar-gold: light-dark(#d9d6ad, #edbd72);
+  --on-bar-focus: #f4cf88;
+
+  /* Over a picture, whatever the theme: words, the shade under them, and the ground of a map. */
+  --on-picture: #f6efe0;
+  --shade: #0b0c14;
+  --board: #11151a;
+
+  /* Behind a dialog, and under what floats. In the dark a lighter surface does that work. */
+  --backdrop: light-dark(#17241fa6, #06070bc7);
+  --shadow: light-dark(#1b2c2426, #00000040);
+
+  /* Names from before this file. The first ten are the play screen's own and stay in use there. */
+  --bg: var(--surface-0);
+  --surface: var(--surface-1);
+  --border: var(--line);
+  --control-border: var(--line-strong);
+  --eyebrow: light-dark(#566845, #bdb6a6);
+  --table-paper: var(--paper);
+  --table-gold: var(--gold);
+  --danger: var(--bad);
+  --danger-hover: light-dark(#862f20, #f8ac98);
+  --warning: var(--warn);
+
+  accent-color: var(--accent);
+}
+@media screen {
+  :root[data-theme="contrast"],
+  :root[data-theme="contrast"] :is(.adventure-table, .adventure-overlays) {
+    --surface-0: #000000;
+    --surface-1: #080808;
+    --surface-2: #141414;
+    --surface-3: #262626;
+    --paper: #080808;
+    --well: #000000;
+    --text: #ffffff;
+    --text-story: #ffffff;
+    --muted: #eeeeee;
+    --line: #aaaaaa;
+    --line-strong: #ffffff;
+    --accent: #ffd983;
+    --accent-hover: #ffe9b5;
+    --on-accent: #000000;
+    --gold: #ffd983;
+    --focus: #7fe3ff;
+    --good: #9df5c0;
+    --bad: #ffb09c;
+    --warn: #ffe27a;
+    --info: #b5d8ff;
+    --on-status: #000000;
+    --accent-line: var(--accent);
+    --good-line: var(--good);
+    --bad-line: var(--bad);
+    --warn-line: var(--warn);
+    --info-line: var(--info);
+    --hero-1: #ffbe9c;
+    --hero-2: #9ce8fb;
+    --hero-3: #dcc8ff;
+    --hero-4: #bff0a5;
+    --hero-5: #ffbdd4;
+    --hero-6: #f5e591;
+    --hero-7: #bfd1ff;
+    --hero-8: #9df2dc;
+    --bar: #000000;
+    --bar-active: #333333;
+    --bar-line: #aaaaaa;
+    --on-bar: #ffffff;
+    --on-bar-gold: #ffd983;
+    --on-bar-focus: #7fe3ff;
+    --on-picture: #ffffff;
+    --shade: #000000;
+    --board: #000000;
+    --backdrop: #000000d9;
+    --shadow: #00000000;
+    --eyebrow: #ffffff;
+    --danger-hover: #ffd0c4;
+  }
+}
+/* Paper is white, whatever the screen was. */
+@media print {
+  :root:root:root {
+    color-scheme: light;
+  }
+}
+
+/* The hour passes slowly. */
+.adventure-table,
+.adventure-overlays {
+  transition: --scene-tint 2.5s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .adventure-table,
+  .adventure-overlays {
+    transition: none;
+  }
+}
