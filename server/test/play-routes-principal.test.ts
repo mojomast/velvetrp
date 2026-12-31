@@ -388,16 +388,22 @@ describe("the routes behind the play screen", () => {
     });
     const act = one("SELECT command_id id FROM turn_attempt_executions WHERE campaign_id=?", campaignId).id;
 
-    const merchantNpcId = one(
-      "SELECT npc_id id FROM campaign_npc_presence_v43 WHERE campaign_id=? AND state='present' LIMIT 1",
+    // Not everybody here can keep a shop, and who comes first in the table is chance: ask until somebody can.
+    const present = query<{ id: string }>(
+      "SELECT npc_id id FROM campaign_npc_presence_v43 WHERE campaign_id=? AND state='present' ORDER BY npc_id",
       campaignId,
-    ).id;
-    const opened = await ask(
-      PLAYER,
-      "POST",
-      `${campaign}/rooms/${sessionId}/actors/${hero.id}/freeform-shop-commands`,
-      { merchantNpcId },
     );
+    const answers = [];
+    for (const { id } of present)
+      answers.push({
+        merchantNpcId: id,
+        response: await ask(PLAYER, "POST", `${campaign}/rooms/${sessionId}/actors/${hero.id}/freeform-shop-commands`, {
+          merchantNpcId: id,
+        }),
+      });
+    const { merchantNpcId, response: opened } = answers.find(
+      ({ response }) => response.json().classification?.candidates !== undefined,
+    )!;
     const { shopId } = opened.json().classification.candidates[0];
 
     const repo = createRepository();
