@@ -152,7 +152,7 @@ test("a whole act with the keyboard only: write, choose, step through the gaps, 
   await page.keyboard.press("ArrowDown");
   await expect(list.getByRole("option", { selected: true })).toContainText("trip");
   await page.keyboard.press("Enter");
-  await reads(page, /^I (?:try to|move in to) trip \[Rennick Voss\]$/u);
+  await reads(page, /^I (?:try to|move in to) trip \[Rennick Voss\] $/u);
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => sent(page)).toMatchObject({ references: [{ section: "people", key: "Rennick Voss" }] });
   expect((await sent(page)).words).toMatch(/ trip Rennick Voss$/u);

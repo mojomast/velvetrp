@@ -10,6 +10,7 @@ import type {
 } from "@velvet/contracts";
 import { ApiError, getTacticalMap } from "../../../api";
 import { TacticalMapCanvas } from "./TacticalMapCanvas";
+import { useIntent } from "../play/intent/useIntent";
 import { CombatSpawnReview, type CombatRosterReader } from "./CombatSpawnReview";
 import { readCombatRoster, type CombatRoster } from "./combatRoster";
 import { readTacticalMap } from "./readTacticalMap";
@@ -315,6 +316,9 @@ function BoundTacticalMapPanel({
     }
   }, [accessReadOnly]);
 
+  /** Somebody else's token that was selected last; what can be done with them is offered under the map. */
+  const [inspected, setInspected] = useState<string | null>(null);
+  const intent = useIntent();
   async function select(destination: { x: number; y: number }) {
     if (!snapshot || busy.current || syncing.current || state !== "ready") return;
     const token = snapshot.projection.tokens.find(
@@ -325,6 +329,9 @@ function BoundTacticalMapPanel({
         destination.y < item.position.y + item.footprint.height,
     );
     setPreview(null);
+    const somebody = token && token.tokenId !== snapshot.controlledTokenId ? token.label : null;
+    setInspected(somebody);
+    if (somebody && intent.fill(intent.person(somebody))) return setSelection(`${somebody} is in your sentence now.`);
     setSelection(
       token
         ? `${token.label}: ${token.disposition}. ${token.tokenId === snapshot.controlledTokenId ? "Your controlled token." : "Inspection target only; selecting this token does not grant control or declare an attack."}`
@@ -606,6 +613,11 @@ function BoundTacticalMapPanel({
           <p role="status" aria-label="Map selection">
             {selection || "Select a token to inspect it, or an empty visible cell to preview movement."}
           </p>
+          {inspected && intent.ready && (
+            <button type="button" {...intent.bind(intent.person(inspected))}>
+              What to do about {inspected}
+            </button>
+          )}
           <details className="tactical-movement-details">
             <summary>Movement allowance and map revisions</summary>
             <p>

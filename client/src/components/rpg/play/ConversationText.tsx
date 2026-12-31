@@ -43,7 +43,13 @@ export function ConversationText({
   text: string;
   kind: "action" | "narration" | "dialogue" | "system";
 }) {
-  const seen = new Set<string>();
+  let said = "";
+  /** Only the first of each name becomes a button, so each part has to know what was said before it. */
+  const words = (part: string, key?: number) => {
+    const before = said;
+    said += `${part}\n`;
+    return <StoryWords text={part} before={before} key={key} />;
+  };
   return (
     <div className={`conversation-text text-${kind}`}>
       <span className="conversation-kind">{kind}</span>
@@ -57,18 +63,18 @@ export function ConversationText({
               .map((part, partIndex) =>
                 /^(?:"[^"\n]+"|“[^”\n]+”)$/u.test(part) ? (
                   <q className="conversation-dialogue" key={partIndex}>
-                    <StoryWords text={part.slice(1, -1)} seen={seen} />
+                    {words(part.slice(1, -1))}
                   </q>
                 ) : /^\*[^*]+\*$/u.test(part) ? (
                   <em className="conversation-action" key={partIndex}>
-                    <StoryWords text={part.slice(1, -1)} seen={seen} />
+                    {words(part.slice(1, -1))}
                   </em>
                 ) : /^\d*d\d+(?:\s*[+-]\s*\d+)?$/u.test(part) ? (
                   <code className="conversation-roll" title="Dice notation (text, not a new roll)" key={partIndex}>
                     {part}
                   </code>
                 ) : (
-                  <StoryWords text={part} seen={seen} key={partIndex} />
+                  words(part, partIndex)
                 ),
               )}
           </p>

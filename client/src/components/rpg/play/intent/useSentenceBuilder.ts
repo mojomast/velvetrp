@@ -4,6 +4,7 @@ import {
   cleanWords,
   EMPTY_SENTENCE,
   entriesOf,
+  HOLE,
   insertSpaced,
   insertStart,
   joinSentences,
@@ -264,14 +265,25 @@ export function useSentenceBuilder({
     redraw((value) => value + 1);
     goToInput();
   }
-  /** On to what is still open after this; without any, the caret stays for the player to go on. */
+  /** On to what is still open after this; without any, to where the player goes on writing. */
   function goOn(caret: number) {
     const next = openPieceFrom(live.sentence, caret);
-    if (next) openPiece(next.at);
-    else {
-      closeList();
-      goToInput();
+    if (next) return openPiece(next.at);
+    const { text } = live.sentence;
+    const quote = text.indexOf('""', caret);
+    if (quote >= 0) live.span = caretAt(quote + 1);
+    else if (caret < text.length) {
+      const glued = text.endsWith(HOLE);
+      live.span = caretAt(text.length);
+      if (glued) {
+        put(joinSentences(live.sentence, " "), caretAt(text.length + 1), true);
+        live.ownSpace = text.length + 1;
+      }
     }
+    live.placeCaret = true;
+    redraw((value) => value + 1);
+    closeList();
+    goToInput();
   }
   function putStart({ sentence: start, caret }: Start) {
     const at = live.span.end;

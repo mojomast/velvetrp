@@ -90,7 +90,11 @@ export function sheetPickables(sheet: PlaySheet): Pickable[] {
   });
   return [
     ...sheet.weapons.map((weapon) =>
-      from("weapon", weapon, joined(signed(weapon.attackBonus), weapon.inHand ? "in hand" : times(weapon.quantity))),
+      from(
+        "weapon",
+        weapon,
+        weapon.notNow ?? joined(signed(weapon.attackBonus), weapon.inHand ? "in hand" : times(weapon.quantity)),
+      ),
     ),
     ...(sheet.magic?.spells ?? []).map((spell) =>
       from("magic", spell, spell.notNow ?? (spell.level ? `level ${spell.level}` : "always ready")),
@@ -388,7 +392,9 @@ export function choicesFor(index: PickIndex, source: ListSource, query = ""): Ch
         ? own
         : source === "+" || source === "any"
           ? [...people, ...own, ...places]
-          : [...people, ...own, ...places].filter(({ kind }) => fitsWant(kind, source));
+          : [...people, ...own, ...places].filter(
+              ({ kind, can }) => fitsWant(kind, source) && (kind !== "feature" || can.includes("use")),
+            );
   const friendly = (item: Pickable) => Number(Boolean(item.actorId || item.detail === "travels with you"));
   const ordered =
     source === "friend"
@@ -547,10 +553,18 @@ export function storyNames(
 }
 
 export type StoryPart = string | (StoryName & { said: string });
-export function splitByNames(text: string, names: readonly StoryName[]): StoryPart[] {
-  if (!names.length) return [text];
+const patterns = new WeakMap<readonly StoryName[], RegExp>();
+function patternOf(names: readonly StoryName[]): RegExp {
+  const known = patterns.get(names);
+  if (known) return known;
   const escaped = names.map(({ words }) => words.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  patterns.set(names, pattern);
+  return pattern;
+}
+export function splitByNames(text: string, names: readonly StoryName[]): StoryPart[] {
+  if (!names.length || !text) return text ? [text] : [];
+  const pattern = patternOf(names);
   return text.split(pattern).flatMap((part, index): StoryPart[] => {
     if (index % 2 === 0) return part ? [part] : [];
     const name = names.find(({ words, exact }) =>

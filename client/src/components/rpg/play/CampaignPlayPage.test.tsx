@@ -286,13 +286,14 @@ describe("CampaignPlayPage", () => {
     expect(document.getElementById("table-map")).toBe(map);
     expect(map?.hidden).toBe(true);
     expect(screen.getByRole("log")).toBe(log);
-    expect(composer.textContent).toBe("I take a moment to look around. What stands out?");
+    // What is picked stands in the sentence, behind the words that are there.
+    expect(composer.textContent).toBe("I take a moment to look around. What stands out? Moonlit rope ");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send action" }));
     await waitFor(() => expect(client.streamAdventureTurn).toHaveBeenCalledOnce());
     expect(client.streamAdventureTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        declaration: "I take a moment to look around. What stands out?",
+        declaration: "I take a moment to look around. What stands out? Moonlit rope",
         sheetReferences: [{ section: "inventory", key: "item:rope" }],
       }),
       expect.any(Function),

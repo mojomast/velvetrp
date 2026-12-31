@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { splitByNames, type StoryName } from "./pickables";
 import { useIntentContext, type IntentContextValue } from "./useIntent";
 
@@ -34,18 +34,27 @@ export function PressableNames({
   );
 }
 
-/** A paragraph's plain words, with the names in them. `seen` holds the names this text has had already. */
-export function StoryWords({ text, seen }: { text: string; seen: Set<string> }) {
+/** Some of a text's plain words, with the names in them. `before` is what the text said up to here. */
+export function StoryWords({ text, before }: { text: string; before: string }) {
   const known = useContext(NamesContext);
+  const names = known?.names;
+  const parts = useMemo(() => {
+    if (!names) return [];
+    const seen = new Set(splitByNames(before, names).map((part) => (typeof part === "string" ? "" : part.target.name)));
+    return splitByNames(text, names).map((part) => {
+      if (typeof part === "string") return { said: part, target: null, first: false };
+      const first = !seen.has(part.target.name);
+      seen.add(part.target.name);
+      return { said: part.said, target: part.target, first };
+    });
+  }, [text, before, names]);
   if (!known) return <>{text}</>;
-  const { intent, names, stops } = known;
+  const { intent, stops } = known;
   return (
     <>
-      {splitByNames(text, names).map((part, index) => {
-        if (typeof part === "string") return part;
-        const first = !seen.has(part.target.name);
-        seen.add(part.target.name);
-        const { "aria-haspopup": popup, ...press } = intent.bind(part.target);
+      {parts.map(({ said, target, first }, index) => {
+        if (!target) return said;
+        const { "aria-haspopup": popup, ...press } = intent.bind(target);
         return first ? (
           <button
             type="button"
@@ -56,11 +65,11 @@ export function StoryWords({ text, seen }: { text: string; seen: Set<string> }) 
             {...press}
             tabIndex={stops ? 0 : -1}
           >
-            {part.said}
+            {said}
           </button>
         ) : (
           <span className="story-name" key={index} {...press} tabIndex={-1}>
-            {part.said}
+            {said}
           </span>
         );
       })}
