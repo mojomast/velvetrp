@@ -13,7 +13,11 @@ const DESKTOP = { width: 1440, height: 1000 };
 const LAPTOP = { width: 1280, height: 720 };
 const MOBILE = { width: 390, height: 844 };
 
-const canvasOf = (page: Page) => page.locator("canvas.tactical-map-canvas");
+/** The painted scene above the map is a canvas too, so the map is always asked for by name. */
+const MAP = "canvas.tactical-map-canvas";
+const canvasOf = (page: Page) => page.locator(MAP);
+/** The scene is painted beside the page after load; what is timed should not share the machine with it. */
+const scenePainted = (page: Page) => expect(page.locator('.scene-picture[data-ready="false"]')).toHaveCount(0);
 
 async function open(page: Page, query: string, renderer: "pixi" | "canvas2d" = "pixi") {
   await page.goto(`/map-fixture.html?${query}${renderer === "canvas2d" ? "&renderer=2d" : ""}`);
@@ -114,7 +118,7 @@ test.describe("tactical map renderer", () => {
     const errors = watchErrors(page);
     await open(page, "scene=combat");
     await settled(page);
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator(MAP)).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
@@ -180,7 +184,10 @@ test.describe("tactical map renderer", () => {
     const picture = await canvasOf(page).screenshot();
     const canvas = (await canvasOf(page).elementHandle())!;
     const context = await page.evaluateHandle(() =>
-      document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!,
+      document
+        .querySelector<HTMLCanvasElement>("canvas.tactical-map-canvas")!
+        .getContext("webgl2")!
+        .getExtension("WEBGL_lose_context")!,
     );
     await context.evaluate((extension) => extension.loseContext());
     await page.waitForTimeout(500);
@@ -199,10 +206,14 @@ test.describe("tactical map renderer", () => {
     await page.getByRole("button", { name: "Zoom in", exact: true }).click();
     const canvas = (await canvasOf(page).elementHandle())!;
     await page.evaluate(() =>
-      document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext(),
+      document
+        .querySelector<HTMLCanvasElement>("canvas.tactical-map-canvas")!
+        .getContext("webgl2")!
+        .getExtension("WEBGL_lose_context")!
+        .loseContext(),
     );
     await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d", { timeout: 10_000 });
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator(MAP)).toHaveCount(1);
     expect(await canvas.evaluate((element) => element.isConnected)).toBe(false);
     await expect(page.getByLabel("Map camera", { exact: true })).toContainText("Zoom: 125%.");
   });
@@ -219,7 +230,7 @@ test.describe("tactical map renderer", () => {
     await page.goto("/map-fixture.html?scene=terrains&theme=light");
     await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d");
     expect(blocked).toBeGreaterThan(0);
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator(MAP)).toHaveCount(1);
     await pinCanvas(page);
     const [floor] = await cellColours(page, [[0, 0]]);
     expect(floor).toContain("#b4a58e");
@@ -282,7 +293,9 @@ test.describe("tactical map renderer", () => {
     expect(await size()).toEqual(shown);
     await page.locator("main").evaluate((main: HTMLElement) => (main.hidden = false));
     await expect.poll(() => frames(page)).toBe(before + 1);
-    expect(await canvas.evaluate((element) => element === document.querySelector("canvas"))).toBe(true);
+    expect(await canvas.evaluate((element) => element === document.querySelector("canvas.tactical-map-canvas"))).toBe(
+      true,
+    );
     expect(await size()).toEqual(shown);
     expect((await canvasOf(page).screenshot()).equals(picture)).toBe(true);
   });
@@ -660,7 +673,7 @@ test.describe("a new preview and the Confirm bar", () => {
         await expectClear(page);
         expect((await mapPane(page)).scrolled).not.toEqual(before);
         await expect(page.getByRole("group", { name: "Tactical map controls", exact: true })).toBeFocused();
-        await expect(page.locator("canvas")).toHaveCount(1);
+        await expect(page.locator(MAP)).toHaveCount(1);
         // Neither a refresh nor a cancel moves the page back to it.
         await scrollMap(page, -30);
         const moved = (await mapPane(page)).scrolled;
@@ -849,6 +862,7 @@ test.describe("tactical map timing, 64x64 cells and 64 tokens", () => {
     test(`R-MAP-10 p95 draw over 200 pans is within 16 ms (${view})`, async ({ page }, testInfo) => {
       await timeDraws(page);
       await open(page, "scene=large");
+      await scenePainted(page);
       await settled(page);
       if (view === "whole map") {
         await page.getByRole("button", { name: "Fit map", exact: true }).click();
@@ -877,6 +891,7 @@ test.describe("tactical map timing, 64x64 cells and 64 tokens", () => {
   test("R-MAP-10 a full frame rebuild is within 150 ms", async ({ page }, testInfo) => {
     await timeDraws(page);
     await open(page, "scene=large");
+    await scenePainted(page);
     await settled(page);
     report(
       testInfo,

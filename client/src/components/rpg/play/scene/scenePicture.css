@@ -21,7 +21,8 @@
     opacity: 0;
   }
 }
-/* Firelight that breathes. Browsers stop it by themselves in a tab nobody looks at. */
+/* Firelight that breathes, a few steps at a time: every step repaints the picture. Browsers stop it by themselves in a
+   tab nobody looks at, and it holds still beside the map, which needs the machine for itself. */
 .scene-picture-flicker {
   position: absolute;
   left: 57%;
@@ -31,7 +32,11 @@
   margin: -70px 0 0 -95px;
   background: radial-gradient(closest-side, #ff9c4a3d, transparent);
   mix-blend-mode: screen;
-  animation: scene-picture-flicker 5.3s ease-in-out infinite;
+  animation: scene-picture-flicker 5.3s steps(4, end) infinite;
+}
+.adventure-table[data-view="map"] .scene-picture-flicker {
+  opacity: 0.6;
+  animation: none;
 }
 @media (max-width: 760px) {
   .scene-picture-flicker {

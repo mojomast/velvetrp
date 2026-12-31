@@ -207,7 +207,8 @@ describe("with what", () => {
       item(f.entry("dagger")[0]!),
       personReference(target.name),
     ]);
-    expect(fighting()).toBe(true);
+    // A lucky first blow may already have ended it, so what counts is that there was a fight.
+    expect(query("SELECT 1 FROM encounter WHERE status<>'preparing'")).toHaveLength(1);
     expect(f.inHand()).toEqual(["dagger"]);
     const turns = (
       await f.game.http(
