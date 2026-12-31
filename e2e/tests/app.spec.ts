@@ -2690,7 +2690,7 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   await page.getByRole("button", { name: "Field journal", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Present at stop/history" })).toBeVisible();
   await expect(page.getByText(`${npcName} - ${locationName}`, { exact: true })).toBeVisible();
-  await expect(page.getByText(/stopped and is read-only/)).toBeVisible();
+  await expect(page.getByText(/This game is paused/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^(?:Place|Move|Remove|Confirm remove)/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
     true,

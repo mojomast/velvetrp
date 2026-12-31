@@ -447,7 +447,24 @@ for (const device of [
         await expect(mapTab).toHaveAttribute("aria-selected", "true");
         await expect(livingMap).toBeVisible();
         await expect(camera).toHaveText(cameraBefore);
-        for (const name of ["Character", "Field journal"]) {
+        // The character sheet lies beside or over the story and never takes the table away.
+        const character = table
+          .getByRole("navigation", { name: "Play tools", exact: true })
+          .getByRole("button", { name: "Character", exact: true });
+        const sheet = page.locator("#table-sheet");
+        await character.focus();
+        await page.keyboard.press("Enter");
+        await expect(character).toHaveAttribute("aria-expanded", "true");
+        await expect(sheet.getByRole("button", { name: "Full sheet" })).toBeVisible();
+        await expect(table).toHaveJSProperty("inert", false);
+        await expect(composer).toBeVisible();
+        await noOverflow(page, true);
+        await page.keyboard.press("Escape");
+        await expect(character).toHaveAttribute("aria-expanded", "false");
+        await expect(character).toBeFocused();
+        await expect(camera).toHaveText(cameraBefore);
+        await expect(composer).toHaveText("I inspect the rain gate.");
+        for (const name of ["Field journal"]) {
           // Keep observing the mounted primary tools while the modal makes the table inert.
           const button = table
             .getByRole("navigation", { name: "Play tools", exact: true, includeHidden: true })

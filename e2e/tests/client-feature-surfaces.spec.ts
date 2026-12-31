@@ -166,6 +166,7 @@ async function openCharacterTools(page: Page): Promise<void> {
     .getByRole("navigation", { name: "Play tools", exact: true })
     .getByRole("button", { name: "Character", exact: true })
     .click();
+  await page.getByRole("button", { name: "Full sheet" }).click();
   await page.getByRole("button", { name: "Inventory & equipment" }).click();
   await expect(page.getByRole("heading", { name: "Resources", exact: true })).toBeVisible();
 }
