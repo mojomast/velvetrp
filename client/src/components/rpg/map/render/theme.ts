@@ -94,14 +94,14 @@ const DEFAULT_PALETTE: MapPalette = {
 
 const TERRAIN_AT_NIGHT: MapPalette["terrain"] = {
   unknown: { base: "#191b21", shade: "#13151a", highlight: "#272a32" },
-  floor: { base: "#6b6459", shade: "#565046", highlight: "#7b7366" },
-  wall: { base: "#343842", shade: "#252830", highlight: "#4a4f5b" },
-  door: { base: "#66472f", shade: "#4a3321", highlight: "#7f5b3d" },
-  water: { base: "#24506b", shade: "#1a3d54", highlight: "#3d708b" },
-  rubble: { base: "#534d46", shade: "#3d3833", highlight: "#696259" },
-  sand: { base: "#7d6d4c", shade: "#67593c", highlight: "#8f7f5e" },
-  grass: { base: "#435a3a", shade: "#32452b", highlight: "#57704b" },
-  stone: { base: "#5b5b5c", shade: "#464647", highlight: "#6e6e6f" },
+  floor: { base: "#4f4a47", shade: "#403b38", highlight: "#5b5552" },
+  wall: { base: "#262935", shade: "#1b1e26", highlight: "#373a49" },
+  door: { base: "#4b3526", shade: "#37261a", highlight: "#5e4331" },
+  water: { base: "#1b3b56", shade: "#132d43", highlight: "#2d536f" },
+  rubble: { base: "#3d3938", shade: "#2d2929", highlight: "#4e4947" },
+  sand: { base: "#5c513d", shade: "#4c4230", highlight: "#6a5e4b" },
+  grass: { base: "#32432e", shade: "#253322", highlight: "#40533c" },
+  stone: { base: "#43434a", shade: "#343439", highlight: "#515159" },
 };
 
 /** theme.test.ts holds the contrast ratios that any change to these values must keep. */
@@ -110,14 +110,14 @@ export const MAP_PALETTES: Readonly<Record<MapTheme, MapPalette>> = {
   // The same map by lamplight, for a dark page: every ground lies lower, what glows is a little stronger.
   night: {
     ...DEFAULT_PALETTE,
-    explored: "#1f2229",
+    explored: "#1b1c21",
     exploredHatch: { color: "#7d8592", alpha: 0.16 },
     terrain: TERRAIN_AT_NIGHT,
     wallLitEdge: { color: "#7e8593", alpha: 0.7 },
     grid: { color: "#ffffff", alpha: 0.1 },
-    glow: { color: "#ffc877", alpha: 0.16, edgeDim: 0.12 },
+    glow: { color: "#ffc877", alpha: 0.12, edgeDim: 0.12 },
     // Fainter ground and brighter lines: on dark ground the black casing no longer helps them.
-    reachableFill: { color: "#53c987", alpha: 0.16 },
+    reachableFill: { color: "#53c987", alpha: 0.1 },
     reachableOutline: "#6fdc9f",
     tokenRing: { friendly: "#74c6f9", neutral: "#e6bb61", hostile: "#ff9a93" },
     path: "#edbd72",

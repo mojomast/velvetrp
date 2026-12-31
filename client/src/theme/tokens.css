@@ -10,7 +10,7 @@
 @property --scene-tint {
   syntax: "<color>";
   inherits: true;
-  initial-value: #7c7488;
+  initial-value: #8c7a6c;
 }
 :root {
   color-scheme: light dark;
@@ -27,22 +27,23 @@
 :root,
 .adventure-table,
 .adventure-overlays {
-  /* Surfaces, from the page up to what lies on top of everything. In the dark, higher is lighter. */
-  --surface-0: light-dark(#edece5, color-mix(in oklab, #101117, var(--scene-tint) 7%));
-  --surface-1: light-dark(#fcfaf4, color-mix(in oklab, #14151c, var(--scene-tint) 6%));
-  --surface-2: light-dark(#f0eee5, color-mix(in oklab, #20222c, var(--scene-tint) 9%));
-  --surface-3: light-dark(#e4e6d9, color-mix(in oklab, #2a2c37, var(--scene-tint) 9%));
-  --paper: light-dark(#fffdf7, color-mix(in oklab, #14151c, var(--scene-tint) 6%));
-  --well: light-dark(#ffffff, color-mix(in oklab, #0c0d12, var(--scene-tint) 4%));
+  /* Surfaces, from the page up to what lies on top of everything. In the dark, higher is lighter, by a step the eye
+     can see without a line. The inks are neutral and a little warm; only the hour gives them a colour. */
+  --surface-0: light-dark(#edece5, color-mix(in oklab, #0e0d0f, var(--scene-tint) 8%));
+  --surface-1: light-dark(#fcfaf4, color-mix(in oklab, #1a191c, var(--scene-tint) 9%));
+  --surface-2: light-dark(#f0eee5, color-mix(in oklab, #28262a, var(--scene-tint) 9%));
+  --surface-3: light-dark(#e4e6d9, color-mix(in oklab, #333035, var(--scene-tint) 9%));
+  --paper: light-dark(#fffdf7, color-mix(in oklab, #141316, var(--scene-tint) 8%));
+  --well: light-dark(#ffffff, color-mix(in oklab, #0b0a0c, var(--scene-tint) 4%));
 
   /* Words. */
   --text: light-dark(#263c32, #ece6d9);
   --text-story: light-dark(#263c32, #ddd6c8);
-  --muted: light-dark(#52604f, #aaa59b);
+  --muted: light-dark(#52604f, #b0aba0);
 
   /* Hairlines, and the edge of something that can be used. */
-  --line: light-dark(#d8dccf, color-mix(in oklab, #2a2c37, var(--scene-tint) 12%));
-  --line-strong: light-dark(#75836f, color-mix(in oklab, #7f8290, var(--scene-tint) 10%));
+  --line: light-dark(#d8dccf, color-mix(in oklab, #343137, var(--scene-tint) 12%));
+  --line-strong: light-dark(#75836f, color-mix(in oklab, #8a868c, var(--scene-tint) 10%));
 
   /* The main action, and where you are. */
   --accent: light-dark(#365d48, #edbd72);
@@ -56,7 +57,7 @@
   --bad: light-dark(#a13d2b, #f2937b);
   --warn: light-dark(#7d4f08, #e6c46a);
   --info: light-dark(#2f5f8f, #97c1ee);
-  --on-status: light-dark(#fffdf7, #14151c);
+  --on-status: light-dark(#fffdf7, #161417);
   --accent-soft: color-mix(in oklab, var(--surface-1), var(--accent) 12%);
   --good-soft: color-mix(in oklab, var(--surface-1), var(--good) 13%);
   --bad-soft: color-mix(in oklab, var(--surface-1), var(--bad) 13%);

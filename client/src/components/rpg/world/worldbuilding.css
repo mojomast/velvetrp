@@ -2,6 +2,7 @@
   margin-block: 1rem 1.5rem;
   padding: 1rem;
   border: 1px solid var(--border);
+  background: var(--surface-1);
   border-radius: 12px;
 }
 .worldbuilding-context p {
