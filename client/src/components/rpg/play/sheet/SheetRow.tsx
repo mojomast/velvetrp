@@ -53,7 +53,10 @@ export function SheetIntents({
   const intent = useIntent();
   const { setOpen, onWritten } = useContext(OpenRowContext);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.scrollIntoView?.({ block: "nearest" }), []);
+  // In braces: newer browsers answer with a promise, which is no way to clean up an effect.
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   const options = target ? intent.intentsFor(target) : [];
   return (
     <div ref={ref} id={id} className="sheet-open" role="group" aria-label={`About ${name}`}>
@@ -113,9 +116,10 @@ export function usePressable(id: string, target?: IntentTarget) {
       onDragStart: bound?.onDragStart,
       "data-fits": bound?.["data-fits"],
       onClick: () => {
-        if (target && intent.fill(target)) {
+        if (target && intent.fits(target)) {
           setOpen(null);
           onWritten();
+          intent.fill(target);
         } else setOpen(open === id ? null : id);
       },
     },

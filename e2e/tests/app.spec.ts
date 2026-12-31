@@ -3090,7 +3090,13 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
 
   const composer = page.getByLabel("What do you do?");
   await composer.fill("Consult my character sheet before I investigate: ");
-  await page.getByRole("button", { name: "Character", exact: true }).click();
+  const paper = page.getByRole("region", { name: "Character sheet" });
+  /** The older drawer stands behind the sheet beside the story. */
+  const openFullSheet = async () => {
+    if (!(await paper.isVisible())) await page.getByRole("button", { name: "Character", exact: true }).click();
+    await paper.getByRole("button", { name: "Full sheet" }).click();
+  };
+  await openFullSheet();
   const sheet = page.getByRole("dialog", { name: `${playerName}'s character sheet` });
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveAttribute("aria-modal", "true");
@@ -3125,7 +3131,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await composer.scrollIntoViewIfNeeded();
   await audit("play-mobile", ".adventure-table");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  await page.getByRole("button", { name: "Character", exact: true }).click();
+  await openFullSheet();
   await expect(sheet).toBeVisible();
   await audit("sheet-mobile", ".sheet-context-drawer");
   await sheet.getByRole("searchbox").fill("Might");
@@ -3136,6 +3142,8 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await expect(might).toHaveAttribute("aria-pressed", "false");
   await might.press("Enter");
   await expect(might).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(paper.getByRole("button", { name: "Full sheet" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Character", exact: true })).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -3148,7 +3156,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
       .getByRole("dialog", { name: "Campaign workbench" })
       .getByRole("button", { name: "Close", exact: true })
       .click();
-    await page.getByRole("button", { name: "Character", exact: true }).click();
+    await openFullSheet();
     await audit(`sheet-${theme}`, ".sheet-context-drawer");
     await sheet.getByRole("button", { name: "Back to draft (3)" }).click();
     await audit(`play-${theme}`, ".adventure-table");

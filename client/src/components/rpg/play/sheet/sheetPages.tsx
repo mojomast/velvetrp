@@ -321,7 +321,7 @@ export function MagicPage({ magic }: { magic: NonNullable<PlaySheet["magic"]> })
             {spells.length > 0 ? (
               <SheetRows rows={spellRows(spells)} />
             ) : (
-              <p className="sheet-plain">No spell of this level yet. A lower one can be cast with more force.</p>
+              <p className="sheet-plain">You know no spell of this level yet.</p>
             )}
           </SheetSection>
         );

@@ -98,6 +98,13 @@
     scroll-padding-top: 44px;
   }
 }
+/* Beside the story; where it lies over the story, the story must not show through. */
+@media (min-width: 1200px) {
+  .scene-strip:not([data-folded="true"]) ~ .table-layout .table-sheet {
+    -webkit-mask-image: linear-gradient(transparent 14px, #000 42px);
+    mask-image: linear-gradient(transparent 14px, #000 42px);
+  }
+}
 .scene-strip-words {
   position: absolute;
   inset: 0;

@@ -257,8 +257,7 @@
 }
 
 .adventure-table .character-sheet .sheet-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
   align-items: center;
   gap: 12px;
   width: calc(100% + 20px);
@@ -274,6 +273,7 @@
   background: color-mix(in oklab, var(--surface-1), var(--hero) 17%);
 }
 .sheet-words {
+  flex: 1;
   display: grid;
   min-width: 0;
 }

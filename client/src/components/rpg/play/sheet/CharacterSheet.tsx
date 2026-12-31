@@ -236,6 +236,13 @@ function Paper({
     if (openRow && !ref.current?.querySelector('[data-step][aria-expanded="true"]')) setOpen(null);
   }, [sheet, openRow]);
 
+  function written() {
+    keep(WRITTEN_KEY, "true");
+    // On a very low screen the input may lie below the window; then the sheet gives way to it first.
+    const input = document.getElementById("table-action")?.getBoundingClientRect();
+    if (input?.height && input.top > window.innerHeight - 44 && window.matchMedia?.("(max-width: 1199px)").matches)
+      onClose();
+  }
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
     if (event.key === "Escape") {
@@ -278,7 +285,7 @@ function Paper({
   }
 
   return (
-    <OpenRowContext.Provider value={{ open: openRow, setOpen, marks, onWritten: () => keep(WRITTEN_KEY, "true") }}>
+    <OpenRowContext.Provider value={{ open: openRow, setOpen, marks, onWritten: written }}>
       <div ref={ref} className="character-sheet" style={style} onKeyDown={keys}>
         <header className="sheet-head">
           <span className="sheet-token" aria-hidden="true">
@@ -299,7 +306,7 @@ function Paper({
                 mark: keyOf(condition),
                 name: condition.name.charAt(0).toUpperCase() + condition.name.slice(1),
                 target: condition,
-                line: `Harder: ${condition.harder.charAt(0).toLowerCase()}${condition.harder.slice(1)}`,
+                line: `Harder: ${condition.harder.replace(/^Every/u, "every")}`,
               }))}
             />
           </div>

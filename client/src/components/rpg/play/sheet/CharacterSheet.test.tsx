@@ -39,6 +39,20 @@ it("opens one row at a time and writes the sentence that is chosen", () => {
   expect(screen.queryByRole("group", { name: "About Shortsword" })).toBeNull();
 });
 
+it("survives a browser that answers scrolling with a promise", () => {
+  const scroll = vi.fn(() => Promise.resolve());
+  Object.assign(Element.prototype, { scrollIntoView: scroll });
+  try {
+    show();
+    fireEvent.click(row(/^Shortsword/));
+    fireEvent.click(row(/^Shortsword/));
+    expect(scroll).toHaveBeenCalled();
+    expect(row(/^Shortsword/)).toBeTruthy();
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
+});
+
 it("writes nothing while a turn is being told", () => {
   const { words } = show(THIEF_SHEET, false);
   fireEvent.click(row(/^Shortsword/));
