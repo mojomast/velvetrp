@@ -331,6 +331,9 @@
   user-select: text;
   -webkit-user-select: text;
 }
+.adventure-table .story-name:hover:not(:disabled) {
+  background: none;
+}
 .story-name:is(:hover, :focus-visible) {
   text-decoration: underline;
   text-decoration-color: var(--line-strong);

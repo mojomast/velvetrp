@@ -209,6 +209,15 @@ test("the row aims a spell, and one that reaches nobody loses its aim", async ({
   await expect(page.locator(".known-line")).toContainText("1 of 2 level 1 slots left");
 });
 
+test("the words go on behind the last gap, wherever it stood", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Use a thing" }).click();
+  await page.keyboard.type("heal");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("before he looks");
+  await reads(page, /^I (?:use my \[Healing potion\]|take out my \[Healing potion\] and use it) before he looks$/u);
+});
+
 test("drops a thing where the pointer is, and moves a piece inside the sentence", async ({ page }) => {
   await open(page);
   await input(page).click();

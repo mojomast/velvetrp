@@ -4,7 +4,6 @@ import {
   cleanWords,
   EMPTY_SENTENCE,
   entriesOf,
-  HOLE,
   insertSpaced,
   insertStart,
   joinSentences,
@@ -265,6 +264,14 @@ export function useSentenceBuilder({
     redraw((value) => value + 1);
     goToInput();
   }
+  /** Behind everything, with a space, so that the next word can follow at once. */
+  function restAtEnd() {
+    const { text } = live.sentence;
+    const spaced = !text || /\s$/u.test(text);
+    if (!spaced) put(joinSentences(live.sentence, " "), caretAt(text.length + 1), true);
+    else live.span = caretAt(text.length);
+    if (!spaced) live.ownSpace = text.length + 1;
+  }
   /** On to what is still open after this; without any, to where the player goes on writing. */
   function goOn(caret: number) {
     const next = openPieceFrom(live.sentence, caret);
@@ -272,14 +279,7 @@ export function useSentenceBuilder({
     const { text } = live.sentence;
     const quote = text.indexOf('""', caret);
     if (quote >= 0) live.span = caretAt(quote + 1);
-    else if (caret < text.length) {
-      const glued = text.endsWith(HOLE);
-      live.span = caretAt(text.length);
-      if (glued) {
-        put(joinSentences(live.sentence, " "), caretAt(text.length + 1), true);
-        live.ownSpace = text.length + 1;
-      }
-    }
+    else restAtEnd();
     live.placeCaret = true;
     redraw((value) => value + 1);
     closeList();
@@ -299,6 +299,7 @@ export function useSentenceBuilder({
     setSaid(`Written: ${wordsOf(sliceSentence(placed.sentence, placed.from, placed.end)).trim()}`);
     if (open && open.at >= placed.from) openPiece(open.at);
     else {
+      if (goTo === placed.sentence.text.length) restAtEnd();
       closeList();
       goToInput();
     }
@@ -327,17 +328,10 @@ export function useSentenceBuilder({
     let next = spliceSentence(live.sentence, { start: at, end: at + 1 }, insert);
     const after = at + insert.text.length;
     if ("target" in choice) next = withoutAim(next, after, choice.target);
-    let caret = after;
-    let ownSpace: number | null = null;
-    if (after === next.text.length) {
-      next = joinSentences(next, " ");
-      ownSpace = caret = after + 1;
-    }
-    if (!change(next, caretAt(caret), "edit")) return;
-    live.ownSpace = ownSpace;
+    if (!change(next, caretAt(after), "edit")) return;
     setSaid(`${choice.label}${"target" in choice ? `, ${kindWords(choice.target.kind)}` : ""}.`);
     live.anchor = null;
-    goOn(caret);
+    goOn(after);
   }
   function choose(choice: Choice | undefined) {
     if (!list || !choice) return;
