@@ -216,7 +216,7 @@ test.describe("tactical map renderer", () => {
       return route.abort();
     });
     // Not through open(): WebGL2 is available here, and only the chunk is missing.
-    await page.goto("/map-fixture.html?scene=terrains");
+    await page.goto("/map-fixture.html?scene=terrains&theme=light");
     await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d");
     expect(blocked).toBeGreaterThan(0);
     await expect(page.locator("canvas")).toHaveCount(1);
@@ -307,10 +307,11 @@ test.describe("tactical map renderer", () => {
   });
 
   for (const [renderer, theme, background] of [
-    ["pixi", "default", "#11151a"],
+    ["pixi", "light", "#11151a"],
+    ["pixi", "dark", "#11151a"],
     ["pixi", "contrast", "#000000"],
-    // The fallback keeps the original look, whose background does not change with the theme.
-    ["canvas2d", "default", "#11151a"],
+    // The fallback keeps the original look. On a dark page the stylesheet turns the whole canvas down.
+    ["canvas2d", "light", "#11151a"],
     ["canvas2d", "contrast", "#11151a"],
   ] as const) {
     test(`R-MAP-01 absent cells are exactly the background (${renderer}, ${theme})`, async ({ page }) => {
