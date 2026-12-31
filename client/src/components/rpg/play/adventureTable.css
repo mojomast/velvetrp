@@ -552,6 +552,8 @@
     background: color-mix(in srgb, var(--backdrop) 55%, transparent);
   }
   .table-sheet {
+    position: relative;
+    z-index: 1;
     width: min(420px, 100%);
     box-shadow: 8px 0 30px var(--shadow);
   }
