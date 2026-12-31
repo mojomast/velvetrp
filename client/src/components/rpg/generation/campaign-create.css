@@ -30,7 +30,7 @@
 .campaign-wizard-progress {
   overflow-x: auto;
   margin-block: 1rem 1.5rem;
-  border-block: 1px solid var(--border, #675a48);
+  border-block: 1px solid var(--border);
 }
 .campaign-wizard-progress ol {
   display: flex;
@@ -63,7 +63,7 @@
 .campaign-wizard-progress button[aria-current="step"] {
   opacity: 1;
   font-weight: 750;
-  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+  background: var(--surface-2);
 }
 .campaign-wizard-progress button:disabled {
   opacity: 0.32;
@@ -71,7 +71,7 @@
 .campaign-create-page details {
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
 }
 .campaign-create-page summary {
@@ -92,7 +92,7 @@
   display: flex;
   gap: 0.75rem;
   padding: 1rem;
-  border-bottom: 1px solid var(--border, #675a48);
+  border-bottom: 1px solid var(--border);
   align-items: start;
 }
 .campaign-create-page .campaign-generation-artifact span {
@@ -156,8 +156,8 @@
 .campaign-foundation-facts div,
 .campaign-review-facts div {
   padding: 0.9rem;
-  border-left: 3px solid var(--border, #675a48);
-  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  border-left: 3px solid var(--border);
+  background: var(--surface-2);
 }
 .campaign-foundation-facts dt,
 .campaign-review-facts dt {
@@ -172,7 +172,7 @@
 .campaign-empty-candidate {
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-left: 5px solid currentColor;
   border-radius: 0.5rem;
 }
@@ -186,7 +186,7 @@
   gap: 0.6rem;
   align-items: start;
   padding: 0.75rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.4rem;
 }
 .campaign-expansion-list small {
@@ -194,7 +194,7 @@
 }
 .campaign-generation-artifacts > section {
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
 }
 .campaign-generation-artifacts > section > h4 {
@@ -204,7 +204,7 @@
 }
 .campaign-empty-section {
   padding: 0.75rem;
-  border: 1px dashed var(--border, #675a48);
+  border: 1px dashed var(--border);
   color: var(--muted);
 }
 .campaign-next-grid {
@@ -215,12 +215,12 @@
 .campaign-next-grid > section,
 .campaign-delivery {
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
 }
 .campaign-delivery article {
   padding-block: 0.8rem;
-  border-top: 1px solid var(--border, #675a48);
+  border-top: 1px solid var(--border);
 }
 .campaign-delivery small {
   display: block;
@@ -229,7 +229,7 @@
 .campaign-hydration-choice {
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
 }
 .campaign-hydration-choice label {
@@ -245,7 +245,7 @@
   max-width: 68rem;
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-left: 5px solid currentColor;
   border-radius: 0.6rem;
 }
@@ -263,7 +263,7 @@
   display: grid;
   gap: 0.3rem;
   padding: 0.75rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.4rem;
   opacity: 0.62;
 }
@@ -274,7 +274,7 @@
 }
 .campaign-hydration-progress li[data-status="applied"] {
   opacity: 1;
-  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  background: var(--surface-2);
 }
 .campaign-hydration-coverage {
   font-weight: 650;
@@ -283,7 +283,7 @@
   max-width: 68rem;
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
 }
 @media (max-width: 40rem) {
@@ -301,7 +301,7 @@
 .campaign-create-flow .campaign-starting-location {
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--border, #554b40);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 .campaign-create-flow .campaign-starting-location-choice,
@@ -333,8 +333,8 @@
 .campaign-create-inline-settings {
   margin-top: 0.75rem;
   padding: 0.9rem;
-  border: 1px solid var(--border, #675a48);
-  border-left: 4px solid var(--accent, #d3b478);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
   border-radius: 0.6rem;
 }
 .campaign-create-inline-settings .prompt-settings {

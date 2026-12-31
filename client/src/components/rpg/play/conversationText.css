@@ -1,5 +1,5 @@
 .campaign-conversation .conversation-speaker {
-  color: light-dark(var(--speaker-color-light, var(--text)), var(--speaker-color, var(--text)));
+  color: var(--speaker-color, var(--text));
 }
 .conversation-text {
   line-height: 1.7;

@@ -2,7 +2,7 @@ import type { TacticalMapPoint, TacticalMapProjection } from "../models";
 
 export type RendererKind = "pixi" | "canvas2d";
 export type RendererState = "pending" | RendererKind;
-export type MapTheme = "default" | "contrast";
+export type MapTheme = "default" | "night" | "contrast";
 export type Terrain = TacticalMapProjection["tiles"][number]["terrain"];
 export type Disposition = TacticalMapProjection["tokens"][number]["disposition"];
 

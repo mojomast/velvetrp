@@ -1,7 +1,7 @@
 .worldbuilding-context {
   margin-block: 1rem 1.5rem;
   padding: 1rem;
-  border: 1px solid var(--border, #554b40);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 .worldbuilding-context p {
@@ -33,9 +33,9 @@
 .campaign-starting-location {
   margin-block: 1rem 1.5rem;
   padding: 1rem;
-  border: 1px solid var(--border, #554b40);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--surface, #171411) 92%, #8d6f3e);
+  background: var(--surface-1);
 }
 .campaign-starting-location h4 {
   margin-top: 0;

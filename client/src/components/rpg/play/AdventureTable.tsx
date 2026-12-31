@@ -4,6 +4,7 @@ import { atlasToolLabels, type AtlasTool } from "./PlaySurface";
 import { WorkbenchPreferencesDialog } from "./CommandCenter";
 import { SceneStrip } from "./SceneStrip";
 import type { CampaignWorkbenchPreferences } from "./campaignWorkbenchPreferences";
+import { ThemeButton } from "../../../theme/ThemeControls";
 import "./adventureTable.css";
 
 export type AdventureTableView = "story" | "map";
@@ -265,6 +266,7 @@ export function AdventureTable({
                 </button>
               );
             })}
+          <ThemeButton />
           <button
             ref={menuButtonRef}
             type="button"

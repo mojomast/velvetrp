@@ -18,7 +18,7 @@
 :root[data-theme="light"] {
   color-scheme: light;
 }
-:root:is([data-theme="dark"], [data-theme="contrast"]) {
+:root[data-theme="dark"] {
   color-scheme: dark;
 }
 :root,
@@ -106,62 +106,71 @@
 
   accent-color: var(--accent);
 }
+:root:root {
+  background: var(--surface-0);
+  scrollbar-color: var(--line-strong) transparent;
+}
+::selection {
+  color: var(--text);
+  background: color-mix(in oklab, var(--surface-1), var(--accent) 38%);
+}
 @media screen {
-  :root[data-theme="contrast"],
-  :root[data-theme="contrast"] :is(.adventure-table, .adventure-overlays) {
-    --surface-0: #000000;
-    --surface-1: #080808;
-    --surface-2: #141414;
-    --surface-3: #262626;
-    --paper: #080808;
-    --well: #000000;
-    --text: #ffffff;
-    --text-story: #ffffff;
-    --muted: #eeeeee;
-    --line: #aaaaaa;
-    --line-strong: #ffffff;
-    --accent: #ffd983;
-    --accent-hover: #ffe9b5;
-    --on-accent: #000000;
-    --gold: #ffd983;
-    --focus: #7fe3ff;
-    --good: #9df5c0;
-    --bad: #ffb09c;
-    --warn: #ffe27a;
-    --info: #b5d8ff;
-    --on-status: #000000;
+  :root[data-contrast="more"],
+  :root[data-contrast="more"] :is(.adventure-table, .adventure-overlays) {
+    --surface-0: light-dark(#ffffff, #000000);
+    --surface-1: light-dark(#ffffff, #080808);
+    --surface-2: light-dark(#f1f1ec, #141414);
+    --surface-3: light-dark(#e2e2da, #262626);
+    --paper: light-dark(#ffffff, #080808);
+    --well: light-dark(#ffffff, #000000);
+    --text: light-dark(#000000, #ffffff);
+    --text-story: light-dark(#000000, #ffffff);
+    --muted: light-dark(#222222, #eeeeee);
+    --line: light-dark(#5c5c5c, #aaaaaa);
+    --line-strong: light-dark(#000000, #ffffff);
+    --accent: light-dark(#0c3d25, #ffd983);
+    --accent-hover: light-dark(#000000, #ffe9b5);
+    --on-accent: light-dark(#ffffff, #000000);
+    --gold: light-dark(#583a00, #ffd983);
+    --focus: light-dark(#0032c8, #7fe3ff);
+    --good: light-dark(#00461f, #9df5c0);
+    --bad: light-dark(#860d00, #ffb09c);
+    --warn: light-dark(#543200, #ffe27a);
+    --info: light-dark(#003a73, #b5d8ff);
+    --on-status: light-dark(#ffffff, #000000);
     --accent-line: var(--accent);
     --good-line: var(--good);
     --bad-line: var(--bad);
     --warn-line: var(--warn);
     --info-line: var(--info);
-    --hero-1: #ffbe9c;
-    --hero-2: #9ce8fb;
-    --hero-3: #dcc8ff;
-    --hero-4: #bff0a5;
-    --hero-5: #ffbdd4;
-    --hero-6: #f5e591;
-    --hero-7: #bfd1ff;
-    --hero-8: #9df2dc;
-    --bar: #000000;
-    --bar-active: #333333;
-    --bar-line: #aaaaaa;
-    --on-bar: #ffffff;
-    --on-bar-gold: #ffd983;
-    --on-bar-focus: #7fe3ff;
+    --hero-1: light-dark(#742900, #ffbe9c);
+    --hero-2: light-dark(#00405a, #9ce8fb);
+    --hero-3: light-dark(#43208a, #dcc8ff);
+    --hero-4: light-dark(#1e4a08, #bff0a5);
+    --hero-5: light-dark(#7d0b3c, #ffbdd4);
+    --hero-6: light-dark(#4b3c00, #f5e591);
+    --hero-7: light-dark(#133a90, #bfd1ff);
+    --hero-8: light-dark(#00483c, #9df2dc);
+    --bar: light-dark(#ffffff, #000000);
+    --bar-active: light-dark(#dcdcd4, #333333);
+    --bar-line: light-dark(#000000, #aaaaaa);
+    --on-bar: light-dark(#000000, #ffffff);
+    --on-bar-gold: light-dark(#0c3d25, #ffd983);
+    --on-bar-focus: light-dark(#0032c8, #7fe3ff);
     --on-picture: #ffffff;
     --shade: #000000;
     --board: #000000;
-    --backdrop: #000000d9;
+    --backdrop: light-dark(#00000099, #000000d9);
     --shadow: #00000000;
-    --eyebrow: #ffffff;
-    --danger-hover: #ffd0c4;
+    --eyebrow: light-dark(#000000, #ffffff);
+    --danger-hover: light-dark(#5c0900, #ffd0c4);
   }
 }
 /* Paper is white, whatever the screen was. */
 @media print {
   :root:root:root {
     color-scheme: light;
+    background: none;
   }
 }
 
