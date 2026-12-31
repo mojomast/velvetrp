@@ -116,6 +116,8 @@ const itemSell = z
     npcId: resourceIdSchema.nullable(),
   })
   .strict();
+/** The acting character takes a carried weapon in hand and puts away what was there. Only the server adds it. */
+const itemWield = z.object({ kind: z.literal("item.wield"), itemId: resourceIdSchema }).strict();
 const itemGain = z
   .object({ kind: z.literal("item.gain"), label: text(80), quantity: z.number().int().min(1).max(5) })
   .strict();
@@ -415,6 +417,7 @@ export const worldEffectSchema = z.discriminatedUnion("kind", [
   planChange,
   fightStunt,
   npcFate,
+  itemWield,
   fightJoin,
   fightLeave,
   fightGoal,

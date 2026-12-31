@@ -5,7 +5,7 @@
 .turn-changes p {
   margin: 0 0 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .turn-changes ul {
   display: flex;

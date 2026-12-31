@@ -63,6 +63,7 @@ import {
   deriveConfirmationPolicy,
   requiresConfirmationFor,
 } from "../../agent/confirmationPolicy.js";
+import { resolveFurtherReference } from "../worldState/pickable.js";
 import { afterHoursPurchase } from "../worldState/nightWorld.js";
 import { readConsumeCandidateHealing } from "../adventureInventoryRepo.js";
 import { boundAdventureQuestReceipts } from "../quest/adventureQuestBinding.js";
@@ -727,7 +728,7 @@ export function createAdventureTurnWriteRepository(
           );
           sheetContext = sheetContextSchema.parse(
             input.sheetReferences.map((reference) => {
-              const entry = entries.get(sheetReferenceKey(reference));
+              const entry = entries.get(sheetReferenceKey(reference)) ?? resolveFurtherReference(db, input, reference);
               if (!entry) throw new AdventureTurnStaleError("a selected sheet reference is no longer available");
               return entry;
             }),

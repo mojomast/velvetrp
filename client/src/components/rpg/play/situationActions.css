@@ -2,7 +2,7 @@
   display: grid;
   gap: 0.4rem;
   padding: 0.5rem 0.65rem;
-  border: 1px solid #73664a;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
 .situation-actions-heading {
@@ -24,11 +24,11 @@
 .situation-count {
   min-width: 20px;
   padding: 1px 6px;
-  border: 1px solid #73664a;
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   color: var(--muted);
   font:
-    700 10px/1.6 ui-monospace,
+    700 14px/1.6 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -37,7 +37,7 @@
 .situation-toggle {
   min-height: 28px;
   padding: 2px 9px;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
 }
 .situation-action-buttons {
   display: flex;

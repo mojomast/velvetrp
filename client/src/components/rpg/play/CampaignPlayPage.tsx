@@ -77,6 +77,7 @@ import { TableComposer } from "./TableComposer";
 import { TableCompanion } from "./TableCompanion";
 import { TableNotice, useLasting, type TableNoticeItem } from "./TableNotice";
 import { heroHues, HeroHuesContext } from "./heroColors";
+import { StoryLight } from "../../../theme/ThemeControls";
 import { inPlayerWords, tableStatus } from "./playWords";
 import { sharedReceipts } from "./turnReceipts";
 import { useSceneImage } from "./scene/useSceneImage";
@@ -2603,6 +2604,7 @@ export function CampaignPlayPage({
     };
     return (
       <HeroHuesContext.Provider value={heroHues(actorNames.keys())}>
+        <StoryLight phase={time?.phase} settled={phase === "idle" || phase === "terminal"} />
         <AdventureTable
           headingRef={headingRef}
           campaignName={identity?.id === campaignId ? identity.name : "Adventure room"}

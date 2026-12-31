@@ -50,7 +50,14 @@ export type ActorScopedInventoryCommand =
       expectedRevision: number;
       idempotencyKey: string;
     }
-  | { kind: "unequip"; slot: string; expectedRevision: number; idempotencyKey: string }
+  | {
+      kind: "unequip";
+      slot: string;
+      /** Which of the things in that slot, when both hands are full. */
+      entryId?: string | undefined;
+      expectedRevision: number;
+      idempotencyKey: string;
+    }
   | {
       kind: "consume" | "drop";
       entryId: string;
@@ -376,9 +383,15 @@ export function createInventoryRepository(
         } else if (command.type === "unequip_inventory_item") {
           const equipped = db
             .prepare(
-              "SELECT entry_id FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND equipped=1 AND slot_key=?",
+              "SELECT entry_id FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND equipped=1 AND slot_key=? AND (? IS NULL OR entry_id=?)",
             )
-            .get(command.campaignId, command.actorId, command.slot) as any;
+            .get(
+              command.campaignId,
+              command.actorId,
+              command.slot,
+              command.entryId ?? null,
+              command.entryId ?? null,
+            ) as any;
           if (!equipped) throw new InventorySlotConflictError("equipment slot is empty");
           db.prepare(
             "UPDATE rpg_inventory_entries_v25 SET equipped=0,slot_key=NULL,hand_key=NULL,grip_key=NULL WHERE entry_id=?",
@@ -489,6 +502,7 @@ export function createInventoryRepository(
                 campaignId,
                 actorId,
                 slot: input.slot as any,
+                ...(input.entryId === undefined ? {} : { entryId: input.entryId }),
                 expectedRevision: input.expectedRevision,
                 idempotencyKey: input.idempotencyKey,
               }

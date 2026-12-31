@@ -1,5 +1,6 @@
 import type DatabaseDriver from "better-sqlite3";
 import { itemCatalogDefinitionSchema, SRD_5_1_STARTER_IDENTITY, srdWeaponProfileSchema } from "@velvet/contracts";
+import type { z } from "zod";
 
 export class SrdEquipmentUnavailableError extends Error {}
 
@@ -16,6 +17,58 @@ type ResolvedWeapon = {
   grip: "one-handed" | "two-handed";
 };
 
+interface Wielder {
+  sheet_id: string;
+  level: number;
+  class_pack_id: string;
+  class_pack_version: string;
+  class_definition_id: string;
+}
+
+/** Which ability a weapon is used with, and whether this character has learned to use it. */
+export function weaponSkill(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  actor: Wielder,
+  profile: z.infer<typeof srdWeaponProfileSchema>,
+): Pick<ResolvedWeapon, "attackAbility" | "proficient"> {
+  const fighterPinned = Boolean(
+    db
+      .prepare(
+        `SELECT 1 FROM campaign_catalog_current_pins
+        WHERE campaign_id=? AND pack_id=? AND pack_version=?`,
+      )
+      .get(campaignId, actor.class_pack_id, actor.class_pack_version),
+  );
+  let proficientBySheet = false;
+  try {
+    proficientBySheet = Boolean(
+      db
+        .prepare(
+          `SELECT 1 FROM rpg_character_proficiencies
+          WHERE campaign_id=? AND sheet_id=? AND category='weapon' AND proficiency_id=?`,
+        )
+        .get(campaignId, actor.sheet_id, profile.proficiency),
+    );
+  } catch {
+    // Minimal resolver fixtures predate the proficiency table.
+  }
+  return {
+    attackAbility:
+      profile.attackType === "ranged" || profile.properties.some((property) => property.property === "finesse")
+        ? "dexterity"
+        : "strength",
+    proficient:
+      proficientBySheet ||
+      (fighterPinned &&
+        actor.level === 1 &&
+        actor.class_pack_id === SRD_5_1_STARTER_IDENTITY.packId &&
+        actor.class_pack_version === SRD_5_1_STARTER_IDENTITY.packVersion &&
+        actor.class_definition_id === "srd-5.1:class:fighter" &&
+        SRD_STARTER_FIGHTER_WEAPON_PROFICIENCIES.some((value) => value === profile.proficiency)),
+  };
+}
+
 export function resolveSrdEquipment(db: DatabaseDriver.Database, campaignId: string, actorId: string) {
   const fail = (): never => {
     throw new SrdEquipmentUnavailableError("SRD equipment profile or exact pin is unavailable");
@@ -27,15 +80,7 @@ export function resolveSrdEquipment(db: DatabaseDriver.Database, campaignId: str
     JOIN character_progression_v23 progression ON progression.campaign_id=actor.campaign_id AND progression.actor_id=actor.id
     WHERE actor.campaign_id=? AND actor.id=?`,
     )
-    .get(campaignId, actorId) as
-    | {
-        sheet_id: string;
-        level: number;
-        class_pack_id: string;
-        class_pack_version: string;
-        class_definition_id: string;
-      }
-    | undefined;
+    .get(campaignId, actorId) as Wielder | undefined;
   if (!actor) return fail();
   const dex = db
     .prepare(
@@ -125,27 +170,6 @@ export function resolveSrdEquipment(db: DatabaseDriver.Database, campaignId: str
         return fail();
       if (grip === "two-handed" && row.hand_key !== "main") return fail();
       if (grip === "two-handed" && hands.has("off") && !legacyHand) return fail();
-      const fighterPinned = Boolean(
-        db
-          .prepare(
-            `SELECT 1 FROM campaign_catalog_current_pins
-        WHERE campaign_id=? AND pack_id=? AND pack_version=?`,
-          )
-          .get(campaignId, actor.class_pack_id, actor.class_pack_version),
-      );
-      let proficientBySheet = false;
-      try {
-        proficientBySheet = Boolean(
-          db
-            .prepare(
-              `SELECT 1 FROM rpg_character_proficiencies
-          WHERE campaign_id=? AND sheet_id=? AND category='weapon' AND proficiency_id=?`,
-            )
-            .get(campaignId, actor.sheet_id, profile.proficiency),
-        );
-      } catch {
-        // Minimal resolver fixtures predate the proficiency table.
-      }
       const versatile = profile.properties.find((property) => property.property === "versatile");
       weapon = {
         entryId: row.entry_id,
@@ -156,18 +180,7 @@ export function resolveSrdEquipment(db: DatabaseDriver.Database, campaignId: str
         },
         properties: profile.properties,
         grip,
-        attackAbility:
-          profile.attackType === "ranged" || profile.properties.some((property) => property.property === "finesse")
-            ? "dexterity"
-            : "strength",
-        proficient:
-          proficientBySheet ||
-          (fighterPinned &&
-            actor.level === 1 &&
-            actor.class_pack_id === SRD_5_1_STARTER_IDENTITY.packId &&
-            actor.class_pack_version === SRD_5_1_STARTER_IDENTITY.packVersion &&
-            actor.class_definition_id === "srd-5.1:class:fighter" &&
-            SRD_STARTER_FIGHTER_WEAPON_PROFICIENCIES.some((value) => value === profile.proficiency)),
+        ...weaponSkill(db, campaignId, actor, profile),
       };
     } else if (profile.kind === "armor") {
       if (profile.category === "shield") {

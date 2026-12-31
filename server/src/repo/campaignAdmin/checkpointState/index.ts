@@ -193,7 +193,7 @@ function restoreTables(restore: Restore): void {
         if (domain.replace && differs(domain, row, wanted)) {
           deleteRow(restore, domain, row);
           now.delete(key);
-        }
+        } else if (domain.release && differs(domain, row, wanted)) updateRow(restore, domain, row, domain.release);
       } else if (domain.extra === "delete") deleteRow(restore, domain, row);
       else if (domain.extra !== "keep" && !domain.neutral?.(row))
         updateRow(restore, domain, row, { ...domain.extra(at), ...domain.touch?.(row, at) });

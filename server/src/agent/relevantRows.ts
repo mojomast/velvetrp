@@ -42,7 +42,11 @@ export const travelRowMatters = (declaration: string, target: string | null | un
 export const powerRowMatters = (
   declaration: string,
   power: { powerName: string; targets: readonly string[]; effects: readonly string[] },
+  /** What the player picked for the act, if anything. */
+  picks: { powers: readonly unknown[]; people: readonly { name: string }[] } | null = null,
 ): boolean =>
   power.effects.includes("damage")
-    ? power.targets.some((target) => sharesWord(declaration, target))
-    : POWER_WORDS.test(declaration) || sharesWord(declaration, power.powerName);
+    ? power.targets.some(
+        (target) => sharesWord(declaration, target) || picks?.people.some(({ name }) => name === target),
+      )
+    : Boolean(picks?.powers.length) || POWER_WORDS.test(declaration) || sharesWord(declaration, power.powerName);

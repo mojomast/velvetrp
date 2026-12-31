@@ -4,10 +4,11 @@
  * says how things stand, so a rewind takes it back with everything else.
  */
 import type DatabaseDriver from "better-sqlite3";
-import type { AttemptFate, AttemptRuling, WorldEffect, WorldVisibility } from "@velvet/contracts";
+import type { AttemptFate, AttemptRuling, ChangeKind, WorldEffect, WorldVisibility } from "@velvet/contracts";
 import { combatantsOf, npcBehindCombatant } from "../autopilotReadRepo.js";
 import { isAutonomousCampaign, isHumanoid } from "../encounter/enemyTactics.js";
 import { reactionTo } from "./deeds.js";
+import { changeKindOf } from "./changeKinds.js";
 import { isNpcAlive, refSlug } from "./worldEffects.js";
 import { publicNameOf, type PublicName } from "./worldStateNames.js";
 
@@ -419,20 +420,28 @@ export const fateMoves = (
 };
 
 /** What the end of a fight, or the passing of time, did to people's fates and company or told the law during a turn: lines players may read. */
-export const fatesDuringTurn = (db: DatabaseDriver.Database, turnId: string): string[] =>
+export const fateChangesDuringTurn = (
+  db: DatabaseDriver.Database,
+  turnId: string,
+): { summary: string; kind: ChangeKind }[] =>
   (
     db
       .prepare(
-        `SELECT json_extract(applied.value,'$.summary') summary FROM adventure_turns turn
+        `SELECT json_extract(applied.value,'$.effect') effect,json_extract(applied.value,'$.summary') summary
+        FROM adventure_turns turn
         JOIN world_effect_commands command ON command.campaign_id=turn.campaign_id AND command.session_id=turn.session_id
           AND command.timeline_id=turn.timeline_id AND command.origin IN ('combat','world-tick')
           AND command.occurred_at BETWEEN turn.created_at AND turn.updated_at
         JOIN json_each(command.result_json,'$.applied') applied
-        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change','companion.change')
+        WHERE turn.id=? AND turn.mode='original' AND json_extract(applied.value,'$.effect.kind') IN ('npc.fate','law.change','fight.goal','defeat.change','companion.change','item.wield')
           AND json_extract(applied.value,'$.summary') IS NOT NULL ORDER BY command.rowid`,
       )
-      .all(turnId) as { summary: string }[]
-  ).map((row) => row.summary);
+      .all(turnId) as { effect: string; summary: string }[]
+  ).map((row) => ({ summary: row.summary, kind: changeKindOf(JSON.parse(row.effect) as WorldEffect) }));
+
+/** The same lines on their own. */
+export const fatesDuringTurn = (db: DatabaseDriver.Database, turnId: string): string[] =>
+  fateChangesDuringTurn(db, turnId).map((change) => change.summary);
 
 /** Who was only knocked out in a fight, by name. */
 export const laidLowIn = (db: DatabaseDriver.Database, campaignId: string, outcomeKey: string): string[] =>

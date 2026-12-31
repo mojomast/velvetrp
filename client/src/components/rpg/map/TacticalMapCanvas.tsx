@@ -83,7 +83,10 @@ const measure = (canvas: HTMLCanvasElement | null): MapSize => ({
   height: canvas?.clientHeight ?? 0,
   devicePixelRatio: window.devicePixelRatio || 1,
 });
-const currentTheme = (): MapTheme => (document.documentElement.dataset.theme === "contrast" ? "contrast" : "default");
+const currentTheme = (): MapTheme => {
+  const { theme, contrast } = document.documentElement.dataset;
+  return contrast === "more" ? "contrast" : theme === "dark" ? "night" : "default";
+};
 const prefersReducedMotion = (): boolean =>
   typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -272,7 +275,7 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
     resizesRef.current = resizes;
     if (canvasRef.current) resizes?.observe(canvasRef.current);
     const themes = new MutationObserver(sync);
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-contrast"] });
     window.addEventListener("resize", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {

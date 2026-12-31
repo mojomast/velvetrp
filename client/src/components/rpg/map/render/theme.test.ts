@@ -72,7 +72,10 @@ describe.each(THEMES)("%s theme", (theme) => {
 
     expect(known).toHaveLength(8);
     for (const [, paint] of known) expect(new Set([paint.base, paint.shade, paint.highlight]).size).toBe(3);
-    expect(palette.grid).toMatchObject({ color: "#ffffff", alpha: theme === "contrast" ? 0.4 : 0.14 });
+    expect(palette.grid).toMatchObject({
+      color: "#ffffff",
+      alpha: { default: 0.14, night: 0.1, contrast: 0.4 }[theme],
+    });
   });
 });
 
@@ -82,6 +85,13 @@ describe("theme differences", () => {
     expect(MAP_PALETTES.default.background).toBe("#11151a");
     expect(MAP_PALETTES.default.fogEdge!.alpha).toBeLessThanOrEqual(0.15);
     expect(MAP_PALETTES.default.glow!.edgeDim).toBeLessThanOrEqual(0.12);
+  });
+
+  it("lies darker at night than by day, ground for ground", () => {
+    for (const [terrain, paint] of Object.entries(MAP_PALETTES.night.terrain))
+      expect(relativeLuminance(paint.base)).toBeLessThan(
+        relativeLuminance(MAP_PALETTES.default.terrain[terrain as keyof typeof MAP_PALETTES.default.terrain].base),
+      );
   });
 
   it("R-MAP-07 draws thicker rings in the contrast theme", () => {

@@ -69,7 +69,7 @@
   display: grid;
   gap: 0.5rem;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 .world-library .world-library-filters :is(input, select) {
@@ -94,7 +94,7 @@
   display: none;
 }
 .world-library :is(button, input, select, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 4px;
 }
 @media (max-width: 760px) {

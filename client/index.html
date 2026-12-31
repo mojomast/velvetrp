@@ -3,7 +3,59 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- What the browser paints around the page. theme.ts reads the same values from here. -->
+    <meta
+      name="theme-color"
+      content="#203d32"
+      data-light="#203d32"
+      data-dark="#161415"
+      data-light-contrast="#ffffff"
+      data-dark-contrast="#000000"
+    />
     <title>Velvet MVP</title>
+    <script>
+      // Before the first paint, so that nobody who reads in the dark sees a white page. The same as src/theme/theme.ts.
+      (function () {
+        var read = function (key) {
+          try {
+            return JSON.parse(localStorage.getItem(key)) || null;
+          } catch (error) {
+            return null;
+          }
+        };
+        var asks = function (query) {
+          return !!(window.matchMedia && window.matchMedia(query).matches);
+        };
+        var theme = read("velvet.theme.v1");
+        var old = theme ? null : (read("velvet.campaign-workbench.v1") || {}).theme;
+        theme = theme || { choice: old === "contrast" ? "dark" : old, contrast: old === "contrast" ? true : null };
+        var light = theme.choice === "story" ? theme.story : theme.choice;
+        if (light !== "light" && light !== "dark") light = asks("(prefers-color-scheme: dark)") ? "dark" : "light";
+        var contrast = typeof theme.contrast === "boolean" ? theme.contrast : asks("(prefers-contrast: more)");
+        document.documentElement.setAttribute("data-theme", light);
+        if (contrast) document.documentElement.setAttribute("data-contrast", "more");
+        var meta = document.querySelector('meta[name="theme-color"]');
+        meta.setAttribute("content", meta.getAttribute("data-" + light + (contrast ? "-contrast" : "")));
+      })();
+    </script>
+    <style>
+      /* Only until the stylesheet is there. */
+      html {
+        color-scheme: light;
+        background: #edece5;
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        background: #161415;
+      }
+      html[data-theme="light"][data-contrast] {
+        background: #ffffff;
+      }
+      html[data-theme="dark"][data-contrast] {
+        background: #000000;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

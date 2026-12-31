@@ -7,6 +7,7 @@
  */
 import React, { useState, type ReactNode } from "react";
 import ReactDOM from "react-dom/client";
+import "../theme/tokens.css";
 import "../styles.css";
 import "../components/rpg/play/adventureTable.css";
 import "../components/rpg/play/combatCommandBar.css";
@@ -148,6 +149,9 @@ function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
           <h2 id="tactical-map-heading">Lamplit Vault</h2>
           <span>{scene.mode}</span>
         </header>
+        <details>
+          <summary tabIndex={-1}>About this location</summary>
+        </details>
         <TacticalMapCanvas
           projection={projection}
           controlledTokenId={scene.controlledTokenId}
@@ -214,7 +218,9 @@ function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
 
 const query = new URLSearchParams(window.location.search);
 const theme = query.get("theme") ?? "";
-document.documentElement.dataset.theme = ["light", "system", "contrast"].includes(theme) ? theme : "dark";
+const dark = theme === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : theme !== "light";
+document.documentElement.dataset.theme = dark ? "dark" : "light";
+if (theme === "contrast") document.documentElement.dataset.contrast = "more";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

@@ -10,6 +10,9 @@ import { DIRECT_TOOL_BODY_OVERRIDES } from "../agent/directToolReasoning.js";
 import type { AdventureAgentDependencies } from "../agent/adventureOrchestrator.js";
 import { getPromptPreset } from "../presets.js";
 import { getHarnessSettings, getProviderSettings, type Repository } from "../repo/index.js";
+import { actorHasActiveEncounter } from "../repo/encounter/activeEncounterPolicy.js";
+import { getRepositoryDatabase } from "../repo/repoContext.js";
+import { placeInProse } from "./whereabouts.js";
 import { completeWithProvider, type CompletionJsonValue } from "../provider/index.js";
 
 const OWNER = "local-owner";
@@ -53,6 +56,9 @@ const DETAIL_LIST_SCHEMA: CompletionJsonValue = {
   },
 };
 
+const endsHere = (place: string) =>
+  `When your narration ends the character is at ${place}. Whatever earlier narration said, set the scene there and take them nowhere else.`;
+
 /**
  * The narration request additions that replace the separate extraction call, or null when the campaign is
  * assisted (or anything is unavailable), in which case the narration request is left exactly as it was.
@@ -68,13 +74,15 @@ export function narrationDetailRequest(
     if (!context) return null;
     return {
       schema: DETAIL_LIST_SCHEMA,
-      instruction: `${MERGED_AUTHORITY}\n\n${canonicalAgentJson({
-        campaignId: turn.campaignId,
-        currentLocation: context.currentLocation,
-        // Only NPCs the narrator may already know about, never the server's hidden presence list.
-        presentNpcs: presentNpcs.map(({ npcId, name }) => ({ id: npcId, name })),
-        actor: { id: context.actor.id, name: context.actor.name },
-      } as never)}`,
+      instruction: `${context.currentLocation ? `${endsHere(context.currentLocation.name)}\n\n` : ""}${MERGED_AUTHORITY}\n\n${canonicalAgentJson(
+        {
+          campaignId: turn.campaignId,
+          currentLocation: context.currentLocation,
+          // Only NPCs the narrator may already know about, never the server's hidden presence list.
+          presentNpcs: presentNpcs.map(({ npcId, name }) => ({ id: npcId, name })),
+          actor: { id: context.actor.id, name: context.actor.name },
+        } as never,
+      )}`,
     };
   } catch {
     return null;
@@ -100,6 +108,16 @@ function newcomer(detail: z.infer<typeof detailSchema>, narration: string): Worl
     : { kind: "place.introduce", name, about, near: true };
 }
 
+/** Where the prose took the hero against the record; nobody walks out of captivity or a fight in a sentence. */
+function walkedTo(repository: Repository, turn: PrivateAdventureTurn, narration: string): string | null {
+  if (repository.getCampaignAutonomy(OWNER, turn.campaignId).level === "assisted") return null;
+  const context = repository.getAttemptContext(OWNER, turn.turnId);
+  const here = context?.currentLocation;
+  if (!here || context.captor?.held.some(({ actorId }) => actorId === turn.actorId)) return null;
+  if (actorHasActiveEncounter(getRepositoryDatabase(), turn.campaignId, turn.actorId)) return null;
+  return placeInProse({ db: getRepositoryDatabase(), campaignId: turn.campaignId, here }, narration);
+}
+
 /**
  * Best-effort: stores model-proposed details as new minor public facts, and people and places as such. Malformed
  * entries are dropped, existing facts are never superseded, and nothing is thrown into the turn.
@@ -111,8 +129,7 @@ export function recordNarrationDetails(
   narration: string,
 ): void {
   try {
-    if (!Array.isArray(facts)) return;
-    const effects = facts.slice(0, 20).flatMap((raw): WorldEffect[] => {
+    const effects = (Array.isArray(facts) ? facts : []).slice(0, 20).flatMap((raw): WorldEffect[] => {
       const detail = detailSchema.safeParse(raw);
       // Significance, visibility and effect kind are the server's, whatever the model sent.
       if (!detail.success) return [];
@@ -120,6 +137,9 @@ export function recordNarrationDetails(
       const made = newcomer(detail.data, narration);
       return made ? [made] : [fact];
     });
+    // Prose that walked the hero somewhere all the same is what the player has read, so the record follows it.
+    const place = walkedTo(repository, turn, narration);
+    if (place) effects.unshift({ kind: "party.travel", destination: place, near: true });
     if (effects.length === 0) return;
     repository.recordMinorFacts(OWNER, {
       campaignId: turn.campaignId,

@@ -6,6 +6,7 @@ import type { SceneHero } from "./scene/SceneHeroes";
 import { sceneTint } from "./scene/hours";
 import { hourOf, lookOf, type SceneView } from "./scene/ScenePicture";
 import type { CampaignWorkbenchPreferences } from "./campaignWorkbenchPreferences";
+import { ThemeButton } from "../../../theme/ThemeControls";
 import "./adventureTable.css";
 
 export type AdventureTableView = "story" | "map";
@@ -278,6 +279,7 @@ export function AdventureTable({
                 </button>
               );
             })}
+          <ThemeButton />
           <button
             ref={menuButtonRef}
             type="button"

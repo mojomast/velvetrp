@@ -31,6 +31,20 @@ A request re-plans a superseded proposal at most three times, then holds.
 
 If the ruling call fails, times out or returns something unusable, the turn keeps the old hold. The turn is never failed because of it.
 
+## What the player picks
+
+A turn may carry picks from the character sheet or the screen (`sheetReferences`): a skill, a weapon, a thing, a spell, a person. The words decide what happens; a pick only decides with what, how and at whom, and never starts an act. In an autonomous campaign the planner, the standalone ruling and the narrator are told of them in a few words, and the server sees to it that they count (`server/src/autonomy/picks.ts` and `pickedRuling.ts`).
+
+- **A skill or an ability.** A ruled check is rolled with it, trained or not. Two kinds of act are the exception, because the pick plainly cannot help there: knowledge (Arcana, History, Nature, Religion, Intelligence) moves nobody by hand, and bodily skills do not help to remember something. "What changed" then says that it was no help. An automatic ruling stays without a roll. A picked ability leaves the ruling's skill in place when that skill rests on it.
+- **A weapon.** It is taken in hand for an attack, a trick or a threat, in a fight or out of one, and what was in that hand is put away; a shield stays on the arm. A fight then goes on with the ordinary legal actions of that weapon. If it needs both hands and there is a shield on the arm, the player is told so before anything happens and keeps the turn.
+- **A spell or an ability.** Its exact row is taken when words and picks leave exactly one, even if the model answers otherwise. If no slot or use is left, the player is told why before anything is spent, and keeps the turn. A spell the exact tools cannot carry out here is ruled on, as before.
+- **A thing.** Dropping, giving, using, selling and putting away act on that very entry, never on another of the same name. When the words give or drop it and the ruling forgot to say so, the server adds it. Item loss still asks for confirmation, and a ruling still never takes an important item.
+- **A person** (`{ section: "people", key: <public name> }`): somebody present, a follower, another hero or an opponent. The server looks the name up among those the hero can see and refuses anybody else in the same words, hidden or not. Attacks, tricks, deeds, gifts, sales and invitations go to them, unless the player's own words name the one the ruling chose. With several people picked, attacks in a fight are limited to them and the rest is left to the words.
+
+Something that is gone by the time the turn is planned ends the turn with a plain reason. In an assisted campaign picks are only context for the planner and the narrator, as before.
+
+The play sheet (`GET .../actors/:actorId/play-sheet`) is one read of everything a player can pick, with the exact reference for each entry. Its numbers come from the functions that make the rolls, and `can` lists what makes sense at that moment.
+
 ## Success, narrow success and failure
 
 - Missing the DC by 1 to 3 is a narrow success, stored as `partial`. Everything in the success list happens, plus one price: the ruling's own `cost`, else the first suitable failure effect with any wound softened, else ten minutes. A stealthy act that narrowly succeeds still goes unseen.
@@ -50,6 +64,9 @@ If the ruling call fails, times out or returns something unusable, the turn keep
 ## People and places from the story
 
 - Every ruling answers two questions in its `scene`: where the act leaves the character (`endsAt`), and which single people take part whom the campaign does not know yet (`people`). The server turns the answers into the effects below. The people are met whatever the dice say; the party moves only when the act works, and never out of a fight.
+- `endsAt` is always a name: the present place while the character stays. The server settles what it means. The present place, a side of it or something one stands beside (the cart, the gate, a bell-post) is no move. A corner that only one place next door is known for leads there.
+- When the answer says the character stayed, the player's own words can say otherwise. If the ruling moves somebody and the player goes with them ("come up with me", "I lead him back"), both go. If the player speaks from a place next door, by its name or by a hyphenated thing only that place has ("I put my back to the bell-post"), the character is taken to be there. Speech, questions, wishes and glances do not count, and a captive is not freed this way. Somebody asked along on a journey arrives with the character; when no road is open, neither of them goes.
+- The narrator is told where the character is when the turn ends. If the accepted prose still walks them to another known place that a road leads to, the record follows the prose, with the usual time for the journey. Such a move is not listed under "What changed".
 - `npc.introduce` creates a public person where the hero stands, with the game master's one-sentence description. `place.introduce` creates a public place with a way there and back, and moves nobody. Other effects in the same ruling may use the new name wherever an id is asked for; the server introduces first and then fills in the id. A person who joins sets off with the party, and one met on a journey is met where it ends.
 - A crowd is not a person. Names such as "crew", "onlookers", "the others" or "guards", and clothes such as "apron", are never introduced, whoever uses them.
 - Names are compared without articles, case or punctuation, so "the Yard Foreman" and "yard-foreman" are one person. Somebody already there is not made twice. A person the story made earlier can turn up again elsewhere. A person the campaign prepared cannot be summoned this way, and neither can the dead, the captured or anyone hidden.
@@ -283,8 +300,10 @@ Every 12 completed turns the server writes a scene summary, and every eight scen
 
 - `GET /api/rpg/v1/campaigns/:campaignId/autonomy` returns the level, beats per turn and revision.
 - `PUT /api/rpg/v1/campaigns/:campaignId/autonomy` takes `{ level, maxBeatsPerTurn, expectedRevision }`. A stale revision returns `409 RPG_AUTONOMY_STALE`.
+- `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/play-sheet` returns the sheet a hero is played from (see What the player picks).
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far` returns the recap, or `null` when there is none.
+- `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/table-view` returns what the play screen shows beside the story, as the signed-in player sees it.
 - `GET /api/rpg/v1/campaigns/:campaignId/commands/:commandId/receipt` returns a public receipt. For an attempt, it returns the summary, ruling, check and public effect summaries.
 
 The full contract is in the [API reference](api.md).
