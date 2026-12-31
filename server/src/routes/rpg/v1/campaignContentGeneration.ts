@@ -24,6 +24,7 @@ import { defaultHarnessSettings } from "../../../defaults.js";
 import { getPromptPreset } from "../../../presets.js";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   AdventureTurnAuthorizationError,
   AdventureTurnConflictError,
@@ -1019,7 +1020,7 @@ export const campaignContentGenerationHttpRoutes: FastifyPluginAsync<CampaignCon
   );
   app.get(
     "/campaigns/:campaignId/generated-planning",
-    { onRequest: async (r, p) => gate(r, p, false) },
+    { onRequest: [requireRequestPrincipal, async (r, p) => gate(r, p, false)] },
     async (request: any, reply) => {
       const id = resourceIdSchema.safeParse(request.params.campaignId);
       if (!id.success) return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
@@ -1032,7 +1033,9 @@ export const campaignContentGenerationHttpRoutes: FastifyPluginAsync<CampaignCon
           "Campaign generated planning does not accept a request body",
         );
       try {
-        const result = options.generationDraftRepositoryAccessor().getCampaignGeneratedPlanning(OWNER, id.data);
+        const result = options
+          .generationDraftRepositoryAccessor()
+          .getCampaignGeneratedPlanning(principalOf(request), id.data);
         if (!result) return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
         const response = campaignGeneratedPlanningSchema.parse(result);
         if (response.campaignId !== id.data) throw new Error("campaign planning binding is invalid");

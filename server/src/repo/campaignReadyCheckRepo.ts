@@ -10,6 +10,7 @@ import {
   type CampaignReadyCheckCommandResponse,
   type CampaignReadyCheckState,
 } from "@velvet/contracts";
+import { controlsActor, isGm, isMember } from "./worldState/worldEffects.js";
 
 export class CampaignReadyCheckUnavailableError extends Error {}
 export class CampaignReadyCheckConflictError extends Error {}
@@ -118,9 +119,16 @@ export function createCampaignReadyCheckRepository(
 ): CampaignReadyCheckRepository {
   const db = store.database;
 
-  function sessionFor(campaignId: string, sessionId: string): ReadyCheckSession {
+  /** Only a member of the campaign finds the room, and only in the campaign it belongs to. */
+  function sessionFor(principalId: string, campaignId: string, sessionId: string): ReadyCheckSession {
+    resourceIdSchema.parse(principalId);
     resourceIdSchema.parse(campaignId);
     resourceIdSchema.parse(sessionId);
+    if (
+      !isMember(db, principalId, campaignId) ||
+      !db.prepare("SELECT 1 FROM campaign_sessions WHERE campaign_id=? AND session_id=?").get(campaignId, sessionId)
+    )
+      throw new CampaignReadyCheckUnavailableError();
     const session = store.getSession(sessionId);
     if (!session) throw new CampaignReadyCheckUnavailableError();
     return session;
@@ -133,7 +141,13 @@ export function createCampaignReadyCheckRepository(
     raw: CampaignReadyCheckCommand,
   ): CampaignReadyCheckCommandResponse {
     const input = campaignReadyCheckCommandSchema.parse(raw);
-    const session = sessionFor(campaignId, sessionId);
+    const session = sessionFor(principalId, campaignId, sessionId);
+    // Whoever runs the game asks; a player answers, and only for a hero of their own.
+    if (
+      !isGm(db, principalId, campaignId) &&
+      !(input.action === "ready" && input.actorId && controlsActor(db, principalId, campaignId, input.actorId))
+    )
+      throw new CampaignReadyCheckUnavailableError();
     const requestDigest = hash([
       principalId,
       campaignId,
@@ -254,8 +268,7 @@ export function createCampaignReadyCheckRepository(
 
   return {
     getReadyCheck(principalId, campaignId, sessionId) {
-      void principalId;
-      sessionFor(campaignId, sessionId);
+      sessionFor(principalId, campaignId, sessionId);
       const state = latestState(db, campaignId, sessionId);
       return campaignReadyCheckStateSchema.parse({
         campaignId,

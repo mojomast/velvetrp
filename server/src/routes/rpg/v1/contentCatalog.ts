@@ -18,6 +18,7 @@ import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
 import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
+  ContentCatalogAuthorizationError,
   ContentCatalogConflictError,
   ContentCatalogStaleError,
   ContentCatalogValidationError,
@@ -54,6 +55,8 @@ function withoutCampaignId(content: { campaignId: string } & Record<string, unkn
 function failure(request: FastifyRequest, reply: FastifyReply, error: unknown, write = false) {
   if (error instanceof ContentCatalogValidationError)
     return sendApiProblem(request, reply, 422, "RPG_CONTENT_CATALOG_INVALID", "Content catalog validation failed");
+  if (error instanceof ContentCatalogAuthorizationError)
+    return sendApiProblem(request, reply, 404, "RPG_CONTENT_CATALOG_NOT_FOUND", "Content is unavailable");
   if (error instanceof ContentCatalogStaleError)
     return sendApiProblem(
       request,

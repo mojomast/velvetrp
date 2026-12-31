@@ -27,6 +27,7 @@ import {
   CampaignAdministrationStaleError,
   type CampaignAdministrationRepository,
 } from "../../../repo/campaignAdministrationRepo.js";
+import { WorldAuthorizationError } from "../../../repo/world/worldErrors.js";
 import type { Repository } from "../../../repo/campaign/campaignTypes.js";
 
 const JSON_MEDIA_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
@@ -109,7 +110,8 @@ function unavailable(request: FastifyRequest, reply: FastifyReply) {
   return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
 }
 function failure(request: FastifyRequest, reply: FastifyReply, error: unknown) {
-  if (error instanceof CampaignAdministrationForbiddenError) return unavailable(request, reply);
+  if (error instanceof CampaignAdministrationForbiddenError || error instanceof WorldAuthorizationError)
+    return unavailable(request, reply);
   if (error instanceof CampaignAdministrationStaleError) {
     return sendApiProblem(
       request,

@@ -1,5 +1,5 @@
 import {
-  gmCampaignQuestsHttpResponseSchema,
+  campaignQuestsHttpResponseSchema,
   createCampaignQuestHttpRequestSchema,
   createCampaignQuestHttpResponseSchema,
   questCommandHttpRequestSchema,
@@ -111,7 +111,7 @@ export const questHttpRoutes: FastifyPluginAsync<QuestHttpRoutesOptions> = async
           throw new Error("quest list binding is invalid");
         reply.header("x-quest-revision", String(result.revision));
         return reply.send(
-          gmCampaignQuestsHttpResponseSchema.parse({
+          campaignQuestsHttpResponseSchema.parse({
             quests: result.quests,
             objectives: result.objectives,
             journal: result.journal,
