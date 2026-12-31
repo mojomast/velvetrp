@@ -108,7 +108,19 @@ export const tableViewSchema = z
     clocks: z
       .array(z.object({ name: z.string(), filled: z.number().int(), segments: z.number().int() }).strict())
       .max(6),
-    wanted: z.array(z.object({ around: z.string(), fine: z.number().int(), crimes: z.string() }).strict()).max(4),
+    wanted: z
+      .array(
+        z
+          .object({
+            around: z.string(),
+            fine: z.number().int(),
+            crimes: z.string(),
+            /** What the fine is counted in, as the hero's purse names it. */
+            currency: z.string().optional(),
+          })
+          .strict(),
+      )
+      .max(4),
     fight: z
       .object({
         round: z.number().int(),

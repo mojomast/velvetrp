@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorldStateProjection } from "@velvet/contracts";
+import { groupWorld, searchWorld } from "./worldWords";
+import "./worldState.css";
 
 /** Player-safe living-world reads for one room. */
 export interface WorldStatePanelApi {
@@ -8,12 +10,8 @@ export interface WorldStatePanelApi {
 
 type LoadState = { state: "loading" } | { state: "error" } | { state: "ready"; value: WorldStateProjection };
 
-const STATUS_KIND_LABEL: Record<WorldStateProjection["statuses"][number]["kind"], string> = {
-  npc: "Character",
-  location: "Place",
-  route: "Route",
-  shop: "Shop",
-};
+/** Below this many entries everything fits at a glance, and a search field would be in the way. */
+const SEARCH_FROM = 10;
 const CLOCK_STATUS_LABEL: Record<WorldStateProjection["clocks"][number]["status"], string> = {
   active: "in progress",
   complete: "complete",
@@ -21,7 +19,7 @@ const CLOCK_STATUS_LABEL: Record<WorldStateProjection["clocks"][number]["status"
 };
 
 /**
- * Public world facts, notable statuses and progress clocks. Reloads when `refreshKey`
+ * What the world knows: people, places, companions and progress clocks. Reloads when `refreshKey`
  * changes (the play page passes the completed turn) and keeps the last good view
  * on screen while a refresh is in flight.
  */
@@ -60,11 +58,11 @@ export function WorldStatePanel({
   }, [api.getCampaignWorldState, campaignId, sessionId, refreshKey]);
 
   return (
-    <section className="world-state-panel" aria-label="World state">
-      <h4>World state</h4>
-      {load.state === "loading" && <p role="status">Loading world state…</p>}
+    <section className="world-state-panel" aria-label="What the world knows">
+      <h4>What the world knows</h4>
+      {load.state === "loading" && <p role="status">Loading what the world knows…</p>}
       {load.state === "error" && (
-        <p role="alert">World state could not be loaded. The turn history is unaffected; refresh to try again.</p>
+        <p role="alert">This could not be loaded. Your story is unaffected; reload the page to try again.</p>
       )}
       {load.state === "ready" && <WorldStateBody value={load.value} />}
     </section>
@@ -72,17 +70,24 @@ export function WorldStatePanel({
 }
 
 function WorldStateBody({ value }: { value: WorldStateProjection }) {
+  const [query, setQuery] = useState("");
   const companions = value.companions ?? [];
   const empty = [value.facts, value.statuses, value.clocks, companions].every((list) => list.length === 0);
-  if (empty)
-    return (
-      <p>Nothing has been settled in the world yet. Facts, statuses and clocks appear here as play establishes them.</p>
-    );
+  if (empty) return <p>Nothing has been settled in the world yet. What play establishes will appear here.</p>;
+  const groups = groupWorld(value.facts, value.statuses);
+  const found = searchWorld(groups, query);
   return (
     <>
-      {companions.length > 0 && (
+      {value.facts.length + value.statuses.length > SEARCH_FROM && (
+        <label className="world-state-search">
+          <span>Search people, places and news</span>
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+      )}
+      {query.trim() && !found.length && <p role="status">Nothing matches.</p>}
+      {companions.length > 0 && !query.trim() && (
         <>
-          <h5>Your companions</h5>
+          <h5>Travelling with you</h5>
           <ul>
             {companions.map((companion, index) => (
               <li key={`${companion.name}:${index}`}>
@@ -99,33 +104,29 @@ function WorldStateBody({ value }: { value: WorldStateProjection }) {
           </ul>
         </>
       )}
-      {value.facts.length > 0 && (
-        <>
-          <h5>Known facts</h5>
+      {found.map((group) => (
+        <div key={group.title}>
+          <h5>{group.title}</h5>
           <ul>
-            {value.facts.map((fact, index) => (
-              <li key={`${fact.subject}:${fact.predicate}:${index}`}>
-                <span className="world-state-subject">{fact.subject}</span> {fact.predicate}: {fact.value}
+            {group.subjects.map((subject) => (
+              <li key={subject.name}>
+                <span className="world-state-subject">{subject.name}</span>
+                {subject.states.length > 0 && <small> ({subject.states.join(", ")})</small>}
+                {subject.lines.length > 0 && (
+                  <ul>
+                    {subject.lines.map((line, index) => (
+                      <li key={`${line}:${index}`}>{line}</li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>
-        </>
-      )}
-      {value.statuses.length > 0 && (
+        </div>
+      ))}
+      {value.clocks.length > 0 && !query.trim() && (
         <>
-          <h5>Notable statuses</h5>
-          <ul>
-            {value.statuses.map((entry, index) => (
-              <li key={`${entry.kind}:${entry.entity}:${index}`}>
-                {entry.entity} <small>({STATUS_KIND_LABEL[entry.kind]})</small>: {entry.status}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {value.clocks.length > 0 && (
-        <>
-          <h5>Clocks</h5>
+          <h5>Something is coming</h5>
           <ul>
             {value.clocks.map((clock, index) => (
               <li key={`${clock.name}:${index}`}>

@@ -49,7 +49,19 @@ export type CompanionCard = z.infer<typeof companionCardSchema>;
 
 export const worldStateProjectionSchema = z
   .object({
-    facts: z.array(z.object({ subject: z.string(), predicate: z.string(), value: z.string() }).strict()).max(40),
+    facts: z
+      .array(
+        z
+          .object({
+            subject: z.string(),
+            predicate: z.string(),
+            value: z.string(),
+            /** Only on the players' own view of a room, to group the journal. */
+            about: z.enum(["person", "place"]).optional(),
+          })
+          .strict(),
+      )
+      .max(40),
     statuses: z.array(
       z.object({ entity: z.string(), kind: z.enum(["npc", "location", "route", "shop"]), status: z.string() }).strict(),
     ),
