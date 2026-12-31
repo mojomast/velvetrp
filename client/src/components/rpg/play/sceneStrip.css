@@ -83,7 +83,9 @@
   position: relative;
   z-index: 2;
 }
-.scene-strip:not([data-folded="true"]) ~ .table-layout :is(.campaign-replay, .table-companion) {
+.scene-strip:not([data-folded="true"])
+  ~ .table-layout
+  :is(.table-story .campaign-replay, .table-story .story-log > .campaign-conversation-log, .table-companion) {
   padding-top: 44px;
   scroll-padding-top: 44px;
   /* Older lines are gone before they reach the heroes and the name. */
