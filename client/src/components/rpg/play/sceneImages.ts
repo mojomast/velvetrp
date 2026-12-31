@@ -298,6 +298,7 @@ export function writeSceneImagePreferences(value: SceneImagePreferences): void {
   } catch {
     /* Display preferences never block play. */
   }
+  window.dispatchEvent(new Event("scene-image-preferences"));
 }
 
 export function useSceneImagePreferences(): [SceneImagePreferences, (next: SceneImagePreferences) => void] {

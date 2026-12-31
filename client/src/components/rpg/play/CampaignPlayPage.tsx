@@ -82,6 +82,7 @@ import { heroHues, HeroHuesContext } from "./heroColors";
 import { StoryLight } from "../../../theme/ThemeControls";
 import { inPlayerWords, tableStatus } from "./playWords";
 import { sharedReceipts } from "./turnReceipts";
+import { useSceneImage } from "./scene/useSceneImage";
 import { useTableView, type TableViewApi } from "./useTableView";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
@@ -406,6 +407,12 @@ export function CampaignPlayPage({
     selectedActorId,
     surface === "story" ? api.getTableView : undefined,
     `${settledTurnKey}:${liveRefreshRevision}`,
+  );
+  const sceneImage = useSceneImage(
+    campaignId,
+    sessionId,
+    activeScene?.sceneKey ?? `session:${sessionId}`,
+    surface === "story" && imagesEnabled && authorizationCanAct ? sceneImageApi : undefined,
   );
   const dayTime = useDayTime({
     campaignId,
@@ -2655,7 +2662,18 @@ export function CampaignPlayPage({
         <AdventureTable
           headingRef={headingRef}
           campaignName={identity?.id === campaignId ? identity.name : "Adventure room"}
-          scene={place || time || transcriptState === "loading" ? { place, time } : null}
+          scene={
+            place || time || transcriptState === "loading"
+              ? {
+                  place,
+                  time,
+                  look: tableData?.scene?.look,
+                  description: tableData?.scene?.description ?? activeScene?.description,
+                  image: sceneImage,
+                  heroes: tableData?.party,
+                }
+              : null
+          }
           role={role}
           status={statusWords}
           statusAction={
