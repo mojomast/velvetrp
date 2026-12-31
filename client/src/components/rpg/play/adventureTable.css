@@ -77,24 +77,6 @@
   background: #203d32;
   color: #f3f1e5;
 }
-/* Over the scene picture the bar is only a shade; the picture brings the shade itself. */
-.adventure-table[data-scene="true"] {
-  --table-bar: 56px;
-}
-.adventure-table[data-scene="true"] .table-header {
-  position: relative;
-  z-index: 2;
-  min-height: 0;
-  height: var(--table-bar);
-  background: none;
-  text-shadow: 0 1px 6px #0a0c14cc;
-}
-.adventure-table[data-scene="true"] .table-header button:hover:not(:disabled) {
-  background: #0a0c1466;
-}
-.adventure-table[data-scene="true"] .table-navigation button:is([aria-selected="true"], [aria-expanded="true"]) {
-  background: #0a0c1494;
-}
 .table-header h1 {
   flex: 1;
   min-width: 0;

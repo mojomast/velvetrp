@@ -2,7 +2,32 @@
  * The picture runs up behind the title bar where there is one (--table-bar, set in adventureTable.css), and fades into
  * the page below. All words on it are light, in both themes.
  */
+/* Over the picture the bar is only a shade; its words keep the picture's own light colour in every theme. */
+.adventure-table[data-scene="true"] {
+  --table-bar: 56px;
+}
+.adventure-table[data-scene="true"] .table-header {
+  --dim: var(--shade, #0b0c14);
+  --on-bar: var(--on-picture, #f3f1e5);
+  --on-bar-gold: #edca86;
+  --on-bar-focus: #f4cf88;
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+  height: var(--table-bar);
+  border: 0;
+  background: none;
+  text-shadow: 0 1px 6px color-mix(in srgb, var(--dim) 80%, transparent);
+}
+.adventure-table[data-scene="true"] .table-header button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dim) 40%, transparent);
+}
+.adventure-table[data-scene="true"] .table-navigation button:is([aria-selected="true"], [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--dim) 58%, transparent);
+}
 .scene-strip {
+  /* Names of the theme, with their values for a page without it. */
+  --dim: var(--shade, #0b0c14);
   --scene-open: 190px;
   /* How far the picture reaches over the page below, where it melts into whatever lies there. */
   --scene-fade: 46px;
@@ -14,7 +39,7 @@
   margin-bottom: calc(-1 * var(--scene-fade));
   pointer-events: none;
   overflow: hidden;
-  color: #fff;
+  color: var(--on-picture, #fff);
 }
 .scene-strip-picture {
   position: absolute;
@@ -39,8 +64,18 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(#0a0c14b8, #0a0c149e 40px, #0a0c142e 64px, transparent 86px),
-    radial-gradient(440px 150px at 90px calc(100% - var(--scene-fade)), #0a0c14c7 30%, #0a0c1480 62%, transparent),
+    linear-gradient(
+      color-mix(in srgb, var(--dim) 72%, transparent),
+      color-mix(in srgb, var(--dim) 62%, transparent) 40px,
+      color-mix(in srgb, var(--dim) 18%, transparent) 64px,
+      transparent 86px
+    ),
+    radial-gradient(
+      440px 150px at 90px calc(100% - var(--scene-fade)),
+      color-mix(in srgb, var(--dim) 78%, transparent) 30%,
+      color-mix(in srgb, var(--dim) 50%, transparent) 62%,
+      transparent
+    ),
     light-dark(transparent, #0b0a1014);
 }
 /* The page below makes room for the end of the picture; what scrolls up passes behind it and fades away with it. */
@@ -66,8 +101,8 @@
   justify-content: flex-end;
   padding: 0 72px calc(var(--scene-fade) + 6px) 24px;
   text-shadow:
-    0 1px 8px #0a0c14,
-    0 0 3px #0a0c14;
+    0 1px 8px var(--dim),
+    0 0 3px var(--dim);
 }
 .scene-strip-words h2 {
   margin: 0;
@@ -95,11 +130,11 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  color: #fff;
-  background: #14151c99;
+  color: var(--on-picture, #fff);
+  background: color-mix(in srgb, var(--dim) 60%, transparent);
 }
 .adventure-table .scene-strip-fold:hover:not(:disabled) {
-  background: #14151ce6;
+  background: color-mix(in srgb, var(--dim) 90%, transparent);
 }
 .scene-strip-fold svg {
   width: 20px;
@@ -122,7 +157,12 @@
   margin-top: calc(var(--table-bar, 56px) * -1.25);
 }
 .scene-strip[data-folded="true"] .scene-strip-picture::after {
-  background: linear-gradient(#0a0c14b8, #0a0c1494 45%, #0a0c14b8 62%, #0a0c14c4);
+  background: linear-gradient(
+    color-mix(in srgb, var(--dim) 72%, transparent),
+    color-mix(in srgb, var(--dim) 58%, transparent) 45%,
+    color-mix(in srgb, var(--dim) 72%, transparent) 62%,
+    color-mix(in srgb, var(--dim) 77%, transparent)
+  );
 }
 .scene-strip[data-folded="true"] .scene-strip-words {
   inset: var(--table-bar, 0px) 0 auto;
@@ -162,8 +202,18 @@
   }
   .scene-strip-picture::after {
     background:
-      linear-gradient(#0a0c14c4, #0a0c14b4 44px, #0a0c1448 64px, transparent 90px),
-      radial-gradient(270px 112px at 60px calc(100% - var(--scene-fade)), #0a0c14c7 40%, #0a0c1480 66%, transparent),
+      linear-gradient(
+        color-mix(in srgb, var(--dim) 77%, transparent),
+        color-mix(in srgb, var(--dim) 71%, transparent) 44px,
+        color-mix(in srgb, var(--dim) 28%, transparent) 64px,
+        transparent 90px
+      ),
+      radial-gradient(
+        270px 112px at 60px calc(100% - var(--scene-fade)),
+        color-mix(in srgb, var(--dim) 78%, transparent) 40%,
+        color-mix(in srgb, var(--dim) 50%, transparent) 66%,
+        transparent
+      ),
       light-dark(transparent, #0b0a1014);
   }
   .scene-strip[data-folded="true"] h2 {

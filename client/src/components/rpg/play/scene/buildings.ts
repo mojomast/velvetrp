@@ -1154,3 +1154,68 @@ export function signpost(stage: Stage, x: number, y: number, z: number): void {
     pen.fill();
   }
 }
+
+/** An old upright stone at the roadside, worn round, with grass at its foot and nothing written on it. */
+export function waystone(stage: Stage, x: number, y: number, z: number, tall: number): void {
+  const { pen, random, toLight, hour, noise } = stage;
+  const scale = stage.focal / z;
+  const cx = across(stage, x, z);
+  const foot = down(stage, y, z) + 2;
+  const high = tall * scale;
+  const half = high * 0.21;
+  const side = toLight[0] > 0 ? 1 : -1;
+  groundShade(stage, x, y, z, tall * 0.55, 0.6);
+  const outline: Spot[] = [];
+  for (let i = 0; i <= 28; i += 1) {
+    const angle = Math.PI * (1 + i / 28);
+    const rough = 1 + (noise.soft(i * 0.4, 5, 3) - 0.5) * 0.14;
+    const up = Math.abs(Math.sin(angle)) ** 0.42;
+    outline.push([
+      cx +
+        Math.sign(Math.cos(angle)) * Math.abs(Math.cos(angle)) ** 0.62 * half * rough * (1.1 - up * 0.18) +
+        up * high * 0.04,
+      foot - up * high * (0.97 + (rough - 1) * 0.3),
+    ]);
+  }
+  const stone: Rgb = [138, 132, 124];
+  const dark = lit(stage, stone, [-side * 0.8, 0, -0.6], z, cx);
+  const light = lit(stage, stone, [side * 0.9, 0.3, -0.3], z, cx);
+  const fill = pen.createLinearGradient(cx - half, 0, cx + half, 0);
+  fill.addColorStop(side > 0 ? 0 : 1, css(dark));
+  fill.addColorStop(side > 0 ? 0.66 : 0.34, css(mix(dark, light, 0.35)));
+  fill.addColorStop(side > 0 ? 0.74 : 0.26, css(light));
+  fill.addColorStop(side > 0 ? 1 : 0, css(mix(light, hour.glow, 0.2)));
+  pen.save();
+  pen.fillStyle = fill;
+  pen.beginPath();
+  trace(stage, outline);
+  pen.fill();
+  pen.clip();
+  for (let i = 0; i < 90; i += 1) {
+    const moss = random() < 0.25;
+    puff(
+      pen,
+      cx + (random() - 0.5) * half * 2.2,
+      foot - random() * high,
+      high * (0.02 + random() * 0.05),
+      moss ? lit(stage, [112, 122, 66], [0, 0.6, -0.4], z, cx) : random() < 0.5 ? mix(dark, [8, 6, 14], 0.4) : light,
+      0.35,
+      moss ? 0.7 : 0.4,
+    );
+  }
+  if (stage.details.cold) puff(pen, cx, foot - high, half * 1.3, lit(stage, SNOW, [0, 1, 0], z, cx), 0.95, 0.3);
+  pen.restore();
+  const grass = lit(stage, [100, 108, 66], [0, 0.6, -0.5], z, cx);
+  pen.lineCap = "round";
+  for (let i = 0; i < 34; i += 1) {
+    const gx = cx + (random() - 0.5) * half * 3.4;
+    const long = high * (0.08 + random() * 0.17);
+    line(
+      stage,
+      [gx, foot + 2],
+      [gx + (random() - 0.4) * long * 0.6, foot - long],
+      mix(grass, dark, random() * 0.6),
+      0.9,
+    );
+  }
+}

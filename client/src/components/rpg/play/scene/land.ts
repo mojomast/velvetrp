@@ -188,7 +188,7 @@ export function* paintLand(stage: Stage, land: Country, cuts: readonly number[])
         const off = Math.abs(x - land.path.at(z)) + (speck - 0.5) * 1.6;
         const on = 1 - smooth(land.path.half * 0.72, land.path.half * 1.12, off);
         if (on > 0) {
-          const rut = 1 - 0.16 * Math.exp(-(((off / land.path.half - 0.45) * 6) ** 2));
+          const rut = 1 - (land.path.paved ? 0.3 : 0.18) * Math.exp(-(((off / land.path.half - 0.45) * 6) ** 2));
           r = lerp(r, land.way[0] * rut, on * (1 - cold * 0.45));
           g = lerp(g, land.way[1] * rut, on * (1 - cold * 0.45));
           b = lerp(b, land.way[2] * rut, on * (1 - cold * 0.45));

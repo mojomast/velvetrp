@@ -11,12 +11,13 @@ import {
   signpost,
   stall,
   tower,
+  waystone,
   wellHead,
 } from "./buildings";
 import { bellPost, sunkenDish } from "./diggings";
 import { heightAt, paintLand, type Country } from "./land";
 import { LAMP, beam, glow, mist, puff } from "./light";
-import { clamp, css, lerp, mix, scale, smooth } from "./math";
+import { clamp, css, lerp, mix, scale, smooth, type Rgb } from "./math";
 import { arcade, brokenTower, column, rubble, sanctuary, townHall } from "./monuments";
 import { boulder, broadleaf, cairn, conifer, nearStem, verge } from "./plants";
 import { box, face, fillFace, line, standing, type Point } from "./solids";
@@ -60,6 +61,13 @@ function baseCountry(stage: Stage): Country {
   };
 }
 
+/** Brings the subject nearer without letting the mountains behind it grow into the title bar. */
+function closer(stage: Stage, land: Country, by: number): void {
+  stage.focal *= by;
+  land.ranges = land.ranges.map((range) => ({ ...range, high: range.high / by, wide: range.wide / by }));
+  land.hills /= by;
+}
+
 /** Rows of houses up a slope, thinning out towards the edge of the place and towards the name at the lower left. */
 function houses(
   stage: Stage,
@@ -73,6 +81,7 @@ function houses(
     small?: boolean;
     left?: number;
     clear?: (x: number, z: number) => boolean;
+    uneven?: boolean;
   },
 ): void {
   const { random, middle, focal, width, details } = stage;
@@ -96,7 +105,9 @@ function houses(
       if (Math.abs(at) < options.keep || options.clear?.(at, z)) continue;
       if (land.path && z < land.path.to && Math.abs(at - land.path.at(z)) < 11) continue;
       const yaw = (random() < 0.5 ? 1 : -1) * (0.28 + random() * 0.62);
-      const tall = random() < 0.55 ? 6 + random() * 1.4 : 3.6 + random();
+      // Along a quay stores, sheds and merchants' houses stand side by side, with lanes and yards between the groups.
+      if (options.uneven && stage.noise.at(at * 0.045 + 7, row * 0.13) < 0.36) continue;
+      const tall = options.uneven ? 2.8 + random() ** 1.7 * 9.5 : random() < 0.55 ? 6 + random() * 1.4 : 3.6 + random();
       const rise = wide * (0.45 + random() * 0.28);
       const sunk = details.aslant ? (random() - 0.5) * 0.12 : 0;
       things.push({
@@ -177,34 +188,123 @@ function scatter(
   }
 }
 
-/** Dark near growth at the right edge, and a low hem at the left, which leaves the words their quiet. */
-function frame(stage: Stage, needles = stage.details.cold): void {
+type Near = "tree" | "bushes" | "rocks" | "fence" | "wall" | "grass" | "nothing";
+
+/** Something close to the eye at the right edge, another one in every place, and a low hem along the ground. */
+function frame(stage: Stage, choices: readonly Near[], needles = stage.details.cold): void {
   stage.reseed("frame");
   const { pen, width, height, random, hour, details } = stage;
   const dark = mix(scale(hour.shade, 0.32), hour.cloudDark, 0.25);
   const wide = Math.min(1, width / 900);
   const dusk = lerp(0.76, 0.5, clamp(hour.sunHeight * 1.5));
-  const kind = needles ? 0 : Math.floor(random() * 3);
-  // 0 a tall tree, 1 low bushes, 2 rocks.
-  if (details.dry || kind === 2)
-    for (let i = 0; i < 4; i += 1)
+  const picked = choices[Math.floor(random() * choices.length)]!;
+  const near = details.dry && !["fence", "wall", "nothing"].includes(picked) ? "rocks" : picked;
+  const gloom = mix(scale(hour.shade, 0.16), scale(hour.cloudDark, 0.3), 0.4);
+  const body = (color: Rgb, up: number) =>
+    mix(lit(stage, color, [stage.toLight[0] > 0 ? 0.7 : -0.7, up, -0.4], 40, width * 0.9), gloom, dusk);
+  if (near === "rocks")
+    for (const [at, size] of [
+      [0.985, 0.62],
+      [0.925, 0.4],
+      [0.885, 0.24],
+      [0.955, 0.3],
+    ] as const)
       boulder(
         stage,
-        width * (1 - i * 0.045 * wide) + random() * 10,
+        width * (1 - (1 - at) * wide) + random() * 10,
         height + 4,
-        height * (0.4 - i * 0.07),
+        height * size,
         40,
-        details.dry ? [150, 106, 82] : [96, 92, 92],
-        dusk,
+        details.dry ? [150, 106, 82] : [112, 106, 102],
+        dusk * 0.85,
       );
-  else
+  if (near === "tree" || near === "bushes")
     for (let i = 0; i < 4; i += 1) {
       const x = width * (1.005 - i * 0.03 * wide) + random() * 14;
       const size = height * (0.66 - i * 0.13) * (0.85 + random() * 0.3);
       if (needles) conifer(stage, x, height + 8, size, 40, [40, 58, 52], dusk);
-      else if (kind === 0 || i > 0)
-        broadleaf(stage, x, height + 10, size * (kind === 1 ? 0.5 : 1), 40, [58, 74, 46], 1, dusk);
+      else if (near === "tree" || i > 0)
+        broadleaf(stage, x, height + 10, size * (near === "bushes" ? 0.62 : 1), 40, [58, 74, 46], 1, dusk);
     }
+  // A fence or a wall comes in from the right and grows smaller towards the picture's middle.
+  const from = width * (1 - 0.27 * wide);
+  const along = (k: number): { x: number; foot: number; size: number } => ({
+    x: lerp(from, width + 30, k ** 1.5),
+    foot: height * lerp(0.835, 1.02, k ** 1.35),
+    size: height * lerp(0.075, 0.36, k ** 1.35),
+  });
+  if (near === "fence") {
+    const wood = body([134, 108, 86], 0.3);
+    const top = mix(wood, hour.glow, 0.2);
+    const posts = 7;
+    pen.lineCap = "round";
+    for (let i = 0; i < posts; i += 1) {
+      const a = along(i / posts);
+      const b = along((i + 1) / posts);
+      for (const up of [0.42, 0.8]) {
+        const sag = (random() - 0.5) * a.size * 0.1;
+        line(stage, [a.x, a.foot - a.size * up], [b.x, b.foot - b.size * up + sag], wood, a.size * 0.1);
+        line(stage, [a.x, a.foot - a.size * (up + 0.045)], [b.x, b.foot - b.size * (up + 0.045) + sag], top, 0.7, 0.7);
+      }
+    }
+    for (let i = 0; i <= posts; i += 1) {
+      const { x, foot, size } = along(i / posts);
+      const lean = (random() - 0.5) * size * 0.12;
+      line(stage, [x, foot + 2], [x + lean, foot - size], wood, size * 0.14);
+      line(stage, [x + size * 0.05, foot], [x + lean + size * 0.05, foot - size], top, 0.8, 0.6);
+    }
+    verge(stage, from, width, height * 0.99, height * 0.1, dark, 0.8);
+  }
+  if (near === "wall") {
+    const reach = width + 30 - from;
+    const at = (x: number) => along(clamp((x - from) / reach) ** (1 / 1.5));
+    const high = 0.72;
+    pen.fillStyle = css(mix(body([92, 86, 82], 0), gloom, 0.55));
+    pen.beginPath();
+    pen.moveTo(from, at(from).foot + 2);
+    for (let x = from; x <= width + 8; x += 8) pen.lineTo(x, at(x).foot - at(x).size * high * 0.92);
+    pen.lineTo(width + 8, height + 4);
+    pen.lineTo(at(width).x, height + 4);
+    pen.fill();
+    const rows = 4;
+    for (let row = 0; row < rows; row += 1)
+      for (let x = from - random() * 6; x < width + 6;) {
+        const { foot, size } = at(x);
+        const tall = (size * high) / rows;
+        const stone = tall * (1.1 + random() * 1.5);
+        const y = foot - tall * (row + 0.5);
+        const tone = mix(
+          body([140 + random() * 34, 132 + random() * 28, 122], row === rows - 1 ? 0.8 : 0.1),
+          gloom,
+          0.24 - row * 0.07,
+        );
+        // Rounded blocks, no two alike, fitted close so that only thin dark joints show.
+        const [l, r2] = [x + 0.5, x + stone - 0.5];
+        const [t, b] = [y - tall * (0.5 + random() * 0.1), y + tall * 0.47];
+        const c = tall * 0.22;
+        const fill = pen.createLinearGradient(0, t, 0, b);
+        fill.addColorStop(0, css(mix(tone, hour.glow, row === rows - 1 ? 0.2 : 0.08)));
+        fill.addColorStop(1, css(mix(tone, gloom, 0.35)));
+        pen.fillStyle = fill;
+        pen.beginPath();
+        pen.moveTo(l + c, t + random() * c);
+        pen.lineTo(r2 - c, t + random() * c);
+        pen.quadraticCurveTo(r2, t, r2, t + c * 1.4);
+        pen.lineTo(r2 - random() * c * 0.5, b - c);
+        pen.quadraticCurveTo(r2, b, r2 - c, b);
+        pen.lineTo(l + c, b);
+        pen.quadraticCurveTo(l, b, l, b - c);
+        pen.lineTo(l + random() * c * 0.5, t + c * 1.4);
+        pen.quadraticCurveTo(l, t, l + c, t + c * 0.4);
+        pen.fill();
+        x += stone;
+      }
+    verge(stage, from, width, height + 2, height * 0.09, dark, 0.7);
+  }
+  if (near === "grass" && !details.cold) {
+    verge(stage, width * (1 - 0.24 * wide), width, height, height * 0.22, body([104, 116, 70], 0.6), 0.75);
+    verge(stage, width * (1 - 0.13 * wide), width, height + 3, height * 0.34, dark, 0.9);
+  }
   const hem = pen.createLinearGradient(0, height * 0.8, 0, height);
   hem.addColorStop(0, css(dark, 0));
   hem.addColorStop(1, css(dark, 0.62));
@@ -330,7 +430,7 @@ export function* town(stage: Stage): Steps {
   scatter(stage, land, things, 26, 260, 900, 9, undefined, 22);
   pathFence(stage, land, things);
   yield* compose(stage, land, things, [470, 1300], farMist(stage));
-  frame(stage);
+  frame(stage, ["fence", "wall", "grass", "tree", "nothing"]);
 }
 
 /** A settled place around a wide hollow, where the ground has given way. Seen from higher up, so that it shows. */
@@ -346,7 +446,7 @@ function* sunkenTown(stage: Stage): Steps {
   land.level = (x, z) => bump(x, z, 0, 330, 200, 150);
   // On a phone everything moves closer together, clear of the name and of the tree at the edge.
   const narrow = stage.width < 700;
-  const dish = narrow ? { x: -12, z: 385, wide: 36, deep: 52 } : { x: 4, z: 385, wide: 46, deep: 58 };
+  const dish = narrow ? { x: -25, z: 385, wide: 35, deep: 52 } : { x: 4, z: 385, wide: 46, deep: 58 };
   land.path = { at: (z) => 20 + (325 - z) * 0.4, half: 4.5, to: 330 };
   const inside = (x: number, z: number) =>
     ((x - dish.x) / (dish.wide * 1.5)) ** 2 + ((z - dish.z) / (dish.deep * 1.55)) ** 2 < 1 ||
@@ -368,7 +468,7 @@ function* sunkenTown(stage: Stage): Steps {
   things.push({ z: 318, draw: () => cartload(stage, land, dish.x - 58 + random() * 6, 318) });
   scatter(stage, land, things, 22, 420, 1000, 9);
   yield* compose(stage, land, things, [470, 1300], farMist(stage));
-  frame(stage);
+  frame(stage, ["fence"]);
 }
 
 function pathFence(stage: Stage, land: Country, things: Thing[]): void {
@@ -411,7 +511,7 @@ export function* works(stage: Stage): Steps {
   things.push({ z: 200, draw: () => cartload(stage, land, 21 + random() * 6, 200) });
   scatter(stage, land, things, 14, 330, 900, 9);
   yield* compose(stage, land, things, [470, 1300], farMist(stage));
-  frame(stage);
+  frame(stage, ["fence", "rocks", "wall", "nothing", "bushes"]);
 }
 
 /** Crates and barrels beside the way. */
@@ -435,8 +535,8 @@ function cartload(stage: Stage, land: Country, x: number, z: number): void {
 export function* road(stage: Stage): Steps {
   if (stage.details.bridge) return yield* water(stage, false);
   const { random, details } = stage;
-  // Seen from a little higher up, the way shows all its turns.
-  stage.eye = 23;
+  // Seen from beside the first milestone, the way leads from the viewer's feet to the hills.
+  stage.eye = 15;
   const land = baseCountry(stage);
   land.way = details.dry ? [238, 212, 170] : [222, 198, 160];
   const turn = random() * 2 - 1;
@@ -447,13 +547,19 @@ export function* road(stage: Stage): Steps {
   // The way swings from side to side and narrows into the distance.
   land.path = {
     at: (z) => Math.sin(z / 118 + turn) * (4 + z * 0.075) + (z - 300) * 0.03,
-    half: 7,
+    half: 8,
     to: 2400,
     paved: true,
   };
   const things: Thing[] = [];
-  const post = land.path.at(285) + 15;
-  things.push({ z: 285, draw: () => signpost(stage, post, heightAt(stage, land, post, 285), 285) });
+  const post = land.path.at(330) + 21;
+  things.push({ z: 330, draw: () => signpost(stage, post, heightAt(stage, land, post, 330), 330) });
+  // A standing stone close by, and grass at its foot.
+  const stoneX = land.path.at(222) + 23;
+  things.push({
+    z: 222,
+    draw: () => waystone(stage, stoneX, heightAt(stage, land, stoneX, 222), 222, 14),
+  });
   // One old tree by the way gives the picture its middle.
   const oak = land.path.at(345) - 27;
   if (!details.tower && !details.gate)
@@ -525,7 +631,7 @@ export function* road(stage: Stage): Steps {
   if (details.well) things.push({ z: 200, draw: () => wellHead(stage, -4, heightAt(stage, land, -4, 200), 200) });
   pathFence(stage, land, things);
   yield* compose(stage, land, things, [560, 1500], farMist(stage));
-  frame(stage);
+  frame(stage, ["grass", "nothing", "rocks"]);
 }
 
 export function* mountain(stage: Stage): Steps {
@@ -631,7 +737,7 @@ export function* mountain(stage: Stage): Steps {
   yield* compose(stage, land, things, [420, 900, 2400], (from) => {
     if (from > 0) mist(stage, stage.horizon + (from > 2000 ? -6 : 4), 0.12 + stage.hour.mist * 0.34, 9, 1.2);
   });
-  frame(stage, needles);
+  frame(stage, needles ? ["tree", "rocks"] : ["rocks"], needles);
 }
 
 export function* forest(stage: Stage): Steps {
@@ -741,7 +847,7 @@ export function* forest(stage: Stage): Steps {
       const y = height * (0.55 + random() * 0.36);
       glow(pen, x, y, 3 + random() * 3, [214, 232, 128], 0.5 * random() * hour.lamps);
     }
-  frame(stage, needles);
+  frame(stage, ["bushes", "nothing"], needles);
   // The viewer stands among the trees: a few stems pass close by.
   stage.reseed("stems");
   const wide = Math.min(1, width / 900);
@@ -757,7 +863,8 @@ export function* forest(stage: Stage): Steps {
 export function* ruin(stage: Stage): Steps {
   const { random, details } = stage;
   const land = baseCountry(stage);
-  land.shape = (x, z) => 13 * bump(x, z, 6, 262, 110, 70) + 12 * bump(x, z, 260, 560, 200, 150);
+  closer(stage, land, stage.width < 700 ? 1.2 : 1.5);
+  land.shape = (x, z) => 9 * bump(x, z, 6, 262, 110, 70) + 12 * bump(x, z, 260, 560, 200, 150);
   land.level = (x, z) => bump(x, z, 6, 262, 80, 55) * 0.7;
   land.path = { ...land.path!, half: 2.4, to: 226, at: (z) => Math.sin((226 - z) * 0.03) * 13 };
   const things: Thing[] = [];
@@ -790,20 +897,21 @@ export function* ruin(stage: Stage): Steps {
   yield* compose(stage, land, things, [470, 1300], (from) =>
     mist(stage, stage.horizon + (from > 0 ? 6 : 26), 0.08 + stage.hour.mist * 0.36, 9),
   );
-  frame(stage);
+  frame(stage, ["rocks", "grass", "tree", "nothing"]);
 }
 
 export function* sacred(stage: Stage): Steps {
   const { random, details, hour, pen } = stage;
   const land = baseCountry(stage);
-  land.shape = (x, z) => 13 * bump(x, z, 4, 375, 130, 90);
+  closer(stage, land, stage.width < 700 ? 1.2 : 1.42);
+  land.shape = (x, z) => 5.5 * bump(x, z, 4, 375, 130, 90);
   land.level = (x, z) => bump(x, z, 4, 375, 90, 60);
-  land.path = { at: (z) => Math.sin((318 - z) * 0.022) * 14 + 10, half: 3, to: 322, paved: true };
+  land.path = { at: (z) => Math.sin((362 - z) * 0.022) * 14 + 10, half: 3.4, to: 362, paved: true };
   const things: Thing[] = [];
   const at = (x: number, z: number) => heightAt(stage, land, x, z);
   things.push({ z: 382, draw: () => sanctuary(stage, 6, at(0, 378), 382) });
   // Slim dark trees and low lamps lead up to the door.
-  for (let z = 175; z < 300; z += 17)
+  for (let z = 226; z < 345; z += 17)
     for (const side of [-1, 1]) {
       const x = land.path.at(z) + side * 13;
       things.push({
@@ -829,7 +937,7 @@ export function* sacred(stage: Stage): Steps {
     things.push({ z: 236, draw: () => gatehouse(stage, land.path!.at(236), at(land.path!.at(236), 236), 236, 0.6) });
   scatter(stage, land, things, 40, 290, 1100, 10, undefined, 40);
   yield* compose(stage, land, things, [470, 1300], farMist(stage));
-  frame(stage);
+  frame(stage, ["wall", "grass", "bushes", "nothing"]);
 }
 
 export function* water(stage: Stage, settled = true): Steps {
@@ -843,13 +951,14 @@ export function* water(stage: Stage, settled = true): Steps {
   land.fields = 0.3;
   const things: Thing[] = [];
   if (settled) {
-    houses(stage, land, things, { rows: [640, 585, 530, 485], reach: 360, keep: 0, share: 0.9 });
+    houses(stage, land, things, { rows: [640, 585, 530, 485], reach: 300, keep: 0, share: 0.9, uneven: true });
     houses(stage, land, things, {
       rows: [445, 412, 388],
       reach: 290,
       keep: details.bridge ? 7 : 0,
       share: 1,
       left: 0.34,
+      uneven: true,
     });
     if (details.tower || details.bell || details.market || details.furnace || details.mine)
       landmark(stage, land, things, 18, 450);
