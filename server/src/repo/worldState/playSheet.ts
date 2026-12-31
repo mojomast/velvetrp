@@ -66,6 +66,7 @@ const plainAbout = (text: string): string =>
     .split(/(?<=[.!?])\s+/u)
     .filter((sentence) => !/\b(?:runtime|metadata|executable|pinned|catalogu?e|bounded)\b/iu.test(sentence))
     .join(" ")
+    .replace(/ with [^.]*replay-safe execution/iu, "")
     .slice(0, 600);
 
 const HARDER: Record<ActorCondition, string> = {
@@ -141,13 +142,15 @@ export function playSheet(
     .prepare(
       `SELECT persona.name,actor.sheet_id sheetId,actor.campaign_character_id characterId,progression.level,
         progression.derived_json derived,progression.class_pack_id class_pack_id,
-        progression.class_pack_version class_pack_version,progression.class_definition_id class_definition_id
+        progression.class_pack_version class_pack_version,progression.class_definition_id class_definition_id,
+        progression.total_xp xp,profile.mode levelling,profile.thresholds_json thresholds
       FROM campaign_sessions room JOIN session_characters participant ON participant.session_id=room.session_id
       JOIN campaign_characters character ON character.campaign_id=room.campaign_id
         AND character.character_id=participant.character_id
       JOIN campaign_actors actor ON actor.campaign_id=character.campaign_id AND actor.campaign_character_id=character.id
       JOIN characters persona ON persona.id=participant.character_id
       JOIN character_progression_v23 progression ON progression.campaign_character_id=character.id
+      JOIN rpg_progression_profiles_v23 profile ON profile.profile_id=progression.profile_id
       WHERE room.campaign_id=? AND room.session_id=? AND actor.id=?`,
     )
     .get(campaignId, sessionId, actorId) as
@@ -160,6 +163,9 @@ export function playSheet(
         class_pack_id: string;
         class_pack_version: string;
         class_definition_id: string;
+        xp: number;
+        levelling: string;
+        thresholds: string;
       }
     | undefined;
   if (!hero) return null;
@@ -178,6 +184,14 @@ export function playSheet(
 
   // The moment
   const health = actorHealth(db, campaignId, actorId);
+  const temporary = db
+    .prepare(
+      `SELECT extra.hit_points amount FROM combat_temporary_hit_points_v62 extra
+      JOIN combatant ON combatant.combatant_id=extra.combatant_id
+      JOIN encounter fight ON fight.encounter_id=extra.encounter_id AND fight.status='active'
+      WHERE combatant.campaign_id=? AND combatant.actor_id=? AND extra.hit_points>0`,
+    )
+    .get(campaignId, actorId) as { amount: number } | undefined;
   const people = peopleInSight(db, campaignId, sessionId, actorId);
   const company = people.length > 0;
   const fighting = people.some(({ combatantId }) => combatantId !== null);
@@ -426,6 +440,9 @@ export function playSheet(
       ? module.mechanics.resolveInitiative([{ id: actorId, dexterityScore: sheet.scores.dexterity, roll: DIE }])[0]!
           .total - DIE
       : derived.initiative;
+  const steps = JSON.parse(hero.thresholds) as { level: number; xp: number }[];
+  const needed = (level: number) => steps.find((step) => step.level === level)?.xp;
+  const next = hero.levelling === "xp" ? needed(hero.level + 1) : undefined;
   return {
     who: {
       actorId,
@@ -437,8 +454,9 @@ export function playSheet(
         name: definitionName("class", packId, packVersion, id),
         level,
       })),
+      ...(next === undefined ? {} : { progress: { from: needed(hero.level) ?? 0, now: hero.xp, next } }),
     },
-    health,
+    health: health && { ...health, ...(temporary ? { temporary: temporary.amount } : {}) },
     armour: equipment
       ? equipment.armorClass + resolveCombatArmorClassBonus(db, campaignId, actorId, at)
       : sheet

@@ -55,6 +55,31 @@ describe("numbers", () => {
     for (const { id, modifier } of sheet.abilities) expect(modifier, id).toBe(added(id, null));
   });
 
+  it("count borrowed health, and the way to the next level only where there is one", () => {
+    const f = skirmish(["guard"]);
+    expect(read(f).health).not.toHaveProperty("temporary");
+    f.db.pragma("foreign_keys=OFF");
+    f.db
+      .prepare("INSERT INTO combat_temporary_hit_points_v62 VALUES(?,?,7,'gift',?)")
+      .run(f.combatId, f.hero(0).combatant_id, "2026-10-01T10:00:00.000Z");
+    expect(read(f).health!.temporary).toBe(7);
+    // Heroes only ever rise, and only by the proper way; here the numbers are simply set.
+    const guards = "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='character_progression_v23'";
+    for (const { name } of f.db.prepare(guards).all() as { name: string }[]) f.db.exec(`DROP TRIGGER "${name}"`);
+    const at = (level: number, xp: number, mode: string) => {
+      f.db
+        .prepare(
+          `UPDATE character_progression_v23 SET level=?,total_xp=?,profile_id=(SELECT profile_id
+          FROM rpg_progression_profiles_v23 WHERE mode=? LIMIT 1) WHERE actor_id=?`,
+        )
+        .run(level, xp, mode, f.actors[0]!);
+      return read(f).who.progress;
+    };
+    expect(at(2, 450, "xp")).toEqual({ from: 300, now: 450, next: 900 });
+    expect(at(3, 950, "xp")).toBeUndefined();
+    expect(at(2, 450, "milestone")).toBeUndefined();
+  });
+
   it("are what a real fight uses for initiative, armour and every weapon in hand", () => {
     const f = skirmish(["guard"]);
     const hero = f.hero(0);

@@ -50,9 +50,19 @@ export const playSheetSchema = z
         background: z.string(),
         level: whole.min(1),
         classes: z.array(z.object({ name: z.string(), level: whole }).strict()).max(16),
+        /** Experience on the way to the next level. Absent at the highest level, and where levels are given by hand. */
+        progress: z.object({ from: count, now: count, next: count }).strict().optional(),
       })
       .strict(),
-    health: z.object({ current: count, max: count }).strict().nullable(),
+    health: z
+      .object({
+        current: count,
+        max: count,
+        /** Lost before health is, and gone after the fight. Absent when there is none. */
+        temporary: count.optional(),
+      })
+      .strict()
+      .nullable(),
     /** Null when the worn gear cannot be read. */
     armour: whole.nullable(),
     /** Added to the die that decides who acts first. */
