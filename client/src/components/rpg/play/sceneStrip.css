@@ -78,7 +78,7 @@
     ),
     light-dark(transparent, #0b0a1014);
 }
-/* The page below makes room for the end of the picture; what scrolls up passes behind it and fades away with it. */
+/* The page below makes room for the end of the picture; what scrolls up fades away under it. */
 .scene-strip ~ :is(.table-phone-strip, .table-notices) {
   position: relative;
   z-index: 2;
@@ -86,6 +86,9 @@
 .scene-strip:not([data-folded="true"]) ~ .table-layout :is(.campaign-replay, .table-companion) {
   padding-top: 44px;
   scroll-padding-top: 44px;
+  /* Older lines are gone before they reach the heroes and the name. */
+  -webkit-mask-image: linear-gradient(transparent 14px, #000 42px);
+  mask-image: linear-gradient(transparent 14px, #000 42px);
 }
 @media (min-width: 861px) {
   .scene-strip:not([data-folded="true"]) ~ .table-layout .table-sheet {
