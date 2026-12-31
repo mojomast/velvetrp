@@ -1,5 +1,5 @@
 import type { PlaceLook } from "@velvet/contracts";
-import { clamp, hex, lerp, mix, smooth, toHex, type Rgb } from "./math";
+import { clamp, hex, lerp, mix, scale, smooth, toHex, type Rgb } from "./math";
 
 /** The colours of one moment of the day. */
 export interface Hour {
@@ -14,8 +14,6 @@ export interface Hour {
   haze: Rgb;
   cloudLit: Rgb;
   cloudDark: Rgb;
-  /** The one colour the page around the picture may borrow. */
-  tint: Rgb;
   lamps: number;
   stars: number;
   /** Mist in the hollows. */
@@ -38,7 +36,6 @@ type Stop = [
   haze: string,
   cloudLit: string,
   cloudDark: string,
-  tint: string,
   lamps: number,
   stars: number,
   mist: number,
@@ -54,7 +51,6 @@ const NIGHT = [
   "#20335e",
   "#7488c0",
   "#0f1836",
-  "#2f4f96",
   1,
   1,
   0.7,
@@ -74,7 +70,6 @@ const STOPS: readonly Stop[] = [
     "#76769c",
     "#e0a0a2",
     "#3a4270",
-    "#84659c",
     0.9,
     0.45,
     1,
@@ -90,7 +85,6 @@ const STOPS: readonly Stop[] = [
     "#cfa3ae",
     "#ffd3ba",
     "#75709c",
-    "#cf8790",
     0.55,
     0.05,
     1,
@@ -106,7 +100,6 @@ const STOPS: readonly Stop[] = [
     "#c0d2dc",
     "#fffaf0",
     "#9db5ca",
-    "#8fb0c4",
     0,
     0,
     0.45,
@@ -122,7 +115,6 @@ const STOPS: readonly Stop[] = [
     "#a3c3da",
     "#ffffff",
     "#a3bacd",
-    "#8bb0c2",
     0,
     0,
     0.1,
@@ -138,7 +130,6 @@ const STOPS: readonly Stop[] = [
     "#cbcfca",
     "#fff6e2",
     "#9fafc2",
-    "#a8b4a4",
     0,
     0,
     0.15,
@@ -154,7 +145,6 @@ const STOPS: readonly Stop[] = [
     "#d3a99c",
     "#ffdfb4",
     "#857f9e",
-    "#d69a5a",
     0.25,
     0,
     0.35,
@@ -170,7 +160,6 @@ const STOPS: readonly Stop[] = [
     "#b96a7a",
     "#ffae80",
     "#533f6e",
-    "#d2673c",
     0.95,
     0.1,
     0.6,
@@ -186,7 +175,6 @@ const STOPS: readonly Stop[] = [
     "#5c4c78",
     "#c07c8c",
     "#2a2a54",
-    "#7a4c8a",
     1,
     0.5,
     0.7,
@@ -226,10 +214,9 @@ export function hourAt(hour: number): Hour {
     haze: color(7),
     cloudLit: color(8),
     cloudDark: color(9),
-    tint: color(10),
-    lamps: number(11),
-    stars: number(12),
-    mist: number(13),
+    lamps: number(10),
+    stars: number(11),
+    mist: number(12),
     sunHeight: day > -0.1 && day < 1.1 ? Math.sin(day * Math.PI) * 0.95 : -0.4,
     sunAcross: lerp(0.3, 0.82, smooth(0, 1, day)),
     moonAcross: lerp(0.27, 0.45, clamp(sinceDusk / 10)),
@@ -241,8 +228,13 @@ export const skyColors = (hour: Hour): readonly [Rgb, Rgb, Rgb] => [hour.zenith,
 
 const INSIDE: Rgb = [214, 128, 66];
 
+/** The page takes its colour from the sky of the picture, a little above the hills, always as bright as this. */
+const TINT = 214;
+
 /** The colour of the hour, for the page around the picture. Under a roof the lamps have most of the say. */
 export function sceneTint(look: PlaceLook, hour: number): string {
-  const tint = hourAt(hour).tint;
-  return toHex(look === "indoors" || look === "underground" ? mix(tint, INSIDE, 0.65) : tint);
+  const now = hourAt(hour);
+  const sky = mix(now.middle, now.low, 0.42);
+  const own = look === "indoors" || look === "underground" ? mix(sky, INSIDE, 0.65) : sky;
+  return toHex(scale(own, TINT / Math.max(...own)));
 }

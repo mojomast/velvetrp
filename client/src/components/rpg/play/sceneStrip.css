@@ -230,10 +230,10 @@
   }
 }
 /* Plain colours were asked for: the words get a plain ground. */
-:root[data-theme="contrast"] .scene-strip-words {
+:root[data-contrast="more"] .scene-strip-words {
   text-shadow: none;
 }
-:root[data-theme="contrast"] .scene-strip-words > * {
+:root[data-contrast="more"] .scene-strip-words > * {
   align-self: flex-start;
   padding-inline: 8px;
   background: #000;
