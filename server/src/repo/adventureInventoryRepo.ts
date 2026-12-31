@@ -325,7 +325,8 @@ function frame(
   };
 }
 
-function advertisedCandidatesBindToBatch(requestProjection: any, durableProjectionJson: string): boolean {
+/** Whether everything that was offered comes from the stored batch; a part of it may have been left out. */
+export function advertisedCandidatesBindToBatch(requestProjection: any, durableProjectionJson: string): boolean {
   const advertised = stripCandidateLabels(requestProjection),
     durable = JSON.parse(durableProjectionJson);
   const advertisedCandidates = Array.isArray(advertised.candidates) ? advertised.candidates : [],

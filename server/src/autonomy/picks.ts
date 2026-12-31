@@ -4,13 +4,14 @@
  * an act, and where the words plainly name somebody else, the words win. An assisted campaign gets no picks from here:
  * there they only stand in the prompt, as they always did.
  */
-import type { PrivateAdventureTurn, SheetContextEntry } from "@velvet/contracts";
+import { powerReferenceSchema, type PrivateAdventureTurn, type SheetContextEntry } from "@velvet/contracts";
 import { isDirectDeclarationAttempt, statesConcreteAction } from "../agent/declarationAttempt.js";
 import { mentionsAttack } from "../agent/attackIntent.js";
 import type { CampaignAgentContextSnapshot } from "../context.js";
 import { isAutonomousCampaign } from "../repo/encounter/enemyTactics.js";
 import { foldName } from "../repo/foldName.js";
 import type { Repository } from "../repo/index.js";
+import { readPowerStates } from "../repo/powerRepo.js";
 import { getRepositoryDatabase } from "../repo/repoContext.js";
 import { SKILLS } from "../repo/skills.js";
 import { keepsakesOf } from "../repo/worldState/loot.js";
@@ -35,6 +36,8 @@ export interface Picks {
   things: PickedThing[];
   powers: { name: string; reference: NonNullable<SheetContextEntry["catalogReference"]> }[];
   people: PersonInSight[];
+  /** Everybody the hero can see, to tell whom the words name. */
+  inSight: PersonInSight[];
   /** Picked when the turn was sent, and gone since. */
   gone: string[];
 }
@@ -70,10 +73,8 @@ export function picksOf(turn: PrivateAdventureTurn): Picks | null {
   const carried = db.prepare(
     "SELECT 1 FROM rpg_inventory_entries_v25 WHERE campaign_id=? AND actor_id=? AND entry_id=?",
   );
-  const inSight = entries.some(({ reference }) => reference.section === "people")
-    ? peopleInSight(db, campaignId, sessionId, actorId)
-    : [];
-  const picks: Picks = { how: howOf(entries), things: [], powers: [], people: [], gone: [] };
+  const inSight = peopleInSight(db, campaignId, sessionId, actorId);
+  const picks: Picks = { how: howOf(entries), things: [], powers: [], people: [], inSight, gone: [] };
   for (const { reference, label, catalogReference } of entries) {
     if (reference.section === "people") {
       const person = personNamed(inSight, reference.key);
@@ -131,17 +132,10 @@ const actsWith = (declaration: string, name: string): boolean => {
 };
 
 /** Why a picked spell or ability cannot be used now, or null when nothing the server counts stands in the way. */
-function whyNoPower(repository: Repository, turn: PrivateAdventureTurn, power: Picks["powers"][number]): string | null {
-  const snapshot = repository.getActorPowerSnapshot(OWNER, turn.actorId);
-  const same = (value: { kind: string; packId: string; packVersion: string; definitionId: string }) =>
-    value.kind === power.reference.kind &&
-    value.packId === power.reference.packId &&
-    value.packVersion === power.reference.packVersion &&
-    value.definitionId === power.reference.definitionId;
-  const state = snapshot?.legalNow.find(({ powerRef }) => same(powerRef));
-  if (!snapshot || !state) return `You do not know ${power.name}.`;
-  const why = whyNotNow(state, snapshot.uses.find(({ powerRef }) => same(powerRef))?.recovery);
-  return why && `You cannot use ${power.name} now: ${why}.`;
+function whyNoPower(turn: PrivateAdventureTurn, { name, reference }: Picks["powers"][number]): string | null {
+  const known = powerReferenceSchema.parse(reference);
+  const why = whyNotNow(readPowerStates(getRepositoryDatabase(), turn.campaignId, turn.actorId, [known]), 0);
+  return why && `You cannot use ${name} now: ${why}.`;
 }
 
 /**
@@ -154,7 +148,7 @@ export function preparePicks(repository: Repository, turn: PrivateAdventureTurn,
   if (picks.gone.length)
     return `${picks.gone.join(" and ")} ${picks.gone.length > 1 ? "are" : "is"} no longer at hand. ${keeps}`;
   for (const power of picks.powers) {
-    const why = actsWith(turn.declaration, power.name) ? whyNoPower(repository, turn, power) : null;
+    const why = actsWith(turn.declaration, power.name) ? whyNoPower(turn, power) : null;
     if (why) return `${why} ${keeps}`;
   }
   const weapon = only(picks.things.filter((thing) => thing.weapon));
@@ -202,7 +196,8 @@ export function aimedSnapshot(
       targetId === null ||
       targetId === encounter.currentCombatantId ||
       aimed.has(targetId) ||
-      Boolean(candidate.targetLabel && saysName(declaration, candidate.targetLabel, names))
+      // The candidates call opponents by number, so the name comes from whoever stands there.
+      picks.inSight.some(({ combatantId, name }) => combatantId === targetId && saysName(declaration, name, names))
     );
   });
   return {
@@ -254,6 +249,22 @@ const entriesBehind = (turnId: string): Map<string, string | null> =>
     ).map(({ id, entryId }) => [id, entryId]),
   );
 
+/** Whom each combat row is aimed at, by the name players know. */
+function targetsBehind(turnId: string, inSight: readonly PersonInSight[]): Map<string, string> {
+  const rows = getRepositoryDatabase()
+    .prepare(
+      `SELECT candidate_id id,json_extract(private_json,'$.targetCombatantId') targetId
+      FROM adventure_exact_action_candidates_v56 WHERE turn_id=? AND action_kind IN ('combat-consumable','combat-power')`,
+    )
+    .all(turnId) as { id: string; targetId: string }[];
+  return new Map(
+    rows.flatMap(({ id, targetId }): [string, string][] => {
+      const person = inSight.find(({ combatantId }) => combatantId === targetId);
+      return person ? [[id, person.name]] : [];
+    }),
+  );
+}
+
 /** Leaves only the rows about the things that were picked: that very dagger, never another one. */
 export function pickedItemRows<T extends Row>(picks: Picks | null, turnId: string, rows: T[]): T[] {
   if (!picks?.things.length || !rows.length) return rows;
@@ -273,8 +284,7 @@ export const pickedPowerRows = <T extends { powerName: string }>(picks: Picks | 
  */
 export function pickedAction(
   picks: Picks | null,
-  actorId: string,
-  said: string,
+  { turnId, actorId, declaration: said }: PrivateAdventureTurn,
   rows: {
     inventory: readonly ItemRow[];
     powers: readonly PowerRow[];
@@ -287,10 +297,12 @@ export function pickedAction(
   if (/\b(?:then|while)\b|;/iu.test(declaration)) return null;
   const people = picks.people.map(({ name }) => name);
   const hero = nameOf(actorId);
+  const targets = targetsBehind(turnId, picks.inSight);
+  const targetOf = (row: CombatRow) => [targets.get(row.candidateId) ?? row.target];
   /** The row aimed at whoever was picked or named; failing that the only one there is. */
-  const aimed = <T>(from: readonly T[], targets: (row: T) => readonly string[]): T | null => {
+  const aimed = <T>(from: readonly T[], namesOf: (row: T) => readonly string[]): T | null => {
     const named = from.filter((row) =>
-      targets(row).some((name) => people.includes(name) || (name !== hero && saysName(declaration, name))),
+      namesOf(row).some((name) => people.includes(name) || (name !== hero && saysName(declaration, name))),
     );
     return named.length ? only(named) : people.length ? null : only(from);
   };
@@ -299,10 +311,7 @@ export function pickedAction(
   const power = only(picks.powers);
   if (power && actsWith(declaration, power.name))
     return (
-      take(
-        "exact_combat_power.select",
-        aimed(rows.combatPowers, (row) => [row.target]),
-      ) ??
+      take("exact_combat_power.select", aimed(rows.combatPowers, targetOf)) ??
       take(
         "exact_power_use.select",
         // Out of a fight only heroes can be chosen, so somebody else who was picked is left to the ruling.
@@ -316,10 +325,8 @@ export function pickedAction(
   const own = rows.consumables.filter((row) => row.target === hero && row.consequences[0]?.kind !== "damage");
   if (USES.test(declaration))
     return (
-      take(
-        "exact_combat_consumable.select",
-        aimed(rows.consumables, (row) => [row.target]) ?? (people.length ? null : only(own)),
-      ) ?? take("exact_inventory_action.select", people.length ? null : only(items("consume")))
+      take("exact_combat_consumable.select", aimed(rows.consumables, targetOf) ?? (people.length ? null : only(own))) ??
+      take("exact_inventory_action.select", people.length ? null : only(items("consume")))
     );
   const action = GIVES.test(declaration)
     ? aimed(items("gift"), (row) => (row.recipient ? [row.recipient] : []))

@@ -1,15 +1,16 @@
 /** Why a spell or ability cannot be used now, in words for a player. */
-import type { ActorPowerSnapshot } from "../powerRepo.js";
+import type { readPowerStates } from "../powerRepo.js";
 
-type State = Pick<ActorPowerSnapshot["legalNow"][number], "reasons">;
+type States = ReturnType<typeof readPowerStates>;
 const BACK = { "short-rest": "a short rest", "long-rest": "a long rest", encounter: "the next fight", none: null };
 
-/** Null when nothing the server counts stands in the way. */
-export function whyNotNow(state: State, recovery: keyof typeof BACK = "none"): string | null {
-  if (state.reasons.includes("spell-slot-unavailable")) return "no spell slot left; a rest brings them back";
-  if (state.reasons.includes("finite-uses-exhausted")) {
-    const back = BACK[recovery];
-    return back ? `used up; ${back} brings it back` : "used up";
-  }
+/** Part of a sentence, or null when nothing the server counts stands in the way. */
+export function whyNotNow(states: States, index: number): string | null {
+  const { definition, recovery } = states.definitions[index]!;
+  const { reasons } = states.legalNow[index]!;
+  if (reasons.includes("spell-slot-unavailable")) return "no spell slot left; a rest brings them back";
+  if (reasons.includes("finite-uses-exhausted"))
+    return BACK[recovery] ? `used up; ${BACK[recovery]} brings it back` : "used up";
+  if (definition.mechanics.actionCost === "reaction") return "it only answers what somebody else does";
   return null;
 }

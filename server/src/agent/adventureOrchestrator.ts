@@ -3153,7 +3153,7 @@ export async function orchestrateAdventureTurn(
     (selected.length !== persistedToolNames.size || selected.some((tool) => !persistedToolNames.has(tool.name)))
   )
     return { turn, outcome: "fallback", limitations: ADVENTURE_TOOL_LIMITATIONS };
-  const exactRow = pickedAction(picks, turn.actorId, turn.declaration, {
+  const exactRow = pickedAction(picks, turn, {
     inventory: providerInventory,
     powers: providerPowers,
     consumables: providerConsumables,

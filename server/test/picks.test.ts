@@ -5,6 +5,7 @@ import DatabaseDriver from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { personReference, skillReference, type SheetReference, type WorldEffect } from "@velvet/contracts";
 import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.js";
+import { createSessionCookie } from "../src/http/requestPrincipal.js";
 import { closeRepo, createRepository } from "../src/repo/index.js";
 import { LongrunGame, OWNER, execute, query, type CheckSpec, type RulingSpec } from "./fixtures/longrunCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
@@ -96,7 +97,7 @@ async function start() {
     sturdy();
     return combat.encounterId;
   };
-  const rewindable = () => {
+  const rewindable = async () => {
     const timeline = query<{ id: string; revision: number }>(
       `SELECT timeline.id,timeline.revision FROM campaigns campaign JOIN campaign_timelines timeline
         ON timeline.id=campaign.active_timeline_id`,
@@ -107,11 +108,15 @@ async function start() {
         expectedRevision: game.revision(),
         idempotencyKey: randomUUID(),
       });
-      expect(response.statusCode, response.body).toBeLessThan(300);
+      expect(response.statusCode, `${path} ${response.body}`).toBeLessThan(300);
       return response.json();
     };
-    const made = post("checkpoints", { timelineId: timeline.id, timelineRevision: timeline.revision, label: "before" });
-    return async () => post("checkpoint-restores", { checkpointId: (await made).checkpoint.id });
+    const made = await post("checkpoints", {
+      timelineId: timeline.id,
+      timelineRevision: timeline.revision,
+      label: "before",
+    });
+    return async () => post("checkpoint-restores", { checkpointId: made.checkpoint.id });
   };
   apply(here.map(({ id }) => ({ kind: "npc.move", npcId: id, locationId: place })));
   const heroes = query<{ id: string; name: string }>(
@@ -225,8 +230,7 @@ describe("with what", () => {
     ]);
     expect(f.inHand()).toEqual(["light-crossbow"]);
     const asked = f.game.providerRecords.find(({ purpose }) => purpose === "combat")!.text;
-    expect(asked).toContain(`against ${second!.name}`);
-    expect(asked).not.toContain(`against ${first!.name}`);
+    expect(new Set(asked.match(/Basic attack against Enemy combatant \d/gu)).size).toBe(1);
     const struck = query<{ label: string }>(
       `SELECT label.label FROM combat_commands_v27 command JOIN encounter_combatant_label_v67 label
         ON label.combatant_id=json_extract(command.canonical_request_json,'$.targetIds[0]')
@@ -238,7 +242,8 @@ describe("with what", () => {
 
   it("puts the weapon back after a rewind", async () => {
     const f = await start();
-    const rewind = f.rewindable();
+    await f.rule("I hang my coat on the peg", []);
+    const rewind = await f.rewindable();
     await f.rule("I draw it and lay it on the table", [item(f.entry("dagger")[0]!)]);
     expect(f.inHand()).toEqual(["dagger"]);
     await rewind();
@@ -380,7 +385,7 @@ describe("at whom", () => {
     const f = await start();
     const target = f.here.at(-1)!;
     await f.game.play("I attack him with my staff", { tag: "x" }, [personReference(target.name)]);
-    expect(fighting()).toBe(true);
+    expect(query("SELECT 1 FROM encounter WHERE status<>'preparing'")).toHaveLength(1);
     expect(
       query("SELECT 1 FROM encounter_combatant_label_v67 WHERE label=?", target.name).length +
         query("SELECT 1 FROM world_effect_commands WHERE json_extract(request_json,'$.deed.npcId')=?", target.id)
@@ -399,6 +404,72 @@ describe("at whom", () => {
     expect((await f.game.play("I wave at them", { tag: "x" }, [personReference(f.here[1]!.name)])).status).toBe(200);
   }, 60_000);
 });
+
+it("drinks the picked potion and no stronger one, in a fight and out of it", async () => {
+  const f = await start();
+  const left = (name: string) =>
+    query<{ n: number }>("SELECT quantity n FROM rpg_inventory_entries_v25 WHERE entry_id=?", f.entry(name)[0]!)[0]!.n;
+  const potion = item(f.entry("potion-of-healing-greater")[0]!);
+  execute("UPDATE rpg_actor_resources SET current=3 WHERE name='health' AND actor_id=?", f.actorId);
+  await f.game.play("I drink it", { tag: "x" }, [potion]);
+  expect(left("potion-of-healing-greater")).toBe(9);
+  f.fight(f.here[0]!.id);
+  await f.game.play("I drink it", { tag: "x" }, [potion]);
+  expect(left("potion-of-healing-greater")).toBe(8);
+  expect(left("potion-of-healing-supreme")).toBe(10);
+}, 60_000);
+
+it("keeps somebody hidden a secret, and serves every signed-in player as themselves", async () => {
+  process.env.VELVET_SESSION_SECRET = "test-session-secret";
+  const f = await start();
+  const clerk = f.here[1];
+  f.apply([{ kind: "npc.introduce", name: "Velda Shade", about: "Somebody who watches from the gallery" }]);
+  const [shade] = query<{ id: string; name: string }>(
+    "SELECT npc_id id,public_name name FROM campaign_npcs_v28 WHERE public_name='Velda Shade'",
+  );
+  const db = new DatabaseDriver(path.join(process.env.VELVET_DATA_DIR!, "velvet.sqlite"));
+  db.pragma("foreign_keys=OFF");
+  db.prepare(
+    `INSERT INTO campaign_generation_accepted_artifacts_v52(campaign_id,artifact_key,artifact_kind,visibility,
+      canonical_json,canonical_digest,source_draft_id,server_resource_id,accepted_at)
+    VALUES(?,'npc:shade','npc','gm','{}',?,'missing-draft',?,?)`,
+  ).run(f.campaignId, "b".repeat(64), shade!.id, new Date().toISOString());
+  db.close();
+  const other = f.heroes[0]!;
+  execute("INSERT INTO principals(id,display_name,is_local) VALUES('player-two','Second player',0)");
+  execute("INSERT INTO campaign_memberships VALUES(?,'player-two','player',?)", f.campaignId, new Date().toISOString());
+  execute("UPDATE campaign_actor_private_state SET controller_principal_id='player-two' WHERE actor_id=?", other.id);
+  const say = (picked: SheetReference) =>
+    f.game.app.inject({
+      method: "POST",
+      url: "/api/rpg/v1/adventure-turns/stream",
+      headers: {
+        "content-type": "application/json",
+        cookie: createSessionCookie("player-two").split(";")[0]!,
+      },
+      payload: {
+        campaignId: f.campaignId,
+        sessionId: f.sessionId,
+        actorId: other.id,
+        declaration: "I wave",
+        sheetReferences: [picked],
+        expectedRevision: f.game.revision(),
+        idempotencyKey: randomUUID(),
+      },
+    });
+  const hidden = await say(personReference(shade!.name));
+  const madeUp = await say(personReference("Nobody At All"));
+  expect([hidden.statusCode, madeUp.statusCode]).toEqual([409, 409]);
+  expect(hidden.json().detail).toBe(madeUp.json().detail);
+  // Another player's belongings are not theirs to pick.
+  expect((await say(item(f.entry("dagger")[0]!))).statusCode).toBe(409);
+  expect((await say(personReference(clerk!.name))).statusCode).toBe(200);
+  const [turn] = query<{ by: string; hero: string }>(
+    "SELECT principal_id by,actor_id hero FROM adventure_turns ORDER BY rowid DESC LIMIT 1",
+  );
+  expect(turn).toEqual({ by: "player-two", hero: other.id });
+  delete process.env.VELVET_SESSION_SECRET;
+}, 60_000);
 
 it("changes nothing in an assisted campaign", async () => {
   const f = await start();

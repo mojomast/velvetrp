@@ -364,12 +364,12 @@ export function playSheet(
   const powers = readPowerStates(db, campaignId, actorId, known);
   const spells: NonNullable<PlaySheet["magic"]>["spells"] = [];
   const features: PlaySheet["features"] = [];
-  powers.definitions.forEach(({ reference, definition, spellLevel, recovery }, index) => {
+  powers.definitions.forEach(({ reference, definition, spellLevel }, index) => {
     const { name, description, mechanics } = definition;
     const key = JSON.stringify([reference.kind, reference.packId, reference.packVersion, reference.definitionId]);
     const about = plainAbout(description);
     const slow = fighting && "castingTime" in mechanics && /minute|hour/u.test(mechanics.castingTime ?? "");
-    const notNow = whyNotNow(powers.legalNow[index]!, recovery) ?? (slow ? "takes too long in a fight" : null);
+    const notNow = whyNotNow(powers, index) ?? (slow ? "takes too long in a fight" : null);
     const ready = notNow === null;
     const value = ready ? "ready" : notNow;
     if ("level" in mechanics && spellLevel !== null)
