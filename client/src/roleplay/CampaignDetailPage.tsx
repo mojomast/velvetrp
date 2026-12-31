@@ -1,3 +1,4 @@
+import { StoryEndingButton } from "../components/rpg/play/ending/StoryEnding";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import {
@@ -25,6 +26,7 @@ import {
   setupOriginalStarter,
   setupSrd51Starter,
   type CampaignDetail,
+  getStoryReplay,
 } from "../api";
 import type {
   CampaignAdministrationHttpResponse,
@@ -3034,6 +3036,15 @@ export function CampaignDetailPage({
                               >
                                 {roomOpenPending ? "Opening room…" : "Open room"}
                               </button>
+                              {mechanicsEnabled && (
+                                <StoryEndingButton
+                                  saving
+                                  className="ghost"
+                                  campaignId={campaign.id}
+                                  sessionId={room.sessionId}
+                                  getStoryReplay={getStoryReplay}
+                                />
+                              )}
                               {campaign.actorRole === "owner" && (
                                 <button
                                   className="ghost room-detach"

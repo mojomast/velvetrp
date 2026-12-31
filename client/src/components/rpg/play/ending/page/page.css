@@ -593,6 +593,12 @@ footer article h3 {
     display: none;
   }
 }
+/* The slider tells the place already. */
+@media (max-width: 480px) {
+  .where {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .roll[data-fresh] svg {
     animation: tumble 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
