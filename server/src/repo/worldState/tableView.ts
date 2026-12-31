@@ -10,7 +10,7 @@ import { conditionsFor } from "../encounter/combatConditionRuntime.js";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { holdsWeapon, isDisarmed } from "../encounter/stunts.js";
 import { ACTOR_CONDITIONS, actorConditions } from "./actorCondition.js";
-import { actorHealth } from "./actorPurse.js";
+import { actorHealth, actorPurse } from "./actorPurse.js";
 import { companionCards } from "./companions.js";
 import { elapsedMinutes, controlsActor, isGm, isMember } from "./worldEffects.js";
 import { timeOfDay } from "./dayNight.js";
@@ -296,7 +296,9 @@ export function tableView(
         ORDER BY updated_at DESC,rowid DESC LIMIT 6`,
       )
       .all(campaignId) as TableView["clocks"],
-    wanted: wantedOf(db, campaignId, sessionId, actorId).slice(0, 4),
+    wanted: wantedOf(db, campaignId, sessionId, actorId)
+      .slice(0, 4)
+      .map((entry) => ({ ...entry, currency: actorPurse(db, campaignId, actorId)?.currency ?? "gold" })),
     fight,
     ideas: !autonomous
       ? []

@@ -13,11 +13,16 @@ const WORDS: readonly [PlaceLook, string][] = [
   ["forest", "wood|woods|grove|forest|thicket|copse"],
   ["ruin", "ruin|ruined|abandoned|derelict"],
 ];
-const PATTERNS = WORDS.map(([look, words]) => [look, new RegExp(`\\b(?:${words})(?:s|es)?\\b`, "iu")] as const);
+const PATTERNS = WORDS.map(([look, words]) => [look, new RegExp(`\\b(?:${words})(?:s|es)?\\b(?!-)`, "iu")] as const);
+
+/** A description that speaks of these is about somewhere under the sky, whatever lies beneath it. */
+const UNDER_THE_SKY =
+  /\b(?:streets?|squares?|crossings?|markets?|aboveground|roof(?:s|tops)?|subsid(?:ed|ence)|open air)\b/iu;
 
 export function placeLook(name: string, description: string): PlaceLook {
   for (const text of [name, description]) {
-    const found = PATTERNS.find(([, pattern]) => pattern.test(text));
+    const outside = text === description && UNDER_THE_SKY.test(text);
+    const found = PATTERNS.find(([look, pattern]) => !(outside && look === "underground") && pattern.test(text));
     if (found) return found[0];
   }
   return "town";

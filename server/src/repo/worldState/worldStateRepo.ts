@@ -259,6 +259,8 @@ export function createWorldStateRepository(
     sessionId: string,
     audience: "player" | "gm",
     focus: { locationId: string | null; actorId: string | null },
+    /** For the players' journal: newest first, each fact saying whether it is about a person or a place. */
+    journal = false,
   ): WorldStateProjection {
     guard();
     requireMember(principalId, campaignId);
@@ -334,7 +336,7 @@ export function createWorldStateRepository(
     )
       .map((fact) => ({
         fact,
-        rank: near.has(`${fact.kind}:${fact.id}`) ? 0 : fact.significance === "major" ? 1 : 2,
+        rank: journal ? 0 : near.has(`${fact.kind}:${fact.id}`) ? 0 : fact.significance === "major" ? 1 : 2,
       }))
       .sort((a, b) => a.rank - b.rank);
     for (const { fact } of facts) {
@@ -358,6 +360,11 @@ export function createWorldStateRepository(
               ? "principle"
               : fact.predicate,
         value: fact.value,
+        ...(journal && (fact.kind === "npc" || fact.kind === "actor")
+          ? { about: "person" as const }
+          : journal && fact.kind === "location"
+            ? { about: "place" as const }
+            : {}),
       });
     }
     return worldStateProjectionSchema.parse(state);
@@ -408,10 +415,14 @@ export function createWorldStateRepository(
           ORDER BY location.actor_id LIMIT 1`,
         )
         .get(campaignId, sessionId, principalId) as { actorId: string; locationId: string } | undefined;
-      const state = getWorldStateForPrompt(principalId, campaignId, sessionId, "player", {
-        actorId: focus?.actorId ?? null,
-        locationId: focus?.locationId ?? null,
-      });
+      const state = getWorldStateForPrompt(
+        principalId,
+        campaignId,
+        sessionId,
+        "player",
+        { actorId: focus?.actorId ?? null, locationId: focus?.locationId ?? null },
+        true,
+      );
       const companions = partyCards(db, campaignId, sessionId, principalId);
       return companions.length ? { ...state, companions } : state;
     },

@@ -14,7 +14,9 @@ import type { SentenceBuilder } from "./useSentenceBuilder";
 export const DRAG_TYPE = "application/x-velvet-piece";
 
 export interface IntentTools {
-  /** False while nothing can be written, such as during a turn, and where there is no input at all. */
+  /** False for somebody who only watches: then there is nothing to press, and names are plain text. */
+  plays: boolean;
+  /** False while nothing can be written, such as during a turn. What can be pressed stays, and does nothing. */
   ready: boolean;
   /** The sheet of the hero being played, null until it is read. It is read again after every turn. */
   sheet: PlaySheet | null;
@@ -29,12 +31,19 @@ export interface IntentTools {
   fits: (target: IntentTarget) => boolean;
   /** Fills that gap. False when there is none: then show the intents. */
   fill: (target: IntentTarget) => boolean;
-  /** Fills the gap, or else opens the menu of intents beside the element that was pressed. */
-  press: (target: IntentTarget, anchor: HTMLElement) => void;
+  /**
+   * Fills the gap, or else opens the menu of intents beside the element that was pressed. `onPicked` is called just
+   * before something is written: a sheet or drawer that covers the input closes itself there.
+   */
+  press: (target: IntentTarget, anchor: HTMLElement, onPicked?: () => void) => void;
   /** Everything a button needs: press, drag onto the input, and the words for a screen reader's "has a menu". */
-  bind: (target: IntentTarget) => {
+  bind: (
+    target: IntentTarget,
+    onPicked?: () => void,
+  ) => {
     onClick: (event: MouseEvent<HTMLElement>) => void;
     "aria-haspopup": "menu";
+    "aria-disabled": true | undefined;
     draggable: boolean;
     onDragStart: (event: DragEvent<HTMLElement>) => void;
     "data-fits": true | undefined;
@@ -48,6 +57,7 @@ export const IntentContext = createContext<IntentContextValue | null>(null);
 
 /** Outside a play screen everything is quietly unavailable, so that a part can be shown and tested alone. */
 const NOWHERE: IntentTools = {
+  plays: false,
   ready: false,
   sheet: null,
   person: (name) => personTarget(name, EMPTY_INDEX),
@@ -60,6 +70,7 @@ const NOWHERE: IntentTools = {
   bind: () => ({
     onClick: () => {},
     "aria-haspopup": "menu",
+    "aria-disabled": undefined,
     draggable: false,
     onDragStart: () => {},
     "data-fits": undefined,
@@ -81,7 +92,7 @@ const EMPTY_INDEX = { sheet: null, view: null, people: [], places: [], own: [], 
  *   {intent.intentsFor(weapon).map(({ id, label, hint }) => <button onClick={() => intent.write(weapon, id)}>…)}
  *
  * Give play sheet entries as they come from the server ({ pick, can, … }); never build a reference by hand. While
- * `ready` is false show plain text or a disabled button. `data-fits` is set while pressing would fill a gap.
+ * `ready` is false a bound button stays and does nothing. `data-fits` is set while pressing would fill a gap.
  */
 export function useIntent(): IntentTools {
   return useContext(IntentContext) ?? NOWHERE;
@@ -92,16 +103,19 @@ export const useIntentContext = (): IntentContextValue | null => useContext(Inte
 export function toolsOf(
   builder: SentenceBuilder,
   ready: boolean,
-  openMenu: (target: Pickable, anchor: HTMLElement) => void,
+  openMenu: (target: Pickable, anchor: HTMLElement, onPicked?: () => void) => void,
   onDrag: (target: Pickable | null) => void,
 ): IntentTools {
   const { resolve } = builder;
-  const press: IntentTools["press"] = (target, anchor) => {
+  const press: IntentTools["press"] = (target, anchor, onPicked) => {
     if (!ready) return;
     const item = resolve(target);
-    if (!builder.fill(item)) openMenu(item, anchor);
+    if (!builder.fits(item)) return openMenu(item, anchor, onPicked);
+    onPicked?.();
+    builder.fill(item);
   };
   return {
+    plays: builder.actorId !== "",
     ready,
     sheet: builder.index.sheet,
     person: (name) => personTarget(name, builder.index),
@@ -111,9 +125,10 @@ export function toolsOf(
     fits: (target) => builder.fits(resolve(target)),
     fill: (target) => builder.fill(resolve(target)),
     press,
-    bind: (target) => ({
-      onClick: (event) => press(target, event.currentTarget),
+    bind: (target, onPicked) => ({
+      onClick: (event) => press(target, event.currentTarget, onPicked),
       "aria-haspopup": "menu",
+      "aria-disabled": !ready || undefined,
       draggable: ready,
       onDragStart: (event) => {
         const item = resolve(target);

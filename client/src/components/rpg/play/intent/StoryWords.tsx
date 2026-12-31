@@ -54,14 +54,14 @@ export function StoryWords({ text, before }: { text: string; before: string }) {
     <>
       {parts.map(({ said, target, first }, index) => {
         if (!target) return said;
-        const { "aria-haspopup": popup, ...press } = intent.bind(target);
+        const { "aria-haspopup": popup, "aria-disabled": disabled, ...press } = intent.bind(target);
         return first ? (
           <button
             type="button"
             className="story-name"
             key={index}
             aria-haspopup={popup}
-            aria-disabled={!intent.ready || undefined}
+            aria-disabled={disabled}
             {...press}
             tabIndex={stops ? 0 : -1}
           >

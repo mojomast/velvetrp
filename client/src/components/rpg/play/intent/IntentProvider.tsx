@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { HeroHuesContext } from "../heroColors";
 import { intentOptions, type Pickable } from "./pickables";
 import { IntentContext, toolsOf } from "./useIntent";
@@ -111,12 +112,12 @@ export function IntentProvider({
   hues: ReadonlyMap<string, number>;
   children: ReactNode;
 }) {
-  const [menu, setMenu] = useState<{ target: Pickable; anchor: HTMLElement } | null>(null);
+  const [menu, setMenu] = useState<{ target: Pickable; anchor: HTMLElement; onPicked?: () => void } | null>(null);
   builder.enabledRef.current = ready;
   const tools = toolsOf(
     builder,
     ready,
-    (target, anchor) => setMenu({ target, anchor }),
+    (target, anchor, onPicked) => setMenu({ target, anchor, onPicked }),
     (target) => {
       dragged = target;
     },
@@ -135,22 +136,26 @@ export function IntentProvider({
     <HeroHuesContext.Provider value={hues}>
       <IntentContext.Provider value={{ ...tools, builder }}>
         {children}
-        {menu && (
-          <IntentMenu
-            target={menu.target}
-            anchor={menu.anchor}
-            onChoose={(intent) => {
-              setMenu(null);
-              // On a phone the input is not focused, so the focus goes back to where the player was.
-              menu.anchor.focus({ preventScroll: true });
-              tools.write(menu.target, intent);
-            }}
-            onClose={(giveFocusBack) => {
-              setMenu(null);
-              if (giveFocusBack) menu.anchor.focus({ preventScroll: true });
-            }}
-          />
-        )}
+        {menu &&
+          createPortal(
+            <IntentMenu
+              target={menu.target}
+              anchor={menu.anchor}
+              onChoose={(intent) => {
+                setMenu(null);
+                // On a phone the input is not focused, so the focus goes back to where the player was.
+                menu.anchor.focus({ preventScroll: true });
+                menu.onPicked?.();
+                tools.write(menu.target, intent);
+              }}
+              onClose={(giveFocusBack) => {
+                setMenu(null);
+                if (giveFocusBack) menu.anchor.focus({ preventScroll: true });
+              }}
+            />,
+            // A sheet over the page lies above everything outside it, so the menu goes inside.
+            menu.anchor.closest<HTMLElement>("dialog[open]") ?? document.body,
+          )}
       </IntentContext.Provider>
     </HeroHuesContext.Provider>
   );

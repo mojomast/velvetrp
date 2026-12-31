@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorldStatePanel, type WorldStatePanelApi } from "./WorldStatePanel";
 
@@ -19,7 +19,7 @@ function api(getCampaignWorldState: WorldStatePanelApi["getCampaignWorldState"])
 describe("WorldStatePanel", () => {
   afterEach(cleanup);
 
-  it("lists facts, notable statuses and clocks with progress as 2 of 6", async () => {
+  it("tells facts, statuses and clocks with progress as 2 of 6", async () => {
     render(
       <WorldStatePanel
         campaignId="campaign"
@@ -29,11 +29,39 @@ describe("WorldStatePanel", () => {
       />,
     );
     expect(await screen.findByText("Harbor")).toBeTruthy();
-    expect(screen.getByText(/closed to ships/)).toBeTruthy();
+    expect(screen.getByText(/Closed to ships/)).toBeTruthy();
     expect(screen.getByText("Mara", { exact: false })).toBeTruthy();
     expect(screen.getByText("flooded", { exact: false })).toBeTruthy();
     expect(screen.getByText("Tide")).toBeTruthy();
     expect(screen.getByText("2 of 6")).toBeTruthy();
+  });
+
+  it("reads as sentences grouped by who they are about, without predicates, and can be searched when long", async () => {
+    const facts = [
+      { subject: "Quillon", predicate: "what-ails-him", value: "His mouth is full of salt.", about: "person" as const },
+      { subject: "Slake-Head", predicate: "toll", value: "Two silver at the gate", about: "place" as const },
+      ...Array.from({ length: 10 }, (_, index) => ({
+        subject: `Person ${index}`,
+        predicate: "mood",
+        value: "grim",
+        about: "person" as const,
+      })),
+    ];
+    render(
+      <WorldStatePanel
+        campaignId="campaign"
+        sessionId="room"
+        refreshKey="a"
+        api={api(vi.fn().mockResolvedValue({ ...world, facts, statuses: [], clocks: [] }))}
+      />,
+    );
+    expect(await screen.findByText("His mouth is full of salt.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "People" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Places" })).toBeTruthy();
+    expect(screen.getByRole("region").textContent).not.toMatch(/what.ails|toll:|mood:/);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "silver" } });
+    expect(screen.getByText("Two silver at the gate")).toBeTruthy();
+    expect(screen.queryByText("His mouth is full of salt.")).toBeNull();
   });
 
   it("shows each companion's voiced principles and a word for how they feel, without numbers", async () => {
@@ -78,7 +106,7 @@ describe("WorldStatePanel", () => {
         api={api(vi.fn().mockRejectedValue(new Error("down")))}
       />,
     );
-    expect(screen.getByRole("status").textContent).toContain("Loading world state");
+    expect(screen.getByRole("status").textContent).toContain("Loading what the world knows");
     expect((await screen.findByRole("alert")).textContent).toContain("could not be loaded");
   });
 

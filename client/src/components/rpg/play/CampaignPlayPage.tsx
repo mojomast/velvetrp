@@ -74,12 +74,14 @@ import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
 import { WorldStatePanel } from "./WorldStatePanel";
 import { useDayTime } from "./DayTime";
 import { TableComposer } from "./TableComposer";
-import { TableCompanion } from "./TableCompanion";
+import { TablePanel } from "./TablePanel";
+import { TablePhoneStrip } from "./TablePhoneStrip";
 import { TableNotice, useLasting, type TableNoticeItem } from "./TableNotice";
 import { heroHues } from "./heroColors";
 import { StoryLight } from "../../../theme/ThemeControls";
 import { inPlayerWords, tableStatus } from "./playWords";
 import { sharedReceipts } from "./turnReceipts";
+import { useSceneImage } from "./scene/useSceneImage";
 import { useTableView, type TableViewApi } from "./useTableView";
 import { IntentProvider } from "./intent/IntentProvider";
 import { usePlaySheet, type GetPlaySheet } from "./intent/usePlaySheet";
@@ -423,6 +425,12 @@ export function CampaignPlayPage({
     surface === "story" ? builder.draft : plainDraft;
   const clearDraftRef = useRef(clearDraft);
   clearDraftRef.current = clearDraft;
+  const sceneImage = useSceneImage(
+    campaignId,
+    sessionId,
+    activeScene?.sceneKey ?? `session:${sessionId}`,
+    surface === "story" && imagesEnabled && authorizationCanAct ? sceneImageApi : undefined,
+  );
   const dayTime = useDayTime({
     campaignId,
     sessionId,
@@ -2287,8 +2295,8 @@ export function CampaignPlayPage({
               />
             )}
             <p>
-              Known locations, present cast, objectives, and published lore. Review direct party travel in Travel; use
-              Character for inventory and advancement.
+              Places, people, aims and anything you have been handed. Plan a journey under Travel; your belongings and
+              your next level are reached from Character.
             </p>
             <div className="atlas-character-actions">
               <button type="button" onClick={() => openTool("travel")}>
@@ -2623,13 +2631,57 @@ export function CampaignPlayPage({
       setTableView("map");
       requestAnimationFrame(() => document.getElementById("table-map")?.focus());
     };
+    /** The side panel; in the phone's sheet, whatever leaves the sheet closes it first. */
+    const panel = (leave: () => void = () => {}) => (
+      <TablePanel
+        view={tableData}
+        character={
+          selectedActorId
+            ? {
+                actorId: selectedActorId,
+                getSheet: api.getActorGameplaySheet,
+                refreshKey: reconciliationRevision + liveRefreshRevision,
+                selectedKeys: new Set(sheetContext.map((entry) => sheetReferenceKey(entry.reference))),
+                onReference: toggleSheetReference,
+                canReference: referenceReady,
+                onOpenSheet: () => {
+                  leave();
+                  openTool("character");
+                },
+              }
+            : null
+        }
+        onPicked={leave}
+        description={tableData?.scene?.description ?? activeScene?.description}
+        illustration={sceneImageNode}
+        onMap={() => {
+          leave();
+          showMap();
+        }}
+        onHelp={() => {
+          leave();
+          openTool("help");
+        }}
+      />
+    );
     return (
       <IntentProvider builder={builder} ready={referenceReady} hues={heroHues(actorNames.keys())}>
         <StoryLight phase={time?.phase} settled={phase === "idle" || phase === "terminal"} />
         <AdventureTable
           headingRef={headingRef}
           campaignName={identity?.id === campaignId ? identity.name : "Adventure room"}
-          scene={place || time || transcriptState === "loading" ? { place, time } : null}
+          scene={
+            place || time || transcriptState === "loading"
+              ? {
+                  place,
+                  time,
+                  look: tableData?.scene?.look,
+                  description: tableData?.scene?.description ?? activeScene?.description,
+                  image: sceneImage,
+                  heroes: tableData?.party,
+                }
+              : null
+          }
           role={role}
           status={statusWords}
           statusAction={
@@ -2664,15 +2716,8 @@ export function CampaignPlayPage({
               inputRef={composerRef}
             />
           }
-          companion={
-            <TableCompanion
-              description={tableData?.scene?.description ?? activeScene?.description}
-              illustration={sceneImageNode}
-              character={quickNode}
-              onMap={showMap}
-              onHelp={() => openTool("help")}
-            />
-          }
+          companion={panel()}
+          phoneStrip={tableData ? <TablePhoneStrip view={tableData} panel={panel} /> : null}
           tableControls={
             <>
               {dmNoticeNode}

@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { WorldTime } from "@velvet/contracts";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { atlasToolLabels, type AtlasTool } from "./PlaySurface";
 import { WorkbenchPreferencesDialog } from "./CommandCenter";
 import { SceneStrip } from "./SceneStrip";
+import type { SceneHero } from "./scene/SceneHeroes";
+import { sceneTint } from "./scene/hours";
+import { hourOf, lookOf, type SceneView } from "./scene/ScenePicture";
 import type { CampaignWorkbenchPreferences } from "./campaignWorkbenchPreferences";
 import { ThemeButton } from "../../../theme/ThemeControls";
 import "./adventureTable.css";
@@ -12,7 +14,7 @@ type Props = {
   headingRef: RefObject<HTMLHeadingElement>;
   campaignName: string;
   /** Null where neither a place nor a time is known, once that is settled: then there is no strip at all. */
-  scene: { place: string | null; time: WorldTime | null; picture?: ReactNode } | null;
+  scene: (SceneView & { heroes?: readonly SceneHero[] }) | null;
   /** On a phone, what the companion column would show, as one line under the scene. */
   phoneStrip?: ReactNode;
   role: string;
@@ -184,7 +186,18 @@ export function AdventureTable({
   }, [activeTool, onTool, view]);
 
   return (
-    <main className="adventure-table" data-adventure-table="true" data-view={view} data-sheet={sheetOpen}>
+    <main
+      className="adventure-table"
+      data-adventure-table="true"
+      data-view={view}
+      data-sheet={sheetOpen}
+      data-scene={scene !== null}
+      style={
+        scene && (scene.place || scene.time)
+          ? ({ "--scene-tint": sceneTint(lookOf(scene), hourOf(scene.time)) } as CSSProperties)
+          : undefined
+      }
+    >
       <a
         className="table-skip"
         href="#table-action"
@@ -280,7 +293,7 @@ export function AdventureTable({
           </button>
         </nav>
       </header>
-      {scene && <SceneStrip place={scene.place} time={scene.time} picture={scene.picture} slim={view === "map"} />}
+      {scene && <SceneStrip {...scene} slim={view === "map"} />}
       {phoneStrip && <div className="table-phone-strip">{phoneStrip}</div>}
       <div className="table-notices">{fight}</div>
       <div className="table-layout">
