@@ -184,7 +184,7 @@ describe("table view", () => {
       { kind: "npc.fate", npcId: captive, does: "bind" },
     ]);
     const quiet = await g.view();
-    expect(quiet.wanted).toEqual([{ around: "Slake-Head", fine: 10, crimes: "theft", currency: "gold" }]);
+    expect(quiet.wanted).toEqual([{ around: "Slake-Head", fine: 10, crimes: "theft", currency: "gp" }]);
     expect(quiet.here.find(({ name }) => name === "Factor Aldis Crane")!.state).toEqual(["out cold", "held captive"]);
     expect(quiet.ideas.map(({ label }) => label)).toContain("Question Factor Aldis Crane");
 
