@@ -28,6 +28,9 @@ function firstTimeHere(sessionId: string): boolean {
   }
 }
 
+const clipped = (words: string): string =>
+  words.length > 200 ? `${words.slice(0, 198).replace(/\s+\S*$/u, "")}…` : words;
+
 /** With fewer turns than this there is nothing yet to be reminded of. */
 const ENOUGH_TURNS = 3;
 const MOST_SENTENCES = 5;
@@ -72,7 +75,7 @@ function WelcomeBack({ story, onGoOn }: { story: StorySoFar; onGoOn: () => void 
       <p>{remind(story)}</p>
       <p>
         {whereabouts(story)}
-        {last && ` The last thing ${callName(last.hero)} did: ${last.declaration}`}
+        {last && ` The last thing ${callName(last.hero)} did: ${clipped(last.declaration)}`}
       </p>
       {(open.length > 0 || story.clocks.length > 0) && (
         <>

@@ -29,8 +29,8 @@
   position: relative;
   height: 210px;
   margin-bottom: -210px;
-  -webkit-mask-image: linear-gradient(#000 62%, transparent);
-  mask-image: linear-gradient(#000 62%, transparent);
+  -webkit-mask-image: linear-gradient(var(--shade) 62%, transparent);
+  mask-image: linear-gradient(var(--shade) 62%, transparent);
 }
 .ending-picture::after {
   content: "";

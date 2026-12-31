@@ -48,12 +48,12 @@ export function weightOf(turn: StoryReplayTurn, before?: StoryReplayTurn): numbe
   );
 }
 
-/** Positions of the turns that mattered most, in the order they happened. */
+/** Positions of the turns that mattered most, in the order they happened; of equals, how it came out goes first. */
 export function highlights(turns: readonly StoryReplayTurn[], most: number, least = 3): number[] {
   return turns
     .map((turn, index) => ({ index, weight: weightOf(turn, turns[index - 1]) }))
     .filter(({ weight }) => weight >= least)
-    .sort((a, b) => b.weight - a.weight || a.index - b.index)
+    .sort((a, b) => b.weight - a.weight || b.index - a.index)
     .slice(0, most)
     .map(({ index }) => index)
     .sort((a, b) => a - b);
@@ -89,10 +89,18 @@ export function digestOf(story: StoryReplay, now = Date.now()): Digest {
   const before = story.turns[story.turns.length - turns.length - 1];
   const all = before ? [before, ...turns] : turns;
   const shift = before ? 1 : 0;
-  const lines = highlights(all, 6 + shift, 2)
-    .filter((index) => index >= shift)
-    .slice(-6)
-    .map((index) => gistOf(all[index]!, all[index - 1]));
+  const ended = new Set(turns.flatMap((turn) => (turn.fight?.over ? turn.fight.id : [])));
+  const lines = highlights(all, all.length, 2)
+    .filter((index) => {
+      const { fight } = all[index]!;
+      // Of a fight that is over, how it began need not be told.
+      return index >= shift && !(fight && !fight.over && ended.has(fight.id));
+    })
+    .map((index) => ({ index, weight: weightOf(all[index]!, all[index - 1]) }))
+    .sort((a, b) => b.weight - a.weight || b.index - a.index)
+    .slice(0, 6)
+    .sort((a, b) => a.index - b.index)
+    .map(({ index }) => gistOf(all[index]!, all[index - 1]));
   const rolls = turns.flatMap((turn) => turn.roll ?? []);
   const best = bestLine(turns);
   return {

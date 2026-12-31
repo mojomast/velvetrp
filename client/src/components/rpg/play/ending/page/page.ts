@@ -382,7 +382,7 @@ function following(index: number): number {
 }
 function nameButtons() {
   play.textContent = playing ? "Pause" : now >= last ? "Play again" : "Play";
-  mode.textContent = everything ? "Only the highlights" : "Every turn";
+  mode.textContent = everything ? "Play highlights" : "Play every turn";
   mode.hidden = key.size >= story.turns.length || key.size < 3;
 }
 function wait() {
@@ -526,13 +526,17 @@ else {
                 el(
                   "li",
                   { "--hero": colour(story.turns[turn]!.hero) },
-                  el("button", { type: "button", onclick: () => jump(turn) }, title),
                   el(
-                    "small",
-                    {},
-                    [story.heroes[story.turns[turn]!.hero]!.name, whenOf(story.turns[turn]!).toLowerCase()]
-                      .filter(Boolean)
-                      .join(", "),
+                    "button",
+                    { type: "button", onclick: () => jump(turn) },
+                    title,
+                    el(
+                      "small",
+                      {},
+                      [story.heroes[story.turns[turn]!.hero]!.name, whenOf(story.turns[turn]!).toLowerCase()]
+                        .filter(Boolean)
+                        .join(", "),
+                    ),
                   ),
                 ),
               ),

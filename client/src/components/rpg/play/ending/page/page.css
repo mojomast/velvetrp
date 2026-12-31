@@ -63,7 +63,7 @@ button {
   position: absolute;
   inset: 0;
   transition: background 1.6s;
-  mask-image: linear-gradient(#000 calc(100% - 70px), transparent);
+  mask-image: linear-gradient(var(--shade) calc(100% - 70px), transparent);
 }
 .picture canvas {
   position: absolute;
@@ -88,7 +88,7 @@ button {
       color-mix(in srgb, var(--shade) 72%, transparent),
       transparent
     );
-  mask-image: linear-gradient(#000 calc(100% - 70px), #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(var(--shade) calc(100% - 70px), var(--shade) calc(100% - 30px), transparent);
   text-shadow: 0 1px 10px var(--shade);
 }
 .words h1 {
@@ -352,13 +352,13 @@ aside h2,
   fill: color-mix(in oklab, var(--board), var(--on-picture) 8%);
 }
 .fight rect.sand {
-  fill: color-mix(in oklab, var(--board), var(--gold) 34%);
+  fill: color-mix(in oklab, var(--board), color-mix(in oklab, var(--gold), var(--on-picture) 40%) 42%);
 }
 .fight rect.water {
-  fill: color-mix(in oklab, var(--board), var(--info) 48%);
+  fill: color-mix(in oklab, var(--board), color-mix(in oklab, var(--info), var(--on-picture) 25%) 52%);
 }
 .fight rect.grass {
-  fill: color-mix(in oklab, var(--board), var(--good) 34%);
+  fill: color-mix(in oklab, var(--board), color-mix(in oklab, var(--good), var(--on-picture) 35%) 40%);
 }
 .fight rect.rubble {
   fill: color-mix(in oklab, var(--board), var(--on-picture) 15%);
@@ -419,6 +419,7 @@ aside section ul[tabindex] li[data-new] {
 aside small,
 .moments small {
   display: block;
+  font-family: system-ui, sans-serif;
   color: var(--eyebrow);
   font-size: 14px;
 }
@@ -437,6 +438,7 @@ aside small,
   border-left: 3px solid var(--hero);
 }
 .moments button {
+  width: 100%;
   padding: 0;
   font:
     400 18px/1.4 Georgia,
