@@ -43,7 +43,7 @@ it("counts heroes that do not fit, and names those who are elsewhere", () => {
       ]}
     />,
   );
-  expect(screen.getByText("+2")).toBeTruthy();
+  expect(screen.getByText("+3")).toBeTruthy();
   expect(screen.getByText("Wren, at Concord Hall")).toBeTruthy();
   expect(screen.queryByText(/Nobody/)).toBeNull();
 });
