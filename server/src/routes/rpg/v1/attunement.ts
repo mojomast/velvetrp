@@ -7,9 +7,9 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import type { AttunementRepository } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface AttunementHttpOptions {
@@ -36,6 +36,7 @@ function notFound(request: FastifyRequest, reply: FastifyReply) {
 }
 
 export const attunementHttpRoutes: FastifyPluginAsync<AttunementHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string; actorId: string }; Querystring: Record<string, unknown> }>(
     "/campaigns/:campaignId/actors/:actorId/attunements",
     { exposeHeadRoute: false },
@@ -54,7 +55,9 @@ export const attunementHttpRoutes: FastifyPluginAsync<AttunementHttpOptions> = a
       const actorId = resourceIdSchema.safeParse(request.params.actorId);
       if (!campaignId.success || !actorId.success) return notFound(request, reply);
       try {
-        const snapshot = options.attunementRepositoryAccessor().listActorAttunements(LOCAL_OWNER, actorId.data);
+        const snapshot = options
+          .attunementRepositoryAccessor()
+          .listActorAttunements(principalOf(request), actorId.data);
         if (snapshot === null || snapshot.campaignId !== campaignId.data) return notFound(request, reply);
         return reply.send(attunementSnapshotSchema.parse(snapshot));
       } catch (error) {
@@ -98,12 +101,12 @@ export const attunementHttpRoutes: FastifyPluginAsync<AttunementHttpOptions> = a
         const repository = options.attunementRepositoryAccessor();
         const outcome =
           body.data.command === "attune"
-            ? repository.attuneActorItem(LOCAL_OWNER, actorId.data, {
+            ? repository.attuneActorItem(principalOf(request), actorId.data, {
                 definitionId: body.data.definitionId,
                 key: body.data.key,
                 satisfiedRest: body.data.satisfiedRest,
               })
-            : repository.dropActorAttunement(LOCAL_OWNER, actorId.data, body.data.key);
+            : repository.dropActorAttunement(principalOf(request), actorId.data, body.data.key);
         if (outcome === null || outcome.snapshot.campaignId !== campaignId.data) return notFound(request, reply);
         return reply.send(
           attunementResponseSchema.parse({

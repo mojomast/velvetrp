@@ -2,9 +2,8 @@ import { actorGameplaySheetResponseSchema, resourceIdSchema } from "@velvet/cont
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import type { ActorGameplaySheetReadRepository } from "../../../repo/index.js";
-
-const LOCAL_OWNER = "local-owner";
 
 export interface ActorGameplaySheetHttpOptions {
   actorGameplaySheetRepositoryAccessor: () => ActorGameplaySheetReadRepository;
@@ -15,6 +14,7 @@ function notFound(request: FastifyRequest, reply: Parameters<typeof sendApiProbl
 }
 
 export const actorGameplaySheetHttpRoutes: FastifyPluginAsync<ActorGameplaySheetHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { actorId: string }; Querystring: Record<string, unknown> }>(
     "/actors/:actorId/gameplay-sheet",
     {
@@ -41,7 +41,9 @@ export const actorGameplaySheetHttpRoutes: FastifyPluginAsync<ActorGameplaySheet
       const actorId = resourceIdSchema.safeParse(request.params.actorId);
       if (!actorId.success) return notFound(request, reply);
       try {
-        const sheet = options.actorGameplaySheetRepositoryAccessor().getActorGameplaySheet(LOCAL_OWNER, actorId.data);
+        const sheet = options
+          .actorGameplaySheetRepositoryAccessor()
+          .getActorGameplaySheet(principalOf(request), actorId.data);
         if (sheet === null) return notFound(request, reply);
         const parsed = actorGameplaySheetResponseSchema.parse(sheet);
         if (parsed.identity.actorId !== actorId.data) throw new Error("actor gameplay sheet binding is invalid");

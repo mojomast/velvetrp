@@ -11,6 +11,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   WorldAuthorizationError,
   WorldConflictError,
@@ -19,7 +20,6 @@ import {
   type WorldRepository,
 } from "../../../repo/worldRepo.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type WorldHttpRepository = Pick<WorldRepository, "getCampaignWorld" | "travelActor" | "establishCamp" | "placeActor">;
 export interface WorldHttpOptions {
@@ -37,6 +37,7 @@ function actorNotFound(request: FastifyRequest, reply: Parameters<typeof sendApi
 }
 
 export const worldHttpRoutes: FastifyPluginAsync<WorldHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.post<{ Params: { actorId: string }; Querystring: Record<string, unknown>; Body: unknown }>(
     "/actors/:actorId/placement-commands",
     {
@@ -76,7 +77,7 @@ export const worldHttpRoutes: FastifyPluginAsync<WorldHttpOptions> = async (app,
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor placement request is invalid");
       try {
-        const result = options.worldRepositoryAccessor().placeActor(LOCAL_OWNER, actorId.data, body.data);
+        const result = options.worldRepositoryAccessor().placeActor(principalOf(request), actorId.data, body.data);
         if (
           result.campaignId !== body.data.campaignId ||
           result.location.actorId !== actorId.data ||
@@ -159,8 +160,8 @@ export const worldHttpRoutes: FastifyPluginAsync<WorldHttpOptions> = async (app,
         const accessor = options.worldRepositoryAccessor();
         const world =
           requestedSessionId === undefined
-            ? accessor.getCampaignWorld(LOCAL_OWNER, campaignId.data)
-            : accessor.getCampaignWorld(LOCAL_OWNER, campaignId.data, requestedSessionId);
+            ? accessor.getCampaignWorld(principalOf(request), campaignId.data)
+            : accessor.getCampaignWorld(principalOf(request), campaignId.data, requestedSessionId);
         if (world === null) return campaignNotFound(request, reply);
         const allowed = new Set([
           "campaignId",
@@ -243,7 +244,7 @@ export const worldHttpRoutes: FastifyPluginAsync<WorldHttpOptions> = async (app,
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor travel request is invalid");
       try {
-        const result = options.worldRepositoryAccessor().travelActor(LOCAL_OWNER, actorId.data, body.data);
+        const result = options.worldRepositoryAccessor().travelActor(principalOf(request), actorId.data, body.data);
         const allowed = new Set(["campaignId", "sessionId", "locations", "discoveries", "receipt"]);
         if (
           Object.keys(result).length !== allowed.size ||
@@ -342,7 +343,7 @@ export const worldHttpRoutes: FastifyPluginAsync<WorldHttpOptions> = async (app,
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor camp request is invalid");
       try {
-        const result = options.worldRepositoryAccessor().establishCamp(LOCAL_OWNER, actorId.data, body.data);
+        const result = options.worldRepositoryAccessor().establishCamp(principalOf(request), actorId.data, body.data);
         if (
           result.campaignId !== body.data.campaignId ||
           result.receipt.idempotencyKey !== body.data.idempotencyKey ||

@@ -3424,9 +3424,20 @@ export const adventureTurnsHttpRoutes: FastifyPluginAsync<AdventureTurnsHttpOpti
         return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required");
       try {
         const repo = options.adventureTurnRepositoryAccessor();
-        const turns = repo
-          .getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId)
-          .map((entry) => ({ ...entry, ...changesOfTurn(repo as Repo & Repository, principalId, entry.turnId) }));
+        const entries = repo.getAdventureTurnTranscript(principalId, query.data.campaignId, query.data.sessionId);
+        const placeOf = (repo as Repo & Repository).getTurnPlaces?.(
+          principalId,
+          query.data.campaignId,
+          query.data.sessionId,
+        );
+        const turns = entries.map((entry) => {
+          const place = placeOf?.(entry.actorId, entry.completedAt);
+          return {
+            ...entry,
+            ...changesOfTurn(repo as Repo & Repository, principalId, entry.turnId),
+            ...(place ? { place } : {}),
+          };
+        });
         return reply.send(adventureTurnTranscriptResponseSchema.parse({ ...query.data, turns }));
       } catch (error) {
         return fail(request, reply, error);

@@ -7,6 +7,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorResourceAuthorizationError,
   ActorResourceConflictError,
@@ -20,7 +21,6 @@ import {
   type InventoryRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorInventoryHttpOptions {
@@ -73,6 +73,7 @@ function mapFailure(request: FastifyRequest, reply: Parameters<typeof sendApiPro
 }
 
 export const actorInventoryHttpRoutes: FastifyPluginAsync<ActorInventoryHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const guard = async (request: FastifyRequest, reply: Parameters<typeof sendApiProblem>[1]) => {
     reply.header("cache-control", "no-store");
     const flags = readRpgFeatureFlags();
@@ -104,7 +105,7 @@ export const actorInventoryHttpRoutes: FastifyPluginAsync<ActorInventoryHttpOpti
       try {
         const snapshot = options
           .inventoryRepositoryAccessor()
-          .getActorInventorySnapshot(LOCAL_OWNER, campaignId.data, actorId.data);
+          .getActorInventorySnapshot(principalOf(request), campaignId.data, actorId.data);
         if (snapshot === null) return notFound(request, reply);
         if (snapshot.campaignId !== campaignId.data || snapshot.actorId !== actorId.data)
           throw new Error("actor inventory snapshot does not match request");
@@ -152,7 +153,7 @@ export const actorInventoryHttpRoutes: FastifyPluginAsync<ActorInventoryHttpOpti
       try {
         const result = options
           .inventoryRepositoryAccessor()
-          .mutateInventoryForActor(LOCAL_OWNER, campaignId.data, actorId.data, body.data);
+          .mutateInventoryForActor(principalOf(request), campaignId.data, actorId.data, body.data);
         const { expectedRevision: _expectedRevision, ...command } = body.data;
         return reply.code(200).send(
           inventoryHttpCommandResponseSchema.parse({

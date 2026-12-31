@@ -13,6 +13,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   TacticalMapAuthorizationError,
   TacticalMapConflictError,
@@ -22,7 +23,6 @@ import {
   type TacticalMapRepository,
 } from "../../../repo/tacticalMapRepo.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Lane = TacticalMapRepository;
 export interface TacticalMapHttpOptions {
@@ -115,6 +115,7 @@ function setup(request: FastifyRequest, reply: Parameters<typeof sendApiProblem>
 }
 
 export const tacticalMapHttpRoutes: FastifyPluginAsync<TacticalMapHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.post<{ Params: Pick<Params, "campaignId" | "sessionId">; Querystring: Record<string, unknown>; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/tactical-maps",
     {
@@ -133,7 +134,7 @@ export const tacticalMapHttpRoutes: FastifyPluginAsync<TacticalMapHttpOptions> =
       try {
         const result = options
           .tacticalMapRepositoryAccessor()
-          .generateTacticalMapForSession(LOCAL_OWNER, ids.campaignId, ids.sessionId, body.data);
+          .generateTacticalMapForSession(principalOf(request), ids.campaignId, ids.sessionId, body.data);
         if (
           result.campaignId !== ids.campaignId ||
           result.sessionId !== ids.sessionId ||
@@ -163,7 +164,7 @@ export const tacticalMapHttpRoutes: FastifyPluginAsync<TacticalMapHttpOptions> =
       try {
         const result = options
           .tacticalMapRepositoryAccessor()
-          .getTacticalMap(LOCAL_OWNER, ids.campaignId, ids.sessionId, mode, ids.actorId);
+          .getTacticalMap(principalOf(request), ids.campaignId, ids.sessionId, mode, ids.actorId);
         if (!result) return unavailable(request, reply);
         if (
           result.campaignId !== ids.campaignId ||
@@ -202,7 +203,7 @@ export const tacticalMapHttpRoutes: FastifyPluginAsync<TacticalMapHttpOptions> =
       try {
         const result = options
           .tacticalMapRepositoryAccessor()
-          .previewTacticalMapMove(LOCAL_OWNER, ids.campaignId, ids.sessionId, mode, body.data);
+          .previewTacticalMapMove(principalOf(request), ids.campaignId, ids.sessionId, mode, body.data);
         if (
           result.campaignId !== ids.campaignId ||
           result.sessionId !== ids.sessionId ||
@@ -241,7 +242,7 @@ export const tacticalMapHttpRoutes: FastifyPluginAsync<TacticalMapHttpOptions> =
       try {
         const result = options
           .tacticalMapRepositoryAccessor()
-          .moveTacticalMapToken(LOCAL_OWNER, ids.campaignId, ids.sessionId, mode, body.data);
+          .moveTacticalMapToken(principalOf(request), ids.campaignId, ids.sessionId, mode, body.data);
         if (
           result.snapshot.campaignId !== ids.campaignId ||
           result.snapshot.sessionId !== ids.sessionId ||

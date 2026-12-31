@@ -9,6 +9,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   EncounterAuthorizationError,
   EncounterConflictError,
@@ -18,7 +19,6 @@ import {
   type EncounterRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type ConsumableRepository = Pick<
   EncounterRepository,
@@ -45,6 +45,7 @@ const sameItem = (left: UseConsumableCommandRequest["item"], right: UseConsumabl
   left.definitionId === right.definitionId;
 
 export const combatConsumablesHttpRoutes: FastifyPluginAsync<CombatConsumablesHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { combatId: string }; Querystring: Record<string, unknown> }>(
     "/combats/:combatId/consumable-actions",
     {
@@ -71,7 +72,7 @@ export const combatConsumablesHttpRoutes: FastifyPluginAsync<CombatConsumablesHt
       try {
         const actions = options
           .consumableRepositoryAccessor()
-          .getUseConsumableLegalActions(LOCAL_OWNER, combatId.data)
+          .getUseConsumableLegalActions(principalOf(request), combatId.data)
           .map((action) => useConsumableLegalActionSchema.parse(action));
         return reply.code(200).send(actions);
       } catch (error) {
@@ -113,7 +114,7 @@ export const combatConsumablesHttpRoutes: FastifyPluginAsync<CombatConsumablesHt
       try {
         const result = options
           .consumableRepositoryAccessor()
-          .getUseConsumableCommandResultByKey(LOCAL_OWNER, combatId.data, key.data);
+          .getUseConsumableCommandResultByKey(principalOf(request), combatId.data, key.data);
         if (result === null) return notFound(request, reply);
         const response = useConsumableCommandResultSchema.parse(result);
         if (response.receipt.idempotencyKey !== key.data) throw new Error("consumable result binding is invalid");
@@ -175,7 +176,7 @@ export const combatConsumablesHttpRoutes: FastifyPluginAsync<CombatConsumablesHt
       try {
         const repository = options.consumableRepositoryAccessor();
         const replay = repository.getUseConsumableCommandResultByKey(
-          LOCAL_OWNER,
+          principalOf(request),
           combatId.data,
           body.data.idempotencyKey,
         );
@@ -186,7 +187,7 @@ export const combatConsumablesHttpRoutes: FastifyPluginAsync<CombatConsumablesHt
           return reply.code(200).send(result);
         }
         const action = repository
-          .getUseConsumableLegalActions(LOCAL_OWNER, combatId.data)
+          .getUseConsumableLegalActions(principalOf(request), combatId.data)
           .find((candidate) => candidate.legalActionId === body.data.legalActionId);
         if (!action) return notFound(request, reply);
         if (
@@ -197,7 +198,9 @@ export const combatConsumablesHttpRoutes: FastifyPluginAsync<CombatConsumablesHt
           action.target.actorBacked !== body.data.targetActorBacked
         )
           throw new EncounterConflictError("request differs from the server-derived consumable action");
-        const result = useConsumableCommandResultSchema.parse(repository.useConsumable(LOCAL_OWNER, body.data));
+        const result = useConsumableCommandResultSchema.parse(
+          repository.useConsumable(principalOf(request), body.data),
+        );
         if (!exactRequest(result.requestBinding.requestEvidence, body.data))
           throw new Error("consumable command result binding is invalid");
         return reply.code(200).send(result);

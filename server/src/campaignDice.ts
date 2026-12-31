@@ -47,7 +47,9 @@ export interface CampaignDiceRepository extends Pick<Repository, "executeRollAct
 }
 
 interface InternalVisibleCharacter {
+  /** Its place in the list this caller sees: a player's list holds only the heroes they play. */
   public: CampaignDiceVisibleCharacter;
+  rosterPosition: number;
   campaignCharacterId: string;
   actorId: string;
   controlledByCaller: boolean;
@@ -117,16 +119,23 @@ function requireAuthorityAndRoster(
     }
   }
   if (aggregate.length !== roster.characters.length) throw new Error("campaign dice roster is inconsistent");
-  const characters = roster.characters.map((character, index) => {
+  const everybody = roster.characters.map((character, index) => {
     const actorId = actorByCharacter.get(character.id);
     if (actorId === undefined) throw new Error("campaign dice roster is inconsistent");
     return {
       public: { position: index + 1, name: character.name },
+      rosterPosition: index + 1,
       campaignCharacterId: character.id,
       actorId,
       controlledByCaller: campaign.actorRole !== "player" || controlledCharacters.has(character.id),
     };
   });
+  const characters =
+    campaign.actorRole === "player"
+      ? everybody
+          .filter((character) => character.controlledByCaller)
+          .map((character, index) => ({ ...character, public: { ...character.public, position: index + 1 } }))
+      : everybody;
   return { timelineId: timeline.id, revision: timeline.revision, actorRole: campaign.actorRole, characters };
 }
 
@@ -142,13 +151,9 @@ export function createCampaignDiceService(repository: CampaignDiceRepository, co
       const raw = repository.transaction((unit) => {
         const snapshot = requireAuthorityAndRoster(unit, actorPrincipalId, campaignId, true);
         const events = unit.listRecentCampaignDiceEvents(actorPrincipalId, campaignId, snapshot.timelineId);
-        const visibleCharacters =
-          snapshot.actorRole === "player"
-            ? snapshot.characters.filter((character) => character.controlledByCaller)
-            : snapshot.characters;
-        const characterByActor = new Map(visibleCharacters.map((character) => [character.actorId, character.public]));
+        const characterByActor = new Map(snapshot.characters.map((character) => [character.actorId, character.public]));
         return {
-          characters: visibleCharacters.map((character) => character.public),
+          characters: snapshot.characters.map((character) => character.public),
           rolls: events
             .filter((event) => characterByActor.has(event.actorId))
             .map((event) => safeRoll(event, characterByActor)),
@@ -164,10 +169,11 @@ export function createCampaignDiceService(repository: CampaignDiceRepository, co
       const selected = repository.transaction((unit) => {
         const snapshot = requireAuthorityAndRoster(unit, actorPrincipalId, campaignId, true);
         const character = snapshot.characters[request.character.position - 1];
+        // Whatever is not in a player's own list is not theirs to roll for.
+        if (character === undefined && snapshot.actorRole === "player") throw new CampaignDiceUnavailableError();
         if (character === undefined || character.public.name !== request.character.name) {
           throw new CampaignDiceCharacterConflict();
         }
-        if (!character.controlledByCaller) throw new CampaignDiceUnavailableError();
         return { ...snapshot, character };
       });
 
@@ -187,7 +193,8 @@ export function createCampaignDiceService(repository: CampaignDiceRepository, co
       // Exactly one attempt. Any executor exception is intentionally ambiguous:
       // the write may have committed and must be reconciled through history.
       const binding: CampaignDiceVisibleCharacterBinding = {
-        ...selected.character.public,
+        name: selected.character.public.name,
+        position: selected.character.rosterPosition,
         campaignCharacterId: selected.character.campaignCharacterId,
       };
       const receipt = commandReceiptSchema.parse(

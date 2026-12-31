@@ -18,6 +18,7 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   WorldAuthorizationError,
   WorldConflictError,
@@ -25,8 +26,7 @@ import {
   WorldUnavailableError,
   type WorldRepository,
 } from "../../../repo/worldRepo.js";
-const OWNER = "local-owner",
-  JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
+const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Repo = Pick<
   WorldRepository,
   | "listCampaignFactions"
@@ -104,6 +104,7 @@ async function commandGate(
   return true;
 }
 export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string }; Querystring: Record<string, unknown> }>(
     "/campaigns/:campaignId/factions",
     {
@@ -128,7 +129,7 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       const id = resourceIdSchema.safeParse(req.params.campaignId);
       if (!id.success) return missing(req, rep);
       try {
-        const result = options.factionRepositoryAccessor().listCampaignFactions(OWNER, id.data);
+        const result = options.factionRepositoryAccessor().listCampaignFactions(principalOf(req), id.data);
         if (result === null) return missing(req, rep);
         const keys = new Set([
           "campaignId",
@@ -204,7 +205,7 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       if (!body.success)
         return sendApiProblem(req, rep, 400, "RPG_INVALID_REQUEST", "Faction creation request is invalid");
       try {
-        const result = options.factionRepositoryAccessor().createCampaignFaction(OWNER, id.data, body.data);
+        const result = options.factionRepositoryAccessor().createCampaignFaction(principalOf(req), id.data, body.data);
         if (
           !("privateState" in result.faction) ||
           result.campaignId !== id.data ||
@@ -275,7 +276,9 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       if (!body.success)
         return sendApiProblem(req, rep, 400, "RPG_INVALID_REQUEST", "Faction reputation request is invalid");
       try {
-        const result = options.factionRepositoryAccessor().changeFactionReputation(OWNER, id.data, body.data);
+        const result = options
+          .factionRepositoryAccessor()
+          .changeFactionReputation(principalOf(req), id.data, body.data);
         if (
           result.factionId !== id.data ||
           result.standing.factionId !== id.data ||
@@ -327,7 +330,7 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       if (!body.success)
         return sendApiProblem(req, rep, 400, "RPG_INVALID_REQUEST", "Faction reaction request is invalid");
       try {
-        const result = options.factionRepositoryAccessor().resolveFactionReaction(OWNER, id.data, body.data);
+        const result = options.factionRepositoryAccessor().resolveFactionReaction(principalOf(req), id.data, body.data);
         if (
           result.factionId !== id.data ||
           result.standing.factionId !== id.data ||
@@ -380,7 +383,7 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       if (!body.success)
         return sendApiProblem(req, rep, 400, "RPG_INVALID_REQUEST", "Faction relation request is invalid");
       try {
-        const result = options.factionRepositoryAccessor().setFactionRelation(OWNER, id.data, body.data);
+        const result = options.factionRepositoryAccessor().setFactionRelation(principalOf(req), id.data, body.data);
         if (
           result.fromFactionId !== id.data ||
           result.relation.fromFactionId !== id.data ||
@@ -433,7 +436,9 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       if (!body.success)
         return sendApiProblem(req, rep, 400, "RPG_INVALID_REQUEST", "Faction actor membership request is invalid");
       try {
-        const result = options.factionRepositoryAccessor().changeActorFactionMembership(OWNER, id.data, body.data);
+        const result = options
+          .factionRepositoryAccessor()
+          .changeActorFactionMembership(principalOf(req), id.data, body.data);
         if (
           result.factionId !== id.data ||
           result.membership.factionId !== id.data ||
@@ -486,7 +491,9 @@ export const factionHttpRoutes: FastifyPluginAsync<FactionHttpOptions> = async (
       if (!body.success)
         return sendApiProblem(req, rep, 400, "RPG_INVALID_REQUEST", "Faction NPC membership request is invalid");
       try {
-        const result = options.factionRepositoryAccessor().changeNpcFactionMembership(OWNER, id.data, body.data);
+        const result = options
+          .factionRepositoryAccessor()
+          .changeNpcFactionMembership(principalOf(req), id.data, body.data);
         if (
           result.factionId !== id.data ||
           result.membership.factionId !== id.data ||

@@ -215,6 +215,8 @@ export const adventureTurnTranscriptEntrySchema = z
     changeKinds: z.array(changeKindSchema).max(24).optional(),
     /** The roll that decided the turn, when there was one. */
     roll: turnRollSchema.optional(),
+    /** Where the hero was; absent when unknown. */
+    place: z.string().optional(),
   })
   .strict();
 /** Oldest-to-newest bounded room transcript with coordination internals structurally absent. */

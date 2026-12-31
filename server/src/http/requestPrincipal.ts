@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { campaignRoleSchema, resourceIdSchema, type CampaignRole } from "@velvet/contracts";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { sendApiProblem } from "./problem.js";
 
 /** Cookie carrying the signed session principal for multiplayer invites. */
 export const SESSION_COOKIE_NAME = "velvet_session";
@@ -15,6 +16,9 @@ function sessionSecret(): string | null {
   const secret = process.env.VELVET_SESSION_SECRET;
   return secret !== undefined && secret.trim() !== "" ? secret : null;
 }
+
+/** Without a secret nobody but the owner can sign in, so an invite would lead nowhere. */
+export const canIssueSessions = (): boolean => sessionSecret() !== null;
 
 function sign(payload: string, secret: string): string {
   return createHmac("sha256", secret).update(payload).digest("base64url");
@@ -67,6 +71,20 @@ export function getRequestPrincipal(request: FastifyRequest): string | null {
     if (principalId !== null) return principalId;
   }
   return process.env.VELVET_AUTH_MODE === REMOTE_AUTH_MODE ? null : LOCAL_OWNER_PRINCIPAL_ID;
+}
+
+/** For a whole group of routes: nobody unknown gets further. A route behind it reads who is asking with `principalOf`. */
+export async function requireRequestPrincipal(request: FastifyRequest, reply: FastifyReply) {
+  if (getRequestPrincipal(request) !== null) return;
+  reply.header("cache-control", "private, no-store");
+  return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required");
+}
+
+/** Who is asking, on a route that `requireRequestPrincipal` guards. It never falls back to anybody. */
+export function principalOf(request: FastifyRequest): string {
+  const principalId = getRequestPrincipal(request);
+  if (principalId === null) throw new Error("the route is not guarded by requireRequestPrincipal");
+  return principalId;
 }
 
 /** Serializes the signed, httpOnly session cookie issued after invite redemption. */

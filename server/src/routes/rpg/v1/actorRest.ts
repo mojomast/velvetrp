@@ -2,6 +2,7 @@ import { resourceIdSchema, restHttpRequestSchema, restHttpResponseSchema } from 
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorResourceAuthorizationError,
   ActorResourceConflictError,
@@ -12,7 +13,6 @@ import {
   type RestRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorRestHttpOptions {
@@ -59,6 +59,7 @@ function mapFailure(request: FastifyRequest, reply: Parameters<typeof sendApiPro
 }
 
 export const actorRestHttpRoutes: FastifyPluginAsync<ActorRestHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const guard = async (request: FastifyRequest, reply: Parameters<typeof sendApiProblem>[1]) => {
     reply.header("cache-control", "no-store");
     const flags = readRpgFeatureFlags();
@@ -101,7 +102,7 @@ export const actorRestHttpRoutes: FastifyPluginAsync<ActorRestHttpOptions> = asy
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor rest command request is invalid");
       try {
-        const result = options.restRepositoryAccessor().takeRest(LOCAL_OWNER, {
+        const result = options.restRepositoryAccessor().takeRest(principalOf(request), {
           ...body.data,
           campaignId: campaignId.data,
           actorId: actorId.data,

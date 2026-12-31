@@ -9,7 +9,7 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
-import { getRequestPrincipal } from "../../../http/requestPrincipal.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   WorldAuthorizationError,
   WorldStaleError,
@@ -17,7 +17,6 @@ import {
   type WorldRepository,
 } from "../../../repo/worldRepo.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const sessionIdSchema = campaignSessionAttachmentSchema.shape.sessionId;
 const AUTONOMY = "/api/rpg/v1/campaigns/:campaignId/autonomy";
@@ -67,6 +66,7 @@ const invalid = (request: FastifyRequest, reply: FastifyReply, instance: string)
 
 /** Campaign autonomy settings and the player-safe living-world projection. */
 export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string } }>(
     "/campaigns/:campaignId/autonomy",
     { exposeHeadRoute: false, onRequest: guardRequest(AUTONOMY) },
@@ -74,7 +74,7 @@ export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async
       const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
       if (!campaignId.success) return invalid(request, reply, AUTONOMY);
       try {
-        const result = options.autonomyRepositoryAccessor().getCampaignAutonomy(LOCAL_OWNER, campaignId.data);
+        const result = options.autonomyRepositoryAccessor().getCampaignAutonomy(principalOf(request), campaignId.data);
         return reply.code(200).send(campaignAutonomySchema.parse(result));
       } catch (error) {
         return failure(request, reply, error, AUTONOMY);
@@ -95,7 +95,7 @@ export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async
       try {
         const result = options
           .autonomyRepositoryAccessor()
-          .setCampaignAutonomy(LOCAL_OWNER, campaignId.data, body.data);
+          .setCampaignAutonomy(principalOf(request), campaignId.data, body.data);
         return reply.code(200).send(campaignAutonomySchema.parse(result));
       } catch (error) {
         return failure(request, reply, error, AUTONOMY);
@@ -113,7 +113,7 @@ export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async
       try {
         const result = options
           .autonomyRepositoryAccessor()
-          .getRoomWorldState(LOCAL_OWNER, campaignId.data, sessionId.data);
+          .getRoomWorldState(principalOf(request), campaignId.data, sessionId.data);
         return reply.code(200).send(worldStateProjectionSchema.parse(result));
       } catch (error) {
         return failure(request, reply, error, WORLD_STATE);
@@ -128,13 +128,10 @@ export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async
       const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
       const sessionId = sessionIdSchema.safeParse(request.params.sessionId);
       if (!campaignId.success || !sessionId.success) return invalid(request, reply, STORY);
-      const principalId = getRequestPrincipal(request);
-      if (principalId === null)
-        return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required", {
-          instance: STORY,
-        });
       try {
-        const result = options.autonomyRepositoryAccessor().getStorySoFar(principalId, campaignId.data, sessionId.data);
+        const result = options
+          .autonomyRepositoryAccessor()
+          .getStorySoFar(principalOf(request), campaignId.data, sessionId.data);
         return reply.code(200).send(storySoFarResponseSchema.parse({ story: result }));
       } catch (error) {
         return failure(request, reply, error, STORY);

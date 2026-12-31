@@ -5,6 +5,7 @@ import { orchestrateCampaignDmBeat } from "../../../agent/campaignDmOrchestrator
 import type { AdventureAgentDependencies } from "../../../agent/adventureOrchestrator.js";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignDmConflictError,
   CampaignDmUnavailableError,
@@ -34,12 +35,10 @@ import type { SceneImageRouteService } from "./sceneImages.js";
  * command body, so replaying the identical request reconciles against the
  * durable state and the deterministic per-step keys.
  *
- * The trusted-local principal is the only caller identity, consistent with the
- * other RPG routes. The route never selects candidates or writes domain canon;
+ * It acts as whoever is asking; the repositories refuse everybody but the owner and GMs. The route never selects candidates or writes domain canon;
  * it delegates every step to the owning repos/services.
  */
 
-const PRINCIPAL = "local-owner";
 const JSON_MEDIA_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const emptyBodySchema = z.object({}).strict();
 
@@ -90,6 +89,7 @@ const campaignStartupResponseSchema = z
   .strict();
 
 export const campaignStartupHttpRoutes: FastifyPluginAsync<CampaignStartupHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const gate = async (request: FastifyRequest, reply: FastifyReply): Promise<boolean> => {
     reply.header("cache-control", "private, no-store");
     const flags = readRpgFeatureFlags();
@@ -168,7 +168,7 @@ export const campaignStartupHttpRoutes: FastifyPluginAsync<CampaignStartupHttpOp
       try {
         const repository = options.repositoryAccessor();
         const summary = await runCampaignStartup(
-          { principalId: PRINCIPAL, campaignId: campaignId.data, sessionId: sessionId.data },
+          { principalId: principalOf(request), campaignId: campaignId.data, sessionId: sessionId.data },
           {
             dm: repository,
             generation: repository,

@@ -10,6 +10,7 @@ import {
 } from "@velvet/contracts";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignAdministrationConflictError,
   CampaignAdministrationForbiddenError,
@@ -17,7 +18,6 @@ import {
   type CampaignAdministrationRepository,
 } from "../../../repo/campaignAdministrationRepo.js";
 
-const LOCAL_OWNER = "local-owner";
 const JSON_MEDIA_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const PATH = "/campaigns/:campaignId/administration";
 
@@ -85,6 +85,7 @@ export const campaignAdministrationHttpRoutes: FastifyPluginAsync<CampaignAdmini
   app,
   options,
 ) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const handle = async (request: FastifyRequest, reply: FastifyReply) => {
     noStore(reply);
 
@@ -117,7 +118,7 @@ export const campaignAdministrationHttpRoutes: FastifyPluginAsync<CampaignAdmini
       if (!body.success) return invalid(request, reply);
       try {
         const repository = options.campaignAdministrationRepositoryAccessor();
-        const result = repository.updateCampaignAdministration(LOCAL_OWNER, campaignId.data, body.data);
+        const result = repository.updateCampaignAdministration(principalOf(request), campaignId.data, body.data);
         const value = safeProjection(result.value);
         const bound = campaignAdministrationSchema.parse(value);
         if (bound.id !== campaignId.data) throw new Error("response campaign does not match request");
@@ -144,7 +145,7 @@ export const campaignAdministrationHttpRoutes: FastifyPluginAsync<CampaignAdmini
       try {
         const result = options
           .campaignAdministrationRepositoryAccessor()
-          .archiveCampaignWithConfirmation(LOCAL_OWNER, campaignId.data, body.data);
+          .archiveCampaignWithConfirmation(principalOf(request), campaignId.data, body.data);
         const value = safeProjection(result.value);
         const bound = campaignAdministrationSchema.parse(value);
         if (bound.id !== campaignId.data) throw new Error("response campaign does not match request");
@@ -161,7 +162,9 @@ export const campaignAdministrationHttpRoutes: FastifyPluginAsync<CampaignAdmini
     }
     try {
       const value = safeProjection(
-        options.campaignAdministrationRepositoryAccessor().getCampaignAdministration(LOCAL_OWNER, campaignId.data),
+        options
+          .campaignAdministrationRepositoryAccessor()
+          .getCampaignAdministration(principalOf(request), campaignId.data),
       );
       const bound = campaignAdministrationSchema.parse(value);
       if (bound.id !== campaignId.data) throw new Error("response campaign does not match request");

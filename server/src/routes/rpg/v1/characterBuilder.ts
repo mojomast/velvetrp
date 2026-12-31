@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CharacterBuilderAuthorizationError,
   CharacterBuilderConflictError,
@@ -44,7 +45,6 @@ export interface CharacterBuilderHttpRoutesOptions {
   featureFlags?: () => { campaign?: boolean; mechanics: boolean };
 }
 
-const LOCAL_OWNER = "local-owner";
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const BASE = "/campaigns/:campaignId/character-drafts";
 const DETAIL = `${BASE}/:draftId`;
@@ -110,6 +110,7 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
   app,
   options,
 ) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const before = async (request: FastifyRequest, reply: FastifyReply, mutation: boolean) => {
     noStore(reply);
     if (!flags(options)) {
@@ -159,9 +160,9 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
         const result = options
           .characterBuilderRepositoryAccessor()
           .createCharacterDraft(
-            LOCAL_OWNER,
+            principalOf(request),
             request.params.campaignId,
-            createCharacterDraftInputSchema.parse({ ...body.data, controllerPrincipalId: LOCAL_OWNER }),
+            createCharacterDraftInputSchema.parse({ ...body.data, controllerPrincipalId: principalOf(request) }),
           );
         const draft = safeDraft(result.draft, request.params.campaignId);
         const projected = characterDraftHttpMutationResultSchema.safeParse({
@@ -187,7 +188,7 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
     async (request, reply) => {
       try {
         const draft = safeDraft(
-          options.characterBuilderRepositoryAccessor().getCharacterDraft(LOCAL_OWNER, request.params.draftId),
+          options.characterBuilderRepositoryAccessor().getCharacterDraft(principalOf(request), request.params.draftId),
           request.params.campaignId,
           request.params.draftId,
         );
@@ -220,12 +221,12 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
         // update API is draft-ID based, so the route must perform this
         // authoritative ownership check itself rather than trust the path.
         const existing = safeDraft(
-          repository.getCharacterDraft(LOCAL_OWNER, request.params.draftId),
+          repository.getCharacterDraft(principalOf(request), request.params.draftId),
           request.params.campaignId,
           request.params.draftId,
         );
         if (!existing) return problem(request, reply, 404, "CHARACTER_DRAFT_NOT_FOUND", "Character draft not found");
-        const result = repository.updateCharacterDraft(LOCAL_OWNER, request.params.draftId, body.data);
+        const result = repository.updateCharacterDraft(principalOf(request), request.params.draftId, body.data);
         const draft = safeDraft(result.draft, request.params.campaignId, request.params.draftId);
         const projected = characterDraftHttpMutationResultSchema.safeParse({
           draft,
@@ -256,12 +257,12 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
       try {
         const repository = options.characterBuilderRepositoryAccessor();
         const existing = safeDraft(
-          repository.getCharacterDraft(LOCAL_OWNER, request.params.draftId),
+          repository.getCharacterDraft(principalOf(request), request.params.draftId),
           request.params.campaignId,
           request.params.draftId,
         );
         if (!existing) return problem(request, reply, 404, "CHARACTER_DRAFT_NOT_FOUND", "Character draft not found");
-        const result = repository.rerollCharacterDraft(LOCAL_OWNER, request.params.draftId, body.data);
+        const result = repository.rerollCharacterDraft(principalOf(request), request.params.draftId, body.data);
         const draft = safeDraft(result.draft, request.params.campaignId, request.params.draftId);
         const projected = characterDraftHttpMutationResultSchema.safeParse({
           draft,
@@ -292,13 +293,13 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
       try {
         const repository = options.characterBuilderRepositoryAccessor();
         const existing = safeDraft(
-          repository.getCharacterDraft(LOCAL_OWNER, request.params.draftId),
+          repository.getCharacterDraft(principalOf(request), request.params.draftId),
           request.params.campaignId,
           request.params.draftId,
         );
         if (!existing) return problem(request, reply, 404, "CHARACTER_DRAFT_NOT_FOUND", "Character draft not found");
         const result = characterDraftFinalizationResultSchema.safeParse(
-          repository.finalizeCharacterDraft(LOCAL_OWNER, request.params.draftId, body.data),
+          repository.finalizeCharacterDraft(principalOf(request), request.params.draftId, body.data),
         );
         if (
           !result.success ||
@@ -308,7 +309,7 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
         )
           throw new Error("invalid character draft finalization projection");
         const aggregate = repository.getCampaignCharacter(
-          LOCAL_OWNER,
+          principalOf(request),
           request.params.campaignId,
           result.data.receipt.campaignCharacterId,
         );
@@ -322,7 +323,7 @@ export const characterBuilderHttpRoutes: FastifyPluginAsync<CharacterBuilderHttp
           throw new Error("finalized character does not match receipt");
         }
         const health = repository
-          .listActorResources(LOCAL_OWNER, request.params.campaignId, actor.id)
+          .listActorResources(principalOf(request), request.params.campaignId, actor.id)
           .find((resource) => resource.name === "health");
         const projected = characterDraftHttpFinalizationResultSchema.safeParse({
           character: {

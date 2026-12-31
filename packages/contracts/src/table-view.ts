@@ -58,6 +58,8 @@ const partyMemberSchema = z
     conditions: z.array(z.string()).max(8),
     /** Working on a turn at this moment. */
     acting: z.boolean(),
+    /** Writing at this moment. Never what they write. */
+    typing: z.boolean().optional(),
     /** Set only for a hero nobody plays, once they have said something about themselves. */
     companion: companionCardSchema.nullable(),
   })

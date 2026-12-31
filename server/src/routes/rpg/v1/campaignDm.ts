@@ -24,14 +24,14 @@ import { orchestrateCampaignDmBeat } from "../../../agent/campaignDmOrchestrator
 import type { AdventureAgentDependencies } from "../../../agent/adventureOrchestrator.js";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 
-// Trusted-local adapter, consistent with the other RPG routes. Headers do not confer identity.
-const PRINCIPAL = "local-owner";
 type Params = { campaignId: string; sessionId: string; runId: string };
 export const campaignDmHttpRoutes: FastifyPluginAsync<{
   repositoryAccessor: () => CampaignDmRepository & CampaignDmReadinessRepository;
   agentDependencies?: AdventureAgentDependencies;
 }> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
     reply.header("cache-control", "private, no-store");
     const flags = readRpgFeatureFlags();
@@ -65,14 +65,23 @@ export const campaignDmHttpRoutes: FastifyPluginAsync<{
     );
   };
   const handle =
-    (action: (repo: CampaignDmRepository, params: Params, body: unknown) => unknown | Promise<unknown>) =>
+    (
+      action: (
+        repo: CampaignDmRepository,
+        params: Params,
+        body: unknown,
+        principalId: string,
+      ) => unknown | Promise<unknown>,
+    ) =>
     async (request: FastifyRequest<{ Params: Params; Body: unknown }>, reply: FastifyReply) => {
       if (Object.values(request.params).some((value) => !resourceIdSchema.safeParse(value).success))
         return failure(new CampaignDmUnavailableError(), request, reply);
       if (request.method === "GET" && request.body !== undefined)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "GET does not accept a body");
       try {
-        return reply.send(await action(options.repositoryAccessor(), request.params, request.body));
+        return reply.send(
+          await action(options.repositoryAccessor(), request.params, request.body, principalOf(request)),
+        );
       } catch (error) {
         if (error instanceof Error && error.name === "ZodError")
           return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Invalid DM command");
@@ -82,24 +91,28 @@ export const campaignDmHttpRoutes: FastifyPluginAsync<{
   app.get<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/dm",
     { exposeHeadRoute: false, onRequest: gate },
-    handle((repo, p) => repo.getDmControl(PRINCIPAL, p.campaignId)),
+    handle((repo, p, _body, principalId) => repo.getDmControl(principalId, p.campaignId)),
   );
   app.post<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/dm/mode-commands",
     { onRequest: gate },
-    handle((repo, p, body) => repo.setDmControl(PRINCIPAL, p.campaignId, campaignDmModeRequestSchema.parse(body))),
+    handle((repo, p, body, principalId) =>
+      repo.setDmControl(principalId, p.campaignId, campaignDmModeRequestSchema.parse(body)),
+    ),
   );
   app.post<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/dm/scene-binding-commands",
     { onRequest: gate },
-    handle((repo, p, body) =>
-      repo.bindDmSceneEvidence(PRINCIPAL, p.campaignId, campaignDmSceneBindingRequestSchema.parse(body)),
+    handle((repo, p, body, principalId) =>
+      repo.bindDmSceneEvidence(principalId, p.campaignId, campaignDmSceneBindingRequestSchema.parse(body)),
     ),
   );
   app.get<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm",
     { exposeHeadRoute: false, onRequest: gate },
-    handle((repo, p) => campaignDmHistorySchema.parse(repo.getDmHistory(PRINCIPAL, p.campaignId, p.sessionId))),
+    handle((repo, p, _body, principalId) =>
+      campaignDmHistorySchema.parse(repo.getDmHistory(principalId, p.campaignId, p.sessionId)),
+    ),
   );
   app.get<{ Params: Pick<Params, "campaignId" | "sessionId">; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm/preparation-readiness",
@@ -112,7 +125,7 @@ export const campaignDmHttpRoutes: FastifyPluginAsync<{
       try {
         const report = options
           .repositoryAccessor()
-          .getCampaignDmPreparationReadiness(PRINCIPAL, request.params.campaignId, request.params.sessionId);
+          .getCampaignDmPreparationReadiness(principalOf(request), request.params.campaignId, request.params.sessionId);
         const identity = (report as { identity?: { campaignId?: unknown; sessionId?: unknown } }).identity;
         if (
           identity &&
@@ -134,41 +147,43 @@ export const campaignDmHttpRoutes: FastifyPluginAsync<{
   app.get<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm/runs/:runId",
     { exposeHeadRoute: false, onRequest: gate },
-    handle((repo, p) => campaignDmRunSchema.parse(repo.getDmRun(PRINCIPAL, p.campaignId, p.sessionId, p.runId))),
+    handle((repo, p, _body, principalId) =>
+      campaignDmRunSchema.parse(repo.getDmRun(principalId, p.campaignId, p.sessionId, p.runId)),
+    ),
   );
   app.get<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm/runs/:runId/proposal",
     { exposeHeadRoute: false, onRequest: gate },
-    handle((repo, p) =>
-      campaignDmPrivateRunSchema.parse(repo.getDmProposal(PRINCIPAL, p.campaignId, p.sessionId, p.runId)),
+    handle((repo, p, _body, principalId) =>
+      campaignDmPrivateRunSchema.parse(repo.getDmProposal(principalId, p.campaignId, p.sessionId, p.runId)),
     ),
   );
   app.post<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm/beat-commands",
     { onRequest: gate },
-    handle(async (repo, p, body) => {
-      const run = repo.openDmBeat(PRINCIPAL, p.campaignId, p.sessionId, campaignDmBeatRequestSchema.parse(body));
-      await orchestrateCampaignDmBeat(repo, PRINCIPAL, run.runId, options.agentDependencies);
-      return campaignDmRunSchema.parse(repo.getDmRun(PRINCIPAL, p.campaignId, p.sessionId, run.runId));
+    handle(async (repo, p, body, principalId) => {
+      const run = repo.openDmBeat(principalId, p.campaignId, p.sessionId, campaignDmBeatRequestSchema.parse(body));
+      await orchestrateCampaignDmBeat(repo, principalId, run.runId, options.agentDependencies);
+      return campaignDmRunSchema.parse(repo.getDmRun(principalId, p.campaignId, p.sessionId, run.runId));
     }),
   );
   app.post<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm/runs/:runId/decision-commands",
     { onRequest: gate },
-    handle(async (repo, p, body) => {
-      repo.decideDmBeat(PRINCIPAL, p.campaignId, p.sessionId, p.runId, campaignDmDecisionRequestSchema.parse(body));
-      await orchestrateCampaignDmBeat(repo, PRINCIPAL, p.runId, options.agentDependencies);
-      return campaignDmRunSchema.parse(repo.getDmRun(PRINCIPAL, p.campaignId, p.sessionId, p.runId));
+    handle(async (repo, p, body, principalId) => {
+      repo.decideDmBeat(principalId, p.campaignId, p.sessionId, p.runId, campaignDmDecisionRequestSchema.parse(body));
+      await orchestrateCampaignDmBeat(repo, principalId, p.runId, options.agentDependencies);
+      return campaignDmRunSchema.parse(repo.getDmRun(principalId, p.campaignId, p.sessionId, p.runId));
     }),
   );
   app.post<{ Params: Params; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/dm/runs/:runId/resume-commands",
     { onRequest: gate },
-    handle(async (repo, p, body) => {
+    handle(async (repo, p, body, principalId) => {
       campaignDmResumeRequestSchema.parse(body);
-      repo.getDmRun(PRINCIPAL, p.campaignId, p.sessionId, p.runId);
-      await orchestrateCampaignDmBeat(repo, PRINCIPAL, p.runId, options.agentDependencies);
-      return campaignDmRunSchema.parse(repo.getDmRun(PRINCIPAL, p.campaignId, p.sessionId, p.runId));
+      repo.getDmRun(principalId, p.campaignId, p.sessionId, p.runId);
+      await orchestrateCampaignDmBeat(repo, principalId, p.runId, options.agentDependencies);
+      return campaignDmRunSchema.parse(repo.getDmRun(principalId, p.campaignId, p.sessionId, p.runId));
     }),
   );
 };

@@ -7,6 +7,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorPowerConflictError,
   ActorPowerInsufficientError,
@@ -19,7 +20,6 @@ import {
   type PowerRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorPowersHttpOptions {
@@ -31,6 +31,7 @@ function notFound(request: FastifyRequest, reply: Parameters<typeof sendApiProbl
 }
 
 export const actorPowersHttpRoutes: FastifyPluginAsync<ActorPowersHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { actorId: string }; Querystring: Record<string, unknown> }>(
     "/actors/:actorId/powers",
     {
@@ -57,7 +58,7 @@ export const actorPowersHttpRoutes: FastifyPluginAsync<ActorPowersHttpOptions> =
       const actorId = resourceIdSchema.safeParse(request.params.actorId);
       if (!actorId.success) return notFound(request, reply);
       try {
-        const snapshot = options.powerRepositoryAccessor().getActorPowerSnapshot(LOCAL_OWNER, actorId.data);
+        const snapshot = options.powerRepositoryAccessor().getActorPowerSnapshot(principalOf(request), actorId.data);
         if (snapshot === null) return notFound(request, reply);
         const allowed = new Set([
           "campaignId",
@@ -135,7 +136,7 @@ export const actorPowersHttpRoutes: FastifyPluginAsync<ActorPowersHttpOptions> =
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor power command request is invalid");
       try {
-        const result = options.powerRepositoryAccessor().useActorPower(LOCAL_OWNER, actorId.data, body.data);
+        const result = options.powerRepositoryAccessor().useActorPower(principalOf(request), actorId.data, body.data);
         const response = actorPowerCommandResponseSchema.parse({
           resolution: result.resolution,
           actorStates: result.actorStates,
