@@ -326,7 +326,7 @@ for (const viewport of [
         // One hero to play, so there is nothing to choose: the input names them.
         await expect(page.getByLabel("Acting character")).toHaveCount(0);
         await expect(page.getByRole("textbox", { name: "What do you do?", exact: true })).toHaveAttribute(
-          "placeholder",
+          "aria-placeholder",
           "What does Aster do?",
         );
         // Encounter start generated the authoritative combat map. Verify that

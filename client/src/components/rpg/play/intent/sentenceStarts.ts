@@ -27,14 +27,14 @@ const ATTACK_WITH: Starts = [
   "I strike {foe} with my {it}",
   "I charge {foe} with my {it}",
 ];
-const SHOOT_WITH: Starts = ["I shoot {foe} with my {it}", "I attack {foe} with my {it}", "I fire my {it} at {foe}"];
+const SHOOT_WITH: Starts = ["I shoot {foe} with my {it}", "I attack {foe} with my {it}", "I shoot my {it} at {foe}"];
 
 const THING: Partial<Record<IntentId, Starts>> = {
   trick: ["I use my {it} to {trick} {foe}", "I bring up my {it} to {trick} {foe}"],
   threaten: [
     "I threaten {foe} with my {it}",
     "I level my {it} at {foe} as a warning",
-    "I let {foe} see my {it} and tell them to back away",
+    "I point my {it} at {foe} and tell them to back away",
   ],
   give: ["I give my {it} to {person}", "I hand over my {it} to {person}", "I give {person} my {it}"],
   drop: ["I drop my {it}", "I put down my {it}"],

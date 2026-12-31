@@ -8,6 +8,7 @@ import {
 import { LevelUpWizard, resetLevelUpWizardModuleStateForTests } from "./components/rpg/character/LevelUpWizard";
 import { AttributeAllocator } from "./components/rpg/character/AttributeAllocator";
 import { ApiError } from "./api";
+import { writeWords } from "./components/rpg/play/intent/testing";
 import {
   ORIGINAL_STARTER_BACKGROUND,
   ORIGINAL_STARTER_CLASS,
@@ -1929,7 +1930,7 @@ describe("persistence and multi-character frontend", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Map" }));
     const map = screen.getByRole("region", { name: "Living map" });
     const composer = screen.getByLabelText("What do you do?");
-    fireEvent.change(composer, { target: { value: "Keep my draft at the table" } });
+    writeWords(composer, "Keep my draft at the table");
     fireEvent.click(screen.getByRole("button", { name: "Field journal" }));
     fireEvent.click(screen.getByRole("button", { name: "Close Field journal" }));
     fireEvent.click(screen.getByRole("button", { name: "Table tools" }));
@@ -1944,7 +1945,7 @@ describe("persistence and multi-character frontend", () => {
       controlledActorId: "actor",
     });
     expect(screen.getByRole("region", { name: "Living map" })).toBe(map);
-    expect((screen.getByLabelText("What do you do?") as HTMLTextAreaElement).value).toBe("Keep my draft at the table");
+    expect(screen.getByLabelText("What do you do?").textContent).toBe("Keep my draft at the table");
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem("velvet.navigation.v1") ?? "{}")).toMatchObject({
         view: "campaign-play",

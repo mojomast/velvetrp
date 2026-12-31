@@ -192,10 +192,7 @@ test("a press anywhere writes a beginning, joins what is there, and the next pre
 
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Backspace");
-  await page
-    .getByRole("button", { name: "Rennick Voss", exact: true })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "Rennick Voss", exact: true }).first().click();
   await page.getByRole("menuitem", { name: "Talk to them" }).click();
   await page.keyboard.type("Stay down");
   await reads(page, /\[Rennick Voss\]: "Stay down"$/u);

@@ -6,6 +6,7 @@ import { CampaignPlayPage as PlayPage, type CampaignPlayApi, type CampaignPlayPa
 import { CampaignQuickPanel } from "./CampaignQuickPanel";
 import type { RpgCharacterSheetApi } from "../actor/RpgCharacterSheetPage";
 import type { StudioAuthorization } from "../StudioAuthorization";
+import { writeWords } from "./intent/testing";
 import { resetNarrativeMutationRegistryForTests } from "../narrativeMutationRegistry";
 
 // Retain the legacy presentation assertions while exercising the same durable controller.
@@ -268,12 +269,12 @@ describe("CampaignPlayPage", () => {
     );
     const idea = await screen.findByRole("button", { name: "Look around" });
     await waitFor(() => expect((idea as HTMLButtonElement).disabled).toBe(false));
-    const composer = screen.getByLabelText("What do you do?") as HTMLTextAreaElement;
+    const composer = screen.getByLabelText("What do you do?");
     const log = screen.getByRole("log");
     const map = document.getElementById("table-map");
     expect(map?.hidden).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Look around" }));
-    expect(composer.value).toBe("I take a moment to look around. What stands out?");
+    expect(composer.textContent).toBe("I take a moment to look around. What stands out?");
     fireEvent.keyDown(screen.getByRole("tab", { name: "Story" }), { key: "ArrowRight" });
     expect(map?.hidden).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Map" }));
@@ -285,7 +286,7 @@ describe("CampaignPlayPage", () => {
     expect(document.getElementById("table-map")).toBe(map);
     expect(map?.hidden).toBe(true);
     expect(screen.getByRole("log")).toBe(log);
-    expect(composer.value).toBe("I take a moment to look around. What stands out?");
+    expect(composer.textContent).toBe("I take a moment to look around. What stands out?");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send action" }));
     await waitFor(() => expect(client.streamAdventureTurn).toHaveBeenCalledOnce());
@@ -310,12 +311,12 @@ describe("CampaignPlayPage", () => {
       />,
     );
     await screen.findByRole("button", { name: "Look around" });
-    const composer = screen.getByLabelText("What do you do?") as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: "I keep watch." } });
+    const composer = screen.getByLabelText("What do you do?");
+    writeWords(composer, "I keep watch.");
     fireEvent.click(screen.getByRole("button", { name: "Look around" }));
-    expect(composer.value).toBe("I keep watch.");
+    expect(composer.textContent).toBe("I keep watch.");
     fireEvent.click(screen.getByRole("button", { name: "Add to it" }));
-    expect(composer.value).toBe("I keep watch. I take a moment to look around. What stands out?");
+    expect(composer.textContent).toBe("I keep watch. I take a moment to look around. What stands out?");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
   });
   it("keeps Director narration in the main story and closes the tools menu before opening a drawer", async () => {
@@ -2039,7 +2040,7 @@ describe("CampaignPlayPage", () => {
       />,
     );
     const send = (await screen.findByRole("button", { name: "Send action" })) as HTMLButtonElement;
-    fireEvent.change(screen.getByLabelText("What do you do?"), { target: { value: "I light the beacon." } });
+    writeWords(screen.getByLabelText("What do you do?"), "I light the beacon.");
     await waitFor(() => expect(send.disabled).toBe(false));
     let resolveRead!: (value: typeof bootstrap) => void;
     vi.mocked(client.getCampaignPlayBootstrap).mockReturnValueOnce(
@@ -2069,7 +2070,7 @@ describe("CampaignPlayPage", () => {
       />,
     );
     const send = (await screen.findByRole("button", { name: "Send action" })) as HTMLButtonElement;
-    fireEvent.change(screen.getByLabelText("What do you do?"), { target: { value: "I light the beacon." } });
+    writeWords(screen.getByLabelText("What do you do?"), "I light the beacon.");
     await waitFor(() => expect(send.disabled).toBe(false));
     vi.mocked(client.getCampaignPlayBootstrap).mockRejectedValueOnce(new Error("offline"));
     fireEvent.click(send);
@@ -2141,7 +2142,7 @@ it("keeps optional voice in Table tools without submitting gameplay", async () =
         onUnavailable={vi.fn()}
       />,
     );
-    await waitFor(() => expect((screen.getByLabelText("What do you do?") as HTMLTextAreaElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByLabelText("What do you do?").getAttribute("aria-disabled")).toBe("false"));
     fireEvent.click(screen.getByRole("button", { name: "Table tools" }));
     const voice = await screen.findByRole("region", { name: "Voice playback" });
     expect(voice.closest(".table-session-controls")).not.toBeNull();

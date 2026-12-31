@@ -185,7 +185,7 @@ test("reviewed harbor human controls accept at Quay and travel once", async ({ p
     await page.getByRole("button", { name: "Open scene", exact: true }).click();
     await page.getByRole("button", { name: "Approve exact proposal", exact: true }).click();
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
-    await expect(composer).toHaveValue("Retained Harbor draft");
+    await expect(composer).toHaveText("Retained Harbor draft");
     expect(await map!.evaluate((node) => node.isConnected)).toBe(true);
     declarationIntent = "hear-keeper";
     const hearStream = page.waitForResponse(
@@ -418,7 +418,7 @@ test("reviewed harbor AI controls accept at Quay and travel once", async ({ page
     director = { action: "reveal-node", title: "Lens Recovered" };
     await page.getByRole("button", { name: "Open scene", exact: true }).click();
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
-    await expect(composer).toHaveValue("Retained AI Harbor draft");
+    await expect(composer).toHaveText("Retained AI Harbor draft");
     expect(await map!.evaluate((node) => node.isConnected)).toBe(true);
     advance();
     intent = "hear";

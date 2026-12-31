@@ -3113,19 +3113,19 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await expect(sheet.getByRole("searchbox")).toBeFocused();
   await sheet.getByRole("button", { name: "Reference Steady Strike", exact: true }).click();
   await sheet.getByRole("button", { name: "Reference Might", exact: true }).click();
-  await expect(composer).toHaveValue("Consult my character sheet before I investigate: ");
+  await expect(composer).toHaveText("Consult my character sheet before I investigate: Waylamp Steady Strike Might");
   expect(adventureRequests).toHaveLength(0);
   await audit("sheet-desktop", ".sheet-context-drawer");
   await sheet.getByRole("button", { name: "Back to draft (3)" }).click();
   await expect(composer).toBeFocused();
   await page.reload();
-  await expect(composer).toHaveValue("Consult my character sheet before I investigate: ");
-  await expect(page.getByRole("button", { name: "Remove Waylamp reference" })).toBeVisible();
+  await expect(composer).toHaveText("Consult my character sheet before I investigate: Waylamp Steady Strike Might");
+  await expect(composer.getByRole("img", { name: /^Waylamp/ })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
   await composer.scrollIntoViewIfNeeded();
   await audit("play-mobile", ".adventure-table");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  await page.getByRole("button", { name: "Add from character sheet" }).click();
+  await page.getByRole("button", { name: "Character", exact: true }).click();
   await expect(sheet).toBeVisible();
   await audit("sheet-mobile", ".sheet-context-drawer");
   await sheet.getByRole("searchbox").fill("Might");
@@ -3137,7 +3137,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await might.press("Enter");
   await expect(might).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Add from character sheet" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Character", exact: true })).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 900 });
   for (const theme of ["light", "dark", "contrast"]) {
     await page.getByRole("button", { name: "Table tools", exact: true }).click();
@@ -3148,13 +3148,13 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
       .getByRole("dialog", { name: "Campaign workbench" })
       .getByRole("button", { name: "Close", exact: true })
       .click();
-    await page.getByRole("button", { name: "Add from character sheet" }).click();
+    await page.getByRole("button", { name: "Character", exact: true }).click();
     await audit(`sheet-${theme}`, ".sheet-context-drawer");
     await sheet.getByRole("button", { name: "Back to draft (3)" }).click();
     await audit(`play-${theme}`, ".adventure-table");
   }
 
-  const declaration = (await composer.inputValue()).trim();
+  const declaration = (await composer.innerText()).trim();
   await page.getByRole("button", { name: "Send action" }).click();
   await expect.poll(() => adventureRequests.length).toBe(1);
   const submitted = JSON.parse(adventureRequests[0]!);

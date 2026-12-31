@@ -399,7 +399,7 @@ for (const device of [
             await page.evaluate(() =>
               [
                 ...document.querySelectorAll(
-                  "[data-adventure-table], .table-layout, .table-stage, #table-map, .tactical-map-panel, canvas, #table-story, .adventure-composer, .adventure-composer label, .adventure-composer select, .adventure-composer textarea, .adventure-composer button",
+                  "[data-adventure-table], .table-layout, .table-stage, #table-map, .tactical-map-panel, canvas, #table-story, .adventure-composer, .adventure-composer label, .adventure-composer select, .adventure-composer [role=textbox], .adventure-composer button",
                 ),
               ].map((element) => ({
                 element: element.id || element.className || element.tagName,
@@ -425,7 +425,7 @@ for (const device of [
           "aria-pressed",
           "true",
         );
-        await expect(composer).toHaveValue("I inspect the rain gate.");
+        await expect(composer).toHaveText("I inspect the rain gate.");
         await page.getByRole("button", { name: "Zoom in", exact: true }).click();
         await page.getByText("Camera controls and movement help", { exact: true }).click();
         await page.getByRole("button", { name: "Pan right", exact: true }).click();
@@ -437,7 +437,7 @@ for (const device of [
         await expect(storyTab).toHaveAttribute("aria-selected", "true");
         await expect(conversation).toBeVisible();
         await expect(mapPanel).toBeHidden();
-        await expect(composer).toHaveValue("I inspect the rain gate.");
+        await expect(composer).toHaveText("I inspect the rain gate.");
         expect(await mapHandle!.evaluate((node) => node.isConnected)).toBe(true);
         expect(await canvasHandle!.evaluate((node) => node.isConnected)).toBe(true);
         expect(await composerHandle!.evaluate((node) => node.isConnected)).toBe(true);
@@ -469,7 +469,7 @@ for (const device of [
           await expect(button).toHaveAttribute("aria-expanded", "false");
           await expect(button).toBeFocused();
           await expect(camera).toHaveText(cameraBefore);
-          await expect(composer).toHaveValue("I inspect the rain gate.");
+          await expect(composer).toHaveText("I inspect the rain gate.");
           await noOverflow(page, true);
         }
         const tableTools = table.getByRole("button", { name: "Table tools", exact: true });
@@ -490,7 +490,7 @@ for (const device of [
         await expect(director).toBeHidden();
         await expect(tableTools).toBeFocused();
         await expect(camera).toHaveText(cameraBefore);
-        await expect(composer).toHaveValue("I inspect the rain gate.");
+        await expect(composer).toHaveText("I inspect the rain gate.");
         await expect(page.locator(".adventure-composer")).toHaveCount(1);
         await expect(page.getByRole("region", { name: "Campaign maps", exact: true, includeHidden: true })).toHaveCount(
           1,
@@ -555,7 +555,7 @@ for (const device of [
         await expect(page.getByText("Authoritative tactical map refreshed.", { exact: true })).toBeVisible();
         await expect(camera).toHaveText(cameraBefore);
         await expect(cells.getByRole("row").filter({ hasText: "Aster" })).toContainText("3, 2");
-        await expect(composer).toHaveValue("I inspect the rain gate.");
+        await expect(composer).toHaveText("I inspect the rain gate.");
         expect(mapWrites).toEqual([
           `${roomPath}/tactical-maps/exploration/previews`,
           `${roomPath}/tactical-maps/exploration/move-commands`,

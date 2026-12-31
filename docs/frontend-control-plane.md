@@ -199,19 +199,41 @@ retained as secondary advanced setup for operations not yet migrated.
 Existing API clients, sheets, map rendering, and command safeguards are reused.
 This is not a replacement of every legacy authoring or administration screen.
 
+## Pieces in the player's sentence
+
+The input of the Adventure Table holds one sentence in which things, skills, spells,
+people and places stand as pieces between the words. A piece is moved, deleted,
+copied and undone like a letter. It is sent as its name in the plain words and, for
+everything but a place, as an exact reference beside them.
+
+There are four ways to put one in, and all lead to the same sentence: pressing it
+anywhere on the screen, typing `@` (people and places) or `/` (what the hero has and
+knows), the row of beginnings under the input, and dragging. A press opens the
+intents the server lists for it in `can`; choosing one writes the beginning of a
+sentence with gaps for what is still open. A gap is filled by the next fitting press,
+from its own list, or by typing over it. Tab goes from gap to gap. A line under the
+input says what the play sheet knows about the pieces, and a piece that is no longer
+true turns pale, says why and is no longer sent as a reference.
+
+The code is in `client/src/components/rpg/play/intent/`; other parts of the screen use
+its `useIntent` hook. `client/intent-fixture.html` shows it without a server for
+`e2e/tests/sentence-builder.spec.ts` (add `?fight` or `&theme=dark`), and does not ship.
+
 ## Character context while playing
 
-**Character**, **Open character sheet**, and **Add from character sheet** open the
-same searchable reference sheet for the acting character. Every displayed fact is
-selectable: identity, ancestry/background, classes, attributes, statistics and
-defenses, progression, proficiencies, choices, health/resources, inventory and
-equipment, powers/spells, active effects, and calculation explanations.
+**Character** and **Open character sheet** open the searchable reference sheet for the
+acting character. Every displayed fact is selectable: identity, ancestry/background,
+classes, attributes, statistics and defenses, progression, proficiencies, choices,
+health/resources, inventory and equipment, powers/spells, active effects, and
+calculation explanations.
 
 Select up to 16 entries, including unavailable powers when asking about them.
 Selections use native toggle buttons with readable values, an Added state, and
 keyboard/screen-reader feedback. Search covers names, values, and section names;
 the section picker provides direct navigation. **Back to draft** focuses the
-composer. Individual removal and **Clear references** preserve the player's text.
+composer. On the Adventure Table a selected entry is a piece at the end of the
+sentence, and selecting it again takes it out; the older surfaces list the entries
+beside the words, with individual removal and **Clear references**.
 Quick-summary resources, items, and effects offer the same reference interaction.
 
 Only exact selectors accompany the declaration. The server resolves current
@@ -222,7 +244,7 @@ References establish intent context; selecting a power does not use it or expand
 the server's legal commands. Narration retries inherit the original context.
 
 Draft text and references survive reload in this tab, scoped by campaign, room,
-and actor. They clear only when the original declaration is acknowledged or exact
+and actor (`velvet.action-draft.v2`; a v1 draft is still read). They clear only when the original declaration is acknowledged or exact
 reconciliation confirms it. Refreshing the sheet updates previews and reports
 entries that disappeared. A stale selector is rejected before a turn is created.
 

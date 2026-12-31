@@ -147,7 +147,7 @@ test("director persists explicit delegation, bounded scenes and human review wit
     await enter();
     const table = page.locator("[data-adventure-table]");
     // Inspect mounted form state even while a Director modal makes the table inert.
-    const composer = table.locator(".adventure-composer textarea");
+    const composer = table.getByRole("textbox", { name: "What do you do?" });
     await composer.fill("My unsubmitted player choice");
     const map = await table
       .getByRole("region", { name: "Campaign maps", exact: true, includeHidden: true })
@@ -170,7 +170,7 @@ test("director persists explicit delegation, bounded scenes and human review wit
     await expect(page.getByRole("button", { name: "Continue scene", exact: true })).toBeEnabled();
     expect(calls).toEqual(["campaign-dm-v1", "campaign-dm-narration-v1"]);
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
-    await expect(composer).toHaveValue("My unsubmitted player choice");
+    await expect(composer).toHaveText("My unsubmitted player choice");
     expect(await map!.evaluate((node) => node.isConnected)).toBe(true);
     await expect(story).toBeVisible();
     await expect(story).toContainText("stone gate");
@@ -194,7 +194,7 @@ test("director persists explicit delegation, bounded scenes and human review wit
     await expect(page.getByRole("button", { name: "Reject proposal", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Close Director", exact: true }).click();
     await expect(composer).toBeDisabled();
-    await expect(composer).toHaveValue("My unsubmitted player choice");
+    await expect(composer).toHaveText("My unsubmitted player choice");
     expect(await map!.evaluate((node) => node.isConnected)).toBe(true);
     const awaiting = (await history()).runs.find((run) => run.state === "awaiting-approval")!;
     const writesBeforeRead = [...writes];
