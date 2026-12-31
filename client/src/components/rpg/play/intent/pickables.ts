@@ -71,11 +71,18 @@ export function kindOfReference({ section, key }: SheetReference): PieceKind {
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(", ");
 const times = (quantity: number) => quantity > 1 && `${quantity} of them`;
 
+/** How somebody would say the name of a catalogue: "Rope, Hempen (50 feet)" is a hempen rope. */
+export function spokenName(label: string): string {
+  const plain = label.replace(/\s*\([^)]*\)\s*$/u, "");
+  const turned = /^([^,]+), ([^,]+)$/u.exec(plain);
+  return (turned ? `${turned[2]} ${turned[1]}` : plain) || label;
+}
+
 /** Everything on the play sheet, in the order a player looks for it. */
 export function sheetPickables(sheet: PlaySheet): Pickable[] {
   const from = (kind: PieceKind, entry: SheetEntry, detail: string, extra: Partial<Pickable> = {}): Pickable => ({
     kind,
-    name: entry.pick.label,
+    name: kind === "thing" || kind === "weapon" ? spokenName(entry.pick.label) : entry.pick.label,
     entry: entry.pick,
     can: entry.can,
     detail,
@@ -466,7 +473,7 @@ export function knownLine(sentence: Sentence, index: PickIndex): KnownLine | nul
         weapon.ammunition?.left != null && `${weapon.ammunition.left} shots left`,
         !weapon.inHand && "not in your hand yet",
       );
-      lines.push(`${weapon.name} ${signed(weapon.attackBonus)}${against}, ${reach}`);
+      lines.push(`${spokenName(weapon.name)} ${signed(weapon.attackBonus)}${against}, ${reach}`);
       continue;
     }
     const spell = sheet?.magic?.spells.find((entry) => has(piece, entry));
@@ -497,7 +504,7 @@ export function knownLine(sentence: Sentence, index: PickIndex): KnownLine | nul
     }
     const thing = sheet?.things.find((entry) => has(piece, entry));
     if (thing && (thing.quantity > 1 || thing.kind === "consumable"))
-      lines.push(`${thing.name}, ${thing.quantity} left`);
+      lines.push(`${spokenName(thing.name)}, ${thing.quantity} left`);
   }
   if (!lines.length) return null;
   return { tone: "quiet", text: [...new Set(lines)].slice(0, 3).map(asSentence).join(" ") };

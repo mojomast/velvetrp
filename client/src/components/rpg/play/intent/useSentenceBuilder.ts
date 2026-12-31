@@ -293,26 +293,28 @@ export function useSentenceBuilder({
   }
   function putPiece(target: Pickable, span: Span = live.span, lead = "") {
     const placed = insertSpaced(live.sentence, span, joinSentences(lead, pieceSentence(toFilled(target))));
-    if (!change(placed.sentence, caretAt(placed.caret), "edit")) return;
-    live.ownSpace = placed.caret;
+    const own = pieceAt(placed.sentence, placed.caret - 1) ? placed.caret : placed.caret - 1;
+    const next = withoutAim(placed.sentence, own, target);
+    const caret = Math.min(placed.caret, next.text.length);
+    if (!change(next, caretAt(caret), "edit")) return;
+    live.ownSpace = caret === next.text.length && next.text.endsWith(" ") ? caret : null;
     setSaid(`${target.name}, ${kindWords(target.kind)}, added.`);
     closeList();
     goToInput();
+  }
+  /** A spell that reaches nobody is not aimed at somebody, so the gap behind it closes. */
+  function withoutAim(sentence: Sentence, after: number, { entry }: Pickable): Sentence {
+    const spell = entry && index.sheet?.magic?.spells.find(({ pick }) => sameEntry(pick, entry));
+    const aim = spell?.rangeFeet === 0 ? /^ (?:at|on) \uFFFC/u.exec(sentence.text.slice(after)) : null;
+    if (!aim || pieceAt(sentence, after + aim[0].length - 1)?.kind !== "open") return sentence;
+    return spliceSentence(sentence, { start: after, end: after + aim[0].length }, "");
   }
   /** Puts something where a piece is open or replaced. */
   function fillAt(at: number, choice: Choice) {
     const insert = "words" in choice ? plainSentence(choice.words) : pieceSentence(toFilled(choice.target));
     let next = spliceSentence(live.sentence, { start: at, end: at + 1 }, insert);
     const after = at + insert.text.length;
-    // A spell that reaches nobody is not aimed at somebody.
-    const rangeless =
-      "target" in choice &&
-      index.sheet?.magic?.spells.some(
-        (spell) => spell.rangeFeet === 0 && spell.pick.reference.key === choice.target.entry?.reference.key,
-      );
-    const aim = rangeless ? /^ (?:at|on) \uFFFC/u.exec(next.text.slice(after)) : null;
-    if (aim && pieceAt(next, after + aim[0].length - 1)?.kind === "open")
-      next = spliceSentence(next, { start: after, end: after + aim[0].length }, "");
+    if ("target" in choice) next = withoutAim(next, after, choice.target);
     let caret = after;
     let ownSpace: number | null = null;
     if (after === next.text.length) {

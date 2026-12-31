@@ -191,6 +191,8 @@ export function SentenceInput({
     },
     compositionstart() {
       composing.current = true;
+      // What is composed is a step of its own for undo.
+      live.lastAt = 0;
     },
     compositionend() {
       composing.current = false;
