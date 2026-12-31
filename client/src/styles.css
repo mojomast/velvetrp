@@ -4863,6 +4863,9 @@ button:disabled {
   min-width: 0;
   max-width: 100%;
 }
+.quest-list label {
+  grid-template-columns: minmax(0, 1fr);
+}
 .cast-list h3,
 .quest-list h3 {
   margin: 0 0 6px;

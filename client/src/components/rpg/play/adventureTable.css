@@ -269,7 +269,7 @@
   flex: none;
   padding: 10px max(28px, calc((100% - 760px) / 2)) 14px;
   border-top: 1px solid var(--border);
-  background: var(--surface);
+  background: light-dark(var(--surface), var(--paper));
   max-height: 60dvh;
   overflow: auto;
 }
