@@ -71,7 +71,7 @@
     bottom: calc(var(--scene-fade) - 4px);
   }
   .scene-heroes-here {
-    gap: 5px;
+    gap: 3px;
   }
   .scene-heroes-here li {
     width: 26px;

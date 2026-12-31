@@ -10,7 +10,7 @@ export interface SceneHero {
 }
 
 /** More tokens than this crowd the picture; the rest are counted. */
-const SHOWN = 6;
+const SHOWN = 5;
 
 /** Who stands in this place, and who is somewhere else. A hero whose place is not known is in neither. */
 export function whereHeroes(heroes: readonly SceneHero[], place: string | null) {
