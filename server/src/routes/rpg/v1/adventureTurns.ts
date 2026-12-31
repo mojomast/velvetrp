@@ -519,7 +519,7 @@ function narrationReceipts(
   return values;
 }
 /** What one turn changed, for the story page. The story is still the story when this cannot be told. */
-function changesOfTurn(
+export function changesOfTurn(
   repo: Repo & Repository,
   principalId: string,
   turnId: string,

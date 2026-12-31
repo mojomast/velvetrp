@@ -31,6 +31,7 @@ import { isFightGoalFact } from "./fightGoals.js";
 import { isCompanionFact, isPrincipleFact, partyCards } from "./companions.js";
 import { playSheet } from "./playSheet.js";
 import { storySoFar } from "./storySoFar.js";
+import { storyRecord, type StoryRecord, type ToldTurn } from "./storyReplay.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
   activeTimelineId,
@@ -125,6 +126,13 @@ export interface WorldStateRepository extends AttemptRepository {
   getRoomWorldState(principalId: string, campaignId: string, sessionId: string): WorldStateProjection;
   /** A player-safe recap for whoever comes back to this room; null when there is nothing to recap. */
   getStorySoFar(principalId: string, campaignId: string, sessionId: string): StorySoFar | null;
+  /** Where everybody was and how they fared after each of these turns; null for whoever has no part in this room. */
+  getStoryRecord(
+    principalId: string,
+    campaignId: string,
+    sessionId: string,
+    told: readonly ToldTurn[],
+  ): StoryRecord | null;
   /** Everything the play screen shows beside the story; null when this principal may not see it as this hero. */
   getTableView(principalId: string, campaignId: string, sessionId: string, actorId: string): TableView | null;
   /** The sheet to play from, for whoever plays this hero or runs the game; null for everybody else. */
@@ -404,6 +412,10 @@ export function createWorldStateRepository(
       guard();
       // One transaction, so the whole picture is of one moment.
       return db.transaction(() => tableView(db, principalId, campaignId, sessionId, actorId, nowOf(deps)))();
+    },
+    getStoryRecord(principalId, campaignId, sessionId, told) {
+      guard();
+      return db.transaction(() => storyRecord(db, principalId, campaignId, sessionId, told))();
     },
     getRoomWorldState(principalId, campaignId, sessionId) {
       guard();

@@ -26,11 +26,16 @@ export function heroHues(actorIds: Iterable<string>): ReadonlyMap<string, number
 
 export const HeroHuesContext = createContext<ReadonlyMap<string, number>>(new Map());
 
-/** Which of the eight colours belongs to somebody at this table, as a value for `--hero`. */
-export function heroColor(hues: ReadonlyMap<string, number>, identity: string): string {
+/** Which of --hero-1 to --hero-8 is this hero's. */
+export function heroNumber(hues: ReadonlyMap<string, number>, identity: string): number {
   const hue = hues.get(identity);
   const place = HERO_HUES.findIndex((known) => known === hue);
-  return `var(--hero-${(place < 0 ? speakerHue(identity) % HERO_HUES.length : place) + 1})`;
+  return (place < 0 ? speakerHue(identity) % HERO_HUES.length : place) + 1;
+}
+
+/** Which of the eight colours belongs to somebody at this table, as a value for `--hero`. */
+export function heroColor(hues: ReadonlyMap<string, number>, identity: string): string {
+  return `var(--hero-${heroNumber(hues, identity)})`;
 }
 
 /** Sets `--hero`, the hero's colour for words and lines, in every theme. */

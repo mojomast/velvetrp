@@ -159,7 +159,9 @@ Under each finished turn the story page lists what it changed, such as money, wo
 
 ## The story so far
 
-A player who opens a room two hours or more after its last turn is shown a recap, headed "Previously", at the end of the conversation: the latest summary, the last few turns and what they changed, where the heroes are and with whom, their open aims, and clocks still running. "Carry on" or the next turn puts it away. The same recap is always available in the Journal tool. It is read from what is already recorded, so opening a campaign makes no model call, and it holds only what players were already told. A rewind takes the abandoned turns and summaries out of it. Summaries are written every 12 turns; before the first one the recap has the last few turns alone.
+A player who opens a room two hours or more after its last turn is shown a short recap, headed "Previously", at the end of the conversation: up to five sentences of the latest summary, where the heroes are and with whom, the last thing somebody did, their open aims, and clocks still running. A device that has never shown the room gets it too, from the third turn on. "Go on" or the next turn puts it away. The full recap, with the earlier summaries and the last few turns, is always available in the Journal tool. It is read from what is already recorded, so opening a campaign makes no model call, and it holds only what players were already told. A rewind takes the abandoned turns and summaries out of it. Summaries are written every 12 turns; before the first one the recap has the last few turns alone.
+
+"End for today" in the Tools menu sums up one sitting (everything since the last break of four hours) from the same kind of records, again without a model call: up to six turns that mattered, a line somebody said, people met, rolls, and what is still open. From there, or with "Replay" on the campaign's page, a player saves the whole story as one HTML file that plays by itself and asks no other address for anything. It holds what that player could read and nothing else: no ids, no account names, no dates of the real world. Turns and heroes' names can be left out before saving.
 
 ## Effects and guardrails
 
@@ -302,6 +304,7 @@ Every 12 completed turns the server writes a scene summary, and every eight scen
 - `PUT /api/rpg/v1/campaigns/:campaignId/autonomy` takes `{ level, maxBeatsPerTurn, expectedRevision }`. A stale revision returns `409 RPG_AUTONOMY_STALE`.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/play-sheet` returns the sheet a hero is played from (see What the player picks).
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection.
+- `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/replay` returns the whole story turn by turn, as the signed-in player has read it: what was said, told and rolled, and where everybody was and how they fared after each turn. It is worked out from the records, so nothing extra is stored and a rewound stretch is not in it.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far` returns the recap, or `null` when there is none.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/table-view` returns what the play screen shows beside the story, as the signed-in player sees it.
 - `GET /api/rpg/v1/campaigns/:campaignId/commands/:commandId/receipt` returns a public receipt. For an attempt, it returns the summary, ruling, check and public effect summaries.

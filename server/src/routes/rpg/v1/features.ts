@@ -178,6 +178,7 @@ import { factionHttpRoutes } from "./factionRoutes.js";
 import { npcPresenceHttpRoutes } from "./npcPresenceRoutes.js";
 import { autonomyHttpRoutes, type AutonomyHttpRepository } from "./autonomy.js";
 import { tableViewHttpRoutes, type TableViewHttpRepository } from "./tableView.js";
+import { storyReplayHttpRoutes, type StoryReplayHttpRepository } from "./storyReplay.js";
 import { playSheetHttpRoutes, type PlaySheetHttpRepository } from "./playSheet.js";
 import { companionAdministrationHttpRoutes } from "./companionAdministration.js";
 import type { CompanionRepository } from "../../../repo/companionRepo.js";
@@ -279,6 +280,7 @@ export interface CampaignListRepository
     Partial<AutonomyHttpRepository>,
     Partial<TableViewHttpRepository>,
     Partial<PlaySheetHttpRepository>,
+    Partial<Pick<StoryReplayHttpRepository, "getStoryRecord">>,
     Partial<
       Pick<
         CompanionRepository,
@@ -923,6 +925,12 @@ function assertTableViewRepository(
   if (typeof repository.getTableView !== "function") throw new UnsupportedCampaignRepositoryError();
 }
 
+function assertStoryReplayRepository(
+  repository: CampaignListRepository,
+): asserts repository is CampaignListRepository & StoryReplayHttpRepository {
+  if (typeof repository.getStoryRecord !== "function") throw new UnsupportedCampaignRepositoryError();
+}
+
 function assertPlaySheetRepository(
   repository: CampaignListRepository,
 ): asserts repository is CampaignListRepository & PlaySheetHttpRepository {
@@ -1297,6 +1305,11 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
     assertTableViewRepository(repository);
     return repository;
   };
+  const storyReplayRepositoryAccessor = (): StoryReplayHttpRepository => {
+    const repository = getCampaignRepository();
+    assertStoryReplayRepository(repository);
+    return repository;
+  };
   const playSheetRepositoryAccessor = (): PlaySheetHttpRepository => {
     const repository = getCampaignRepository();
     assertPlaySheetRepository(repository);
@@ -1410,6 +1423,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   await app.register(autonomyHttpRoutes, { autonomyRepositoryAccessor });
   await app.register(tableViewHttpRoutes, { tableViewRepositoryAccessor });
   await app.register(playSheetHttpRoutes, { playSheetRepositoryAccessor });
+  await app.register(storyReplayHttpRoutes, { storyReplayRepositoryAccessor });
   await app.register(companionAdministrationHttpRoutes, { companionRepositoryAccessor });
   await app.register(tacticalMapHttpRoutes, { tacticalMapRepositoryAccessor });
   await app.register(adventureTurnsHttpRoutes, {

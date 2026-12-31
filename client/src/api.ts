@@ -37,10 +37,12 @@ import {
   playSheetSchema,
   type PlaySheet,
   type TableView,
+  storyReplaySchema,
   storySoFarResponseSchema,
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
   type WorldStateProjection,
+  type StoryReplay,
   type StorySoFar,
 } from "@velvet/contracts";
 import {
@@ -142,6 +144,17 @@ export async function getStorySoFar(campaignId: string, sessionId: string): Prom
     { status: 200, message: "The story so far was not confirmed" },
   );
   return storySoFarResponseSchema.parse(response.body).story;
+}
+/** The whole story turn by turn as this player has read it, for the closing page and the saved replay. */
+export async function getStoryReplay(campaignId: string, sessionId: string): Promise<StoryReplay> {
+  const id = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(campaignId)));
+  const room = encodeURIComponent(parseApiInput(() => resourceIdSchema.parse(sessionId)));
+  const response = await requestResponse<unknown>(
+    `/rpg/v1/campaigns/${id}/rooms/${room}/replay`,
+    { method: "GET", cache: "no-store" },
+    { status: 200, message: "The story was not confirmed" },
+  );
+  return storyReplaySchema.parse(response.body);
 }
 /** Everything the play screen shows beside the story, as this hero sees it. */
 export async function getTableView(campaignId: string, sessionId: string, actorId: string): Promise<TableView> {

@@ -70,6 +70,7 @@ import { FreeformSeekPanel, type FreeformSeekApi } from "./FreeformSeekPanel";
 import { CampaignReplay } from "./CampaignReplay";
 import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
+import { StoryEndingButton, type StoryReplayApi } from "./ending/StoryEnding";
 import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
 import { WorldStatePanel } from "./WorldStatePanel";
 import { useDayTime } from "./DayTime";
@@ -130,6 +131,8 @@ export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicRecei
   getPlaySheet?: GetPlaySheet;
   /** Optional recap for a returning player. */
   getStorySoFar?: StorySoFarApi["getStorySoFar"];
+  /** Optional: the whole story turn by turn, for the closing page and the saved replay. */
+  getStoryReplay?: StoryReplayApi["getStoryReplay"];
   /** Optional campaign-history transport for the owner and GM Rewind tool. */
   campaignRewind?: CampaignRewindApi;
   getCampaignPlayBootstrap: (campaignId: string, sessionId: string) => Promise<CampaignPlayBootstrap>;
@@ -2722,6 +2725,9 @@ export function CampaignPlayPage({
             <>
               {dmNoticeNode}
               {!readyCheck?.check && readyCheckNode}
+              {api.getStoryReplay && (
+                <StoryEndingButton campaignId={campaignId} sessionId={sessionId} getStoryReplay={api.getStoryReplay} />
+              )}
               {replayToggleNode}
               {voiceNode}
             </>
