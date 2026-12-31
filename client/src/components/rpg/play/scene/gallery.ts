@@ -14,14 +14,13 @@ export interface SceneWish {
   width: number;
   height: number;
   density: number;
-  /** The place's or the world's own words, searched only for cold and drought. */
-  climate?: string;
+  /** What is said of the place, searched for things that stand there and for cold and drought. */
+  description?: string;
 }
 export type Picture = ImageBitmap | HTMLCanvasElement;
 
 /** The painter's order: only what changes the picture is left in it, so that equal pictures have equal keys. */
 export function orderFor(wish: SceneWish): SceneSpec {
-  const { cold, dry } = readDetails(wish.place, wish.climate);
   const hour = stepHour(wish.hour);
   return {
     place: wish.place,
@@ -32,10 +31,11 @@ export function orderFor(wish: SceneWish): SceneSpec {
     width: Math.min(2560, Math.max(360, Math.round(wish.width))),
     height: Math.round(wish.height),
     density: Math.min(2, Math.max(1, wish.density)),
-    climate: `${cold ? "frozen" : ""} ${dry ? "desert" : ""}`.trim(),
+    details: readDetails(wish.place, wish.description),
   };
 }
-export const orderKey = (order: SceneSpec): string => JSON.stringify(Object.values(order));
+export const orderKey = ({ details, ...order }: SceneSpec): string =>
+  JSON.stringify([...Object.values(order), ...Object.entries(details).flatMap(([name, there]) => (there ? name : []))]);
 
 const KEEP = 6;
 const kept = new Map<string, Picture>();

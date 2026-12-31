@@ -13,6 +13,7 @@ import { AdventureTable } from "../components/rpg/play/AdventureTable";
 import { DEFAULT_CAMPAIGN_WORKBENCH_PREFERENCES } from "../components/rpg/play/campaignWorkbenchPreferences";
 import type { SceneHero } from "../components/rpg/play/scene/SceneHeroes";
 import type { SceneView } from "../components/rpg/play/scene/ScenePicture";
+import { orderFor } from "../components/rpg/play/scene/gallery";
 import { paintScene } from "../components/rpg/play/scene/paint";
 
 export const SAMPLES: Record<PlaceLook, readonly [string, string]> = {
@@ -33,6 +34,7 @@ const list = (name: string, fallback: string) => (query.get(name) ?? fallback).s
 const width = Number(query.get("width") ?? 1360);
 const height = Number(query.get("height") ?? 214);
 const density = Number(query.get("dpr") ?? 1);
+const description = query.get("description") ?? undefined;
 const which = query.get("names") ?? "both";
 const sheet = document.getElementById("sheet")!;
 const make = (w: number, h: number) => new OffscreenCanvas(w, h);
@@ -50,7 +52,7 @@ async function run() {
         const start = performance.now();
         const steps = paintScene(
           canvas,
-          { place, look, hour, day: Number(query.get("day") ?? 1), width, height, density },
+          orderFor({ place, look, hour, day: Number(query.get("day") ?? 1), width, height, density, description }),
           make,
         );
         let longest = 0;

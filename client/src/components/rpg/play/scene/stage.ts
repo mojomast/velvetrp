@@ -2,7 +2,7 @@ import type { PlaceLook } from "@velvet/contracts";
 import { hourAt, type Hour } from "./hours";
 import { clamp, mix, smooth, type Rgb } from "./math";
 import { Noise, seeded, type Random } from "./noise";
-import { readDetails, type Details } from "./words";
+import type { Details } from "./words";
 
 /** Everything that decides a picture. The same values always give the same picture. */
 export interface SceneSpec {
@@ -15,8 +15,8 @@ export interface SceneSpec {
   height: number;
   /** Device pixels for each pixel of the page. */
   density: number;
-  /** More words that may say how cold or dry it is here. */
-  climate?: string;
+  /** What the words of the place put in the picture. */
+  details: Details;
 }
 
 export type Canvas = OffscreenCanvas | HTMLCanvasElement;
@@ -92,7 +92,7 @@ export function setStage(spec: SceneSpec, pen: Pen, makeCanvas: MakeCanvas): Sta
     height,
     density: spec.density,
     hour,
-    details: readDetails(spec.place, spec.climate),
+    details: spec.details,
     random,
     reseed: (part) => {
       stage.random = seeded(`${seed}|${part}`);

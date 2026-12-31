@@ -120,7 +120,7 @@ it("changes in steps of twenty minutes, and with the moon only at night", () => 
   expect(key({ hour: 12.4 })).not.toBe(key({}));
   expect(key({ day: 2 })).toBe(key({}));
   expect(key({ hour: 23, day: 2 })).not.toBe(key({ hour: 23 }));
-  expect(key({ climate: "A quiet lane." })).toBe(key({}));
+  expect(key({ description: "A quiet lane." })).toBe(key({}));
   expect(orderFor({ ...wish, hour: 12, width: 5000, density: 3 })).toMatchObject({ width: 2560, density: 2 });
   expect(moonAge(1)).toBeLessThan(0.5);
   expect(moonAge(29)).toBe(moonAge(1));

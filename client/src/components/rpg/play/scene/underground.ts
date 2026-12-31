@@ -13,12 +13,49 @@ interface Flame {
 
 const DARK: Rgb = [12, 9, 18];
 
-/** The mouth of the way that leads on, in the middle of the picture. */
+/** The gallery that leads on from the middle of the picture, and the far point all its lines run to. */
 interface Mouth {
   x: number;
   half: number;
   top: number;
   foot: number;
+  farX: number;
+  farY: number;
+  shape: "timber" | "arch" | "rough";
+}
+
+/** How far into the gallery its frames, ribs and lamps stand; 1 is its opening. */
+const SETS = [1, 1.32, 1.74, 2.3, 3.05, 4.1, 5.6, 7.8, 11];
+const INNER_LAMPS = [
+  [1.52, 0.5],
+  [2.62, 0.95],
+  [4.8, 1.1],
+  [9, 1.6],
+] as const;
+
+/** Where a point of the opening lies once it is this far in. */
+const inward = (mouth: Mouth, x: number, y: number, far: number): [number, number] => [
+  mouth.farX + (x - mouth.farX) / far,
+  mouth.farY + (y - mouth.farY) / far,
+];
+
+/** 1 on the edge of the opening, less inside it: its inverse is the distance down the gallery at that point. */
+function nearness(mouth: Mouth, x: number, y: number): number {
+  const dx =
+    (x - mouth.farX) / (x < mouth.farX ? mouth.farX - mouth.x + mouth.half : mouth.x + mouth.half - mouth.farX);
+  const sideways = Math.abs(dx);
+  if (y >= mouth.farY) return Math.max(sideways, (y - mouth.farY) / (mouth.foot - mouth.farY));
+  const up = (mouth.farY - y) / (mouth.farY - mouth.top);
+  if (mouth.shape === "timber") return Math.max(sideways, up);
+  // Straight sides up to the spring of the arch, then a half round.
+  const spring = mouth.shape === "arch" ? 0.3 : 0.05;
+  if (sideways > 0 && up / sideways <= spring) return sideways;
+  const e = 1 - spring;
+  const a = sideways * sideways + (up / e) ** 2;
+  const b = (up * spring) / (e * e);
+  const c = (spring / e) ** 2 - 1;
+  const m = (b + Math.sqrt(Math.max(0, b * b - a * c))) / a;
+  return 1 / m;
 }
 
 export function* underground(stage: Stage): Steps {
@@ -26,44 +63,62 @@ export function* underground(stage: Stage): Steps {
   const unit = height / 214;
   const vault = details.vault;
   const cave = details.cave && !vault;
-  const mouth: Mouth = { x: middle, half: (vault ? 40 : 46) * unit, top: height * 0.37, foot: height * 0.79 };
+  const half = (vault ? 70 : 80) * unit;
+  const mouth: Mouth = {
+    x: middle,
+    half,
+    top: height * (vault ? 0.24 : 0.27),
+    foot: height * 0.83,
+    farX: middle - half * 0.2,
+    farY: height * 0.6,
+    shape: vault ? "arch" : cave ? "rough" : "timber",
+  };
 
   // Lamps on the walls, and daylight that falls through a gap in the roof.
   const day = stage.moon ? 0.35 : lerp(0.45, 1, clamp(hour.sunHeight * 1.6));
   const fall = middle - (width < 700 ? 150 : 292) * unit;
   const sky = mix(hour.light, hour.low, 0.35);
   const flames: Flame[] = [];
-  const gap = 208 * unit;
-  for (let i = -5; i <= 5; i += 1) {
-    if (i === 0) continue;
-    const x = middle + i * gap - Math.sign(i) * gap * 0.42;
-    if (x < 30 || x > width - 14 || Math.abs(x - fall) < 70 * unit) continue;
-    if (cave && Math.abs(i) !== 1) continue;
+  // Never at even steps: some bays lie in the dark, and towards the edges the lamps grow fewer.
+  for (const [at, strength] of [
+    [-560, 0.4],
+    [-118, 0.75],
+    [128, 1],
+    [322, 0.62],
+    [548, 0.85],
+    [840, 0.5],
+    [1130, 0.7],
+    [-830, 0.35],
+  ] as const) {
+    const x = middle + (at + (random() - 0.5) * 34) * unit;
+    if (x < 30 || x > width - 14 || Math.abs(x - fall) < 80 * unit) continue;
+    if (cave && Math.abs(at) > 400) continue;
     flames.push({
       x,
-      y: height * (vault ? 0.5 : 0.42),
-      reach: 150 * unit,
+      y: height * (vault ? 0.5 : 0.43 + (random() - 0.5) * 0.05),
+      reach: 178 * unit,
       color: [255, 160, 84],
-      strength: x < width * 0.3 ? 0.55 : 0.95,
+      strength,
     });
   }
   const lights: Flame[] = [
     ...flames,
-    { x: middle, y: height * 0.62, reach: 175 * unit, color: [255, 150, 74], strength: cave ? 0.8 : 1.15 },
+    { x: mouth.farX, y: height * 0.8, reach: 165 * unit, color: [255, 150, 74], strength: 0.9 },
     { x: fall, y: height * 0.34, reach: 120 * unit, color: sky, strength: 0.75 * day },
     { x: fall - 14 * unit, y: height * 0.84, reach: 130 * unit, color: sky, strength: 0.8 * day },
   ];
 
   yield* rock(stage, mouth, lights, vault, cave, unit);
-  passage(stage, mouth, vault, cave, unit);
-  yield;
-  if (vault) arches(stage, mouth, unit);
-  else if (cave) stalactites(stage, unit);
-  else props(stage, mouth, unit);
   if (!vault && !cave && !details.flooded) rails(stage, mouth, unit);
+  passage(stage, mouth, unit);
+  yield;
+  if (vault) arches(stage, mouth, flames, unit);
+  else if (cave) stalactites(stage, mouth, unit);
+  else props(stage, mouth, flames, unit);
   yield;
   if (details.flooded) pools(stage, height * 0.8, 1, unit);
   else pools(stage, height * 0.84, 0.3, unit);
+  if (!vault && !cave && !details.flooded) cart(stage, mouth, unit);
 
   // The shaft of light, and dust that turns in it.
   const lean = stage.toLight[0] > 0 ? -1 : 1;
@@ -93,7 +148,7 @@ export function* underground(stage: Stage): Steps {
   for (const flame of flames) {
     if (vault) candle(stage, flame.x, flame.y + 8 * unit, unit);
     else lantern(pen, flame.x, flame.y, 6.5 * unit, flame.y - 16 * unit);
-    glow(pen, flame.x, flame.y, 46 * unit, LAMP, 0.55);
+    glow(pen, flame.x, flame.y, 46 * unit, LAMP, 0.3 + flame.strength * 0.28);
     glow(pen, flame.x, flame.y, 14 * unit, [255, 214, 150], 0.5);
   }
   for (let i = 0; i < 60; i += 1)
@@ -161,6 +216,35 @@ function* rock(
     const bed = v + u * 0.1 + noise.soft(u * 0.02, v * 0.03, 2) * 34;
     return noise.ridged(u * 0.021 + 3, bed * 0.052, 5) * 15 + noise.soft(u * 0.12, bed * 0.3, 2) * 3.4;
   };
+  const deepRow = Math.floor((mouth.top - 4 * unit) * fine);
+  const [leftEdge, rightEdge] = [mouth.x - mouth.half * 1.12, mouth.x + mouth.half * 1.12];
+  const gallery = (x: number, y: number, n: number, at: number): void => {
+    // Down the gallery: which wall, how far in, and where along that wall.
+    const z = Math.min(30, 1 / Math.max(n, 0.02));
+    const px = (x - mouth.farX) * z;
+    const py = (y - mouth.farY) * z;
+    const ground = py > (mouth.foot - mouth.farY) * 0.97;
+    const along = ground ? px : py;
+    const wall = ground ? 0 : x < mouth.farX ? 20 : 40;
+    const grit = (a: number) =>
+      vault && !ground
+        ? smooth(0, 0.16, Math.min((a * 5) % 1, 1 - ((a * 5) % 1))) * 0.35 + noise.at(a * 9 + wall, along * 0.12) * 0.5
+        : noise.ridged(a * 2.6 + wall, (along / unit) * 0.045 + 9, z < 4 ? 4 : 2);
+    const still = ground && details.flooded ? 0.12 : ground ? 0.5 : 1;
+    const texture = lerp(0.5, grit(z), still);
+    const facing = clamp(0.74 + (lerp(0.5, grit(z + 0.05), still) - texture) * 1.9, 0.12, 1.5);
+    let warm = 0.05 + smooth(5, 15, z) * 1.05;
+    for (const [lamp, strength] of INNER_LAMPS)
+      warm += (strength * 0.62) / (1 + ((z - lamp) / (0.24 * lamp)) ** 2 * 2.1);
+    const body = (0.5 + texture * 0.75) * facing * (ground ? 1.15 : py < (mouth.top - mouth.farY) * 0.75 ? 0.6 : 0.95);
+    const lifted = warm * body;
+    // The far end glows in its own dusty air.
+    const air = smooth(3, 14, z) * 0.55;
+    data[at] = lerp(16 + color[0] * 1.65 * lifted, 255, air);
+    data[at + 1] = lerp(11 + color[1] * 1.12 * lifted, 176, air);
+    data[at + 2] = lerp(18 + color[2] * 0.62 * lifted, 96, air);
+    data[at + 3] = 255;
+  };
   const reach = lights.map((light) => 1 / (light.reach * light.reach));
   for (let r = 0; r < rows; r += 1) {
     const y = r / fine;
@@ -170,6 +254,16 @@ function* rock(
       const roof = roofLine[c]!;
       const floor = floorLine[c]!;
       const h = relief(x, y);
+      if (r > deepRow && x > leftEdge && x < rightEdge) {
+        const rough = mouth.shape === "rough" ? 0.34 : 0.07;
+        const n = nearness(mouth, x, y) * (1 + (noise.soft(x * 0.05, y * 0.05, 3) - 0.5) * rough);
+        if (n < 1) {
+          beforeH = h;
+          above[c] = h;
+          gallery(x, y, n, (r * columns + c) * 4);
+          continue;
+        }
+      }
       const dx = (h - beforeH) * fine;
       const dy = r === 0 ? 0 : (h - above[c]!) * fine;
       beforeH = h;
@@ -181,9 +275,9 @@ function* rock(
       const nx = -dx * 0.75 * bump;
       const ny = -dy * 0.75 * bump - onFloor * 1.7 + onRoof * 1.2;
       const long = 1 / Math.sqrt(1 + nx * nx + ny * ny);
-      let lr = 15;
-      let lg = 13;
-      let lb = 24;
+      let lr = 25;
+      let lg = 21;
+      let lb = 36;
       for (let i = 0; i < lights.length; i += 1) {
         const light = lights[i]!;
         const ax = light.x - x;
@@ -215,96 +309,150 @@ function* rock(
   pen.drawImage(canvas, 0, 0, width, height);
 }
 
-/** The way on: frames or arches that grow smaller towards a far lamp. */
-function passage(stage: Stage, mouth: Mouth, vault: boolean, cave: boolean, unit: number): void {
-  const { pen, noise } = stage;
-  const { x, half, top, foot } = mouth;
-  const eye = lerp(top, foot, 0.56);
-  const depth = 7;
-  const outline = (k: number, rough: number) => {
-    pen.beginPath();
-    const w = half * k;
-    const t = eye - (eye - top) * k;
-    const f = eye + (foot - eye) * k;
-    if (vault) {
-      pen.moveTo(x - w, f);
-      pen.lineTo(x - w, t + w * 0.75);
-      pen.quadraticCurveTo(x - w * 0.95, t, x, t - w * 0.12);
-      pen.quadraticCurveTo(x + w * 0.95, t, x + w, t + w * 0.75);
-      pen.lineTo(x + w, f);
-    } else {
-      const parts = 26;
-      for (let i = 0; i <= parts; i += 1) {
-        const a = Math.PI * (1 + i / parts);
-        const wobble = 1 + (noise.soft(i * 0.45 + k * 20, 3, 3) - 0.5) * rough;
-        const px = x + Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.5 * w * wobble;
-        const py = f + Math.sin(a) * (f - t) * wobble;
-        if (i) pen.lineTo(px, py);
-        else pen.moveTo(px, py);
+/** What stands in the gallery: timber frames or stone ribs that shrink with the distance, and lamps between them. */
+function passage(stage: Stage, mouth: Mouth, unit: number): void {
+  const { pen, random, details } = stage;
+  const { farX, farY } = mouth;
+  const lampAt = (far: number) =>
+    INNER_LAMPS.reduce((sum, [lamp, strength]) => {
+      const off = (lamp - far) / far;
+      // Lamps behind a frame show its outline, those before it light its face.
+      return sum + (off < 0 ? strength * 0.75 : strength * 0.12) / (1 + (off * 4) ** 2);
+    }, 0);
+  for (let i = SETS.length - 1; i >= 0; i -= 1) {
+    const far = SETS[i]!;
+    const thick = (9.5 * unit) / far;
+    const shine = clamp(0.1 + lampAt(far) * 0.7 + (far - 1) * 0.06);
+    const wood = mix(DARK, mouth.shape === "arch" ? [214, 172, 134] : [198, 124, 74], shine);
+    const [left, top] = inward(mouth, mouth.x - mouth.half * 0.98, mouth.top + 5 * unit, far);
+    const [right, foot] = inward(mouth, mouth.x + mouth.half * 0.98, mouth.foot, far);
+    if (mouth.shape === "timber") {
+      const sway = (random() - 0.5) * thick * 0.5;
+      // Behind its front every timber shows a side that takes the light from further in.
+      const inner = mix(wood, [255, 176, 100], clamp(0.2 + far * 0.05) * 0.8);
+      pen.fillStyle = css(inner);
+      pen.fillRect(left + thick * 0.8, top, thick * 0.42, foot - top);
+      pen.fillRect(right - thick * 1.2, top, thick * 0.42, foot - top);
+      pen.fillRect(left, top + thick * 0.8, right - left, thick * 0.32);
+      for (const [x, tilt] of [
+        [left, 0.35],
+        [right - thick, -0.35],
+      ] as const) {
+        const face = pen.createLinearGradient(x, 0, x + thick, 0);
+        face.addColorStop(tilt > 0 ? 0 : 1, css(mix(wood, DARK, 0.45)));
+        face.addColorStop(tilt > 0 ? 1 : 0, css(wood));
+        pen.fillStyle = face;
+        pen.beginPath();
+        pen.moveTo(x + thick * tilt + sway, top);
+        pen.lineTo(x + thick * (1 + tilt) + sway, top);
+        pen.lineTo(x + thick, foot);
+        pen.lineTo(x, foot);
+        pen.fill();
+      }
+      const cap = pen.createLinearGradient(0, top - thick * 0.3, 0, top + thick * 0.8);
+      cap.addColorStop(0, css(mix(wood, DARK, 0.4)));
+      cap.addColorStop(1, css(wood));
+      pen.fillStyle = cap;
+      pen.beginPath();
+      pen.moveTo(left - thick * 0.7, top - thick * 0.3 + sway * 0.6);
+      pen.lineTo(right + thick * 0.7, top - thick * 0.3 - sway * 0.6);
+      pen.lineTo(right + thick * 0.7, top + thick * 0.8 - sway * 0.6);
+      pen.lineTo(left - thick * 0.7, top + thick * 0.8 + sway * 0.6);
+      pen.fill();
+      puff(pen, left + thick / 2, foot, thick * 1.8, DARK, 0.55, 0.25);
+      puff(pen, right - thick / 2, foot, thick * 1.8, DARK, 0.55, 0.25);
+    } else if (mouth.shape === "arch") {
+      const spring = lerp(farY, inward(mouth, 0, mouth.top, far)[1], 0.3);
+      const crown = inward(mouth, 0, mouth.top, far)[1];
+      for (const [wide, tone] of [
+        [1.15, mix(wood, DARK, 0.5)],
+        [0.7, wood],
+      ] as const) {
+        pen.strokeStyle = css(tone);
+        pen.lineWidth = thick * wide;
+        pen.beginPath();
+        pen.moveTo(left + thick * 0.4, foot);
+        pen.lineTo(left + thick * 0.4, spring);
+        pen.bezierCurveTo(
+          left + thick * 0.5,
+          lerp(spring, crown, 1.18),
+          right - thick * 0.5,
+          lerp(spring, crown, 1.18),
+          right - thick * 0.4,
+          spring,
+        );
+        pen.lineTo(right - thick * 0.4, foot);
+        pen.stroke();
       }
     }
-    pen.closePath();
-  };
-  for (let i = 0; i <= depth; i += 1) {
-    const k = 0.78 ** i * (i ? 1 : 1.03);
-    const near = 1 - i / depth;
-    outline(k, cave ? 0.42 : 0.24);
-    // Walls catch more of the far lamp the deeper they lie.
-    pen.fillStyle = css(mix([26, 17, 20], [172, 92, 50], (1 - near) ** 1.4 * 0.9));
-    pen.fill();
-    if (i > 0 && i < depth && !cave && !vault) {
-      const w = half * k * 0.9;
-      const t = eye - (eye - top) * k * 0.86;
-      const f = eye + (foot - eye) * k;
-      const thick = 6.4 * unit * k;
-      pen.fillStyle = css(mix([74, 48, 38], [196, 118, 68], (1 - near) * 0.8));
-      pen.fillRect(x - w, t, thick, f - t);
-      pen.fillRect(x + w - thick, t, thick, f - t);
-      pen.fillRect(x - w - thick * 0.6, t - thick, (w + thick * 0.6) * 2, thick);
-      pen.fillStyle = css([255, 196, 120], 0.35 + (1 - near) * 0.3);
-      pen.fillRect(x - w + thick - 0.8, t, 0.8, f - t);
-      pen.fillRect(x + w - thick, t, 0.8, f - t);
-      pen.fillRect(x - w + thick, t - 0.8, (w - thick) * 2, 0.8);
-    } else if (i > 0 && vault) {
-      pen.strokeStyle = css(mix([84, 66, 60], [226, 160, 100], (1 - near) * 0.85));
-      pen.lineWidth = 3.6 * unit * k;
-      outline(k * 0.95, 0);
-      pen.stroke();
+    // A lamp hangs from every second frame, first on one side, then on the other.
+    const lamp = INNER_LAMPS.findIndex(([at]) => at < far && at > (SETS[i - 1] ?? 0));
+    if (lamp >= 0 && lamp < 3) {
+      const [at, strength] = INNER_LAMPS[lamp]!;
+      const [x, y] = inward(
+        mouth,
+        mouth.x + (lamp % 2 ? -0.62 : 0.6) * mouth.half,
+        lerp(mouth.top, mouth.farY, mouth.shape === "arch" ? 0.52 : 0.4),
+        at,
+      );
+      lantern(pen, x, y, (8 * unit) / at, y - (15 * unit) / at);
+      glow(pen, x, y, (60 * unit) / at, LAMP, 0.4 + strength * 0.2);
+      glow(pen, x, y, (17 * unit) / at, [255, 220, 160], 0.6);
     }
   }
-  glow(pen, x, eye + 3 * unit, 62 * unit, [255, 150, 70], 0.85);
-  glow(pen, x, eye, 20 * unit, [255, 214, 140], 0.95);
-  glow(pen, x, foot + 4 * unit, 90 * unit, [255, 150, 74], 0.42, 0.16);
+  glow(pen, farX, farY, 74 * unit, [255, 150, 70], 0.6);
+  glow(pen, farX, farY, 18 * unit, [255, 214, 140], details.flooded ? 0.7 : 0.85);
+  // Light that spills from the opening over the floor in front.
+  glow(pen, mouth.x, mouth.foot + 4 * unit, 120 * unit, [255, 150, 74], 0.34, 0.15);
 }
 
-/** Pit props along the gallery: two posts and a cap, wedged against the roof. */
-function props(stage: Stage, mouth: Mouth, unit: number): void {
+/** Pit props along the walls: posts and caps, wedged against the roof, no two quite alike. */
+function props(stage: Stage, mouth: Mouth, flames: readonly Flame[], unit: number): void {
   const { width, height, random } = stage;
-  const gap = 104 * unit;
-  for (let i = -9; i <= 9; i += 1) {
-    const x = mouth.x + i * gap + (i > 0 ? -1 : 1) * gap * 0.44 * (i ? 1 : 0);
-    if (i === 0 || x < -20 || x > width + 20) continue;
-    const top = height * (0.235 + random() * 0.02);
-    const foot = height * (0.85 + random() * 0.02);
-    log(stage, x + (random() - 0.5) * 4, top, foot, 8.4 * unit, mouth.x);
+  for (const way of [-1, 1]) {
+    let last = mouth.x + way * (mouth.half + 9 * unit);
+    let first = true;
+    while (last > -90 * unit && last < width + 90 * unit) {
+      const next = last + way * (first ? 0 : 96 + random() * 46) * unit;
+      const top = height * (0.225 + random() * 0.03);
+      if (!first) {
+        const [a, b] = way > 0 ? [last, next] : [next, last];
+        bar(stage, a - 10 * unit, top - 8 * unit, b - a + 20 * unit, (8.5 + random() * 2) * unit, flames);
+      }
+      log(
+        stage,
+        next + (random() - 0.5) * 5 * unit,
+        top,
+        height * (0.84 + random() * 0.03),
+        (7.6 + random() * 2) * unit,
+        flames,
+      );
+      last = next;
+      first = false;
+    }
   }
-  for (let x = mouth.x - gap * 9.44; x < width + gap; x += gap * 2)
-    bar(stage, x - gap * 0.16, height * (0.215 + random() * 0.012), gap * 2.3, 10 * unit);
+  bar(stage, mouth.x - mouth.half - 22 * unit, height * 0.2, mouth.half * 2 + 44 * unit, 11 * unit, flames);
 }
 
-const glowAt = (stage: Stage, x: number, from: number): number => {
-  // Every second bay carries a lamp; wood between lamps falls into the dark.
-  const gap = 208 * (stage.height / 214);
-  const phase = Math.abs((((Math.abs(x - from) + gap * 0.42) / gap) % 1) - 0.5) * 2;
-  return clamp(0.24 + phase ** 1.6 * 0.76) * (0.55 + 0.45 * smooth(stage.width * 0.1, stage.width * 0.4, x));
-};
+/** Lamplight that falls on something standing in front of the wall. */
+const glowAt = (stage: Stage, x: number, flames: readonly Flame[]): number =>
+  clamp(
+    flames.reduce(
+      (sum, flame) => sum + flame.strength / (1 + ((x - flame.x) / (flame.reach * 0.36)) ** 2),
+      0.16 + 0.35 * Math.exp(-(((x - stage.middle) / (110 * (stage.height / 214))) ** 2)),
+    ) * 0.86,
+  );
 
-function log(stage: Stage, x: number, top: number, foot: number, wide: number, from: number): void {
+function log(stage: Stage, x: number, top: number, foot: number, wide: number, flames: readonly Flame[]): void {
   const { pen, random } = stage;
-  const bright = glowAt(stage, x, from);
+  const bright = glowAt(stage, x, flames);
   const fill = pen.createLinearGradient(x - wide / 2, 0, x + wide / 2, 0);
   const wood = mix(DARK, [178, 118, 78], bright);
-  const sides = x > from ? [0.95, 0.35] : [0.35, 0.95];
+  const lamp = flames.reduce<Flame | null>(
+    (best, flame) => (best && Math.abs(best.x - x) < Math.abs(flame.x - x) ? best : flame),
+    null,
+  );
+  const sides = (lamp?.x ?? 0) < x ? [0.95, 0.35] : [0.35, 0.95];
   fill.addColorStop(0, css(mix(DARK, wood, sides[0]!)));
   fill.addColorStop(0.5, css(wood));
   fill.addColorStop(1, css(mix(DARK, wood, sides[1]!)));
@@ -327,15 +475,12 @@ function log(stage: Stage, x: number, top: number, foot: number, wide: number, f
   puff(pen, x, foot, wide * 1.5, DARK, 0.6, 0.22);
 }
 
-function bar(stage: Stage, x: number, y: number, wide: number, tall: number): void {
+function bar(stage: Stage, x: number, y: number, wide: number, tall: number, flames: readonly Flame[]): void {
   const { pen } = stage;
   const parts = 10;
   const fill = pen.createLinearGradient(x, 0, x + wide, 0);
   for (let i = 0; i <= parts; i += 1)
-    fill.addColorStop(
-      i / parts,
-      css(mix(DARK, [164, 108, 72], glowAt(stage, x + (wide * i) / parts, stage.middle) * 0.8)),
-    );
+    fill.addColorStop(i / parts, css(mix(DARK, [164, 108, 72], glowAt(stage, x + (wide * i) / parts, flames) * 0.8)));
   pen.fillStyle = fill;
   pen.fillRect(x, y, wide, tall);
   pen.fillStyle = css(DARK, 0.55);
@@ -343,59 +488,101 @@ function bar(stage: Stage, x: number, y: number, wide: number, tall: number): vo
   pen.fillRect(x, y + tall - 0.8, wide, 1.6);
 }
 
-/** Rails come out of the way on and bend along the gallery. */
+/** Rails come out of the gallery straight towards the viewer. */
 function rails(stage: Stage, mouth: Mouth, unit: number): void {
-  const { pen, height, width } = stage;
-  const end = Math.min(width + 40, mouth.x + 470 * unit);
-  const curve = (side: number, t: number): [number, number] => {
-    const p0 = [mouth.x + side * 7 * unit, mouth.foot - 6 * unit] as const;
-    const p1 = [mouth.x + side * 16 * unit + 8 * unit, height * 0.9 - side * 3 * unit] as const;
-    const p2 = [mouth.x + 150 * unit, height * 0.915 - side * 5 * unit] as const;
-    const p3 = [end, height * 0.93 - side * 6 * unit] as const;
-    const s = 1 - t;
-    return [0, 1].map((i) => s ** 3 * p0[i]! + 3 * s * s * t * p1[i]! + 3 * s * t * t * p2[i]! + t ** 3 * p3[i]!) as [
-      number,
-      number,
-    ];
-  };
-  for (let i = 0; i <= 44; i += 1) {
-    const t = (i / 44) ** 0.9;
-    const a = curve(-1.7, t);
-    const b = curve(1.7, t);
-    pen.strokeStyle = css(mix(DARK, [120, 80, 56], 0.75 - t * 0.35));
-    pen.lineWidth = 3 * unit;
+  const { pen, height } = stage;
+  const out = (mouth.foot - mouth.farY) / (height + 6 - mouth.farY);
+  const across = (side: number, far: number): [number, number] =>
+    inward(mouth, mouth.x + (side * 0.2 + 0.1) * mouth.half, mouth.foot, far);
+  for (let far = 12; far > out; far /= 1.07) {
+    const [ax, y] = across(-1.6, far);
+    const [bx] = across(1.6, far);
+    pen.strokeStyle = css(mix(DARK, [128, 82, 54], clamp(0.35 + far * 0.1)));
+    pen.lineWidth = Math.min(4, 3.4 / far) * unit;
     pen.beginPath();
-    pen.moveTo(...a);
-    pen.lineTo(...b);
+    pen.moveTo(ax, y);
+    pen.lineTo(bx, y);
     pen.stroke();
   }
-  for (const side of [-1, 1])
-    for (const [color, wide, lift] of [
-      [[34, 26, 30], 2.4, 0.8],
-      [[236, 184, 130], 1, -0.4],
+  for (const side of [-1, 1]) {
+    const [ax, ay] = across(side, 14);
+    const [bx, by] = across(side, out);
+    for (const [color, wide, push] of [
+      [[24, 18, 24], 3.6, 1.2],
+      [[255, 196, 128], 1.5, 0],
     ] as const) {
-      pen.strokeStyle = css(color as Rgb, 0.9);
-      pen.lineWidth = wide * unit;
+      const fill = pen.createLinearGradient(0, ay, 0, by);
+      fill.addColorStop(0, css(color as Rgb, 0.95));
+      fill.addColorStop(0.45, css(color as Rgb, 0.85));
+      fill.addColorStop(1, css(mix(color as Rgb, DARK, 0.45), 0.8));
+      pen.fillStyle = fill;
       pen.beginPath();
-      for (let i = 0; i <= 40; i += 1) {
-        const [x, y] = curve(side, i / 40);
-        if (i) pen.lineTo(x, y + lift);
-        else pen.moveTo(x, y + lift);
-      }
-      pen.stroke();
+      pen.moveTo(ax, ay);
+      pen.lineTo(bx - (wide * unit) / 2, by + push);
+      pen.lineTo(bx + (wide * unit) / 2, by + push);
+      pen.fill();
     }
+  }
+}
+
+/** A tub of ore, pushed aside beside the opening. */
+function cart(stage: Stage, mouth: Mouth, unit: number): void {
+  const { pen, random, height } = stage;
+  const x = mouth.x + mouth.half + 46 * unit;
+  const foot = height * 0.865;
+  const wide = 25 * unit;
+  const tall = 19 * unit;
+  puff(pen, x, foot + 2 * unit, wide * 1.5, DARK, 0.75, 0.2);
+  for (let i = 0; i < 16; i += 1) {
+    const k = random() * 2 - 1;
+    pen.fillStyle = css(mix([64, 44, 40], [206, 136, 86], random() * 0.8 * (0.5 - k * 0.5)));
+    pen.beginPath();
+    pen.arc(
+      x + k * wide * 0.8,
+      foot - tall - 5 * unit - (1 - k * k) * 6 * unit * random(),
+      (3 + random() * 3) * unit,
+      0,
+      7,
+    );
+    pen.fill();
+  }
+  const body = pen.createLinearGradient(x - wide, 0, x + wide, 0);
+  body.addColorStop(0, "#b8764a");
+  body.addColorStop(0.35, "#7a4c36");
+  body.addColorStop(1, "#33211f");
+  pen.fillStyle = body;
+  pen.beginPath();
+  pen.moveTo(x - wide, foot - tall - 5 * unit);
+  pen.lineTo(x + wide, foot - tall - 5 * unit);
+  pen.lineTo(x + wide * 0.76, foot - 5 * unit);
+  pen.lineTo(x - wide * 0.76, foot - 5 * unit);
+  pen.fill();
+  pen.fillStyle = css([24, 16, 20], 0.75);
+  for (const k of [-0.55, 0, 0.55]) pen.fillRect(x + k * wide - unit, foot - tall - 5 * unit, 2 * unit, tall);
+  pen.fillStyle = "#d99a62";
+  pen.fillRect(x - wide * 1.04, foot - tall - 6.4 * unit, wide * 2.08, 2.2 * unit);
+  for (const k of [-0.46, 0.46]) {
+    pen.fillStyle = "#17100f";
+    pen.beginPath();
+    pen.arc(x + k * wide, foot - 2.4 * unit, 5 * unit, 0, 7);
+    pen.fill();
+    pen.strokeStyle = "#a8714a";
+    pen.lineWidth = 1.1 * unit;
+    pen.stroke();
+  }
 }
 
 /** Round arches on short columns, with a niche in every bay. */
-function arches(stage: Stage, mouth: Mouth, unit: number): void {
+function arches(stage: Stage, mouth: Mouth, flames: readonly Flame[], unit: number): void {
   const { pen, width, height } = stage;
   const gap = 104 * unit;
   const foot = height * 0.82;
   const spring = height * 0.45;
   for (let i = -9; i <= 9; i += 1) {
-    const x = mouth.x + i * gap;
+    if (i === 0) continue;
+    const x = mouth.x + i * gap + Math.sign(i) * 34 * unit;
     if (x < -gap || x > width + gap) continue;
-    const bright = glowAt(stage, x + gap / 2, mouth.x);
+    const bright = glowAt(stage, x, flames);
     // Rib from column to column.
     for (const [color, wide] of [
       [mix(DARK, [150, 128, 112], bright * 0.6), 11],
@@ -410,9 +597,9 @@ function arches(stage: Stage, mouth: Mouth, unit: number): void {
     }
   }
   for (let i = -9; i <= 9; i += 1) {
-    const x = mouth.x + (i + 0.5) * gap;
+    const x = mouth.x + (i + 0.5) * gap + (i >= 0 ? 34 : -34) * unit;
     if (x < -20 || x > width + 20) continue;
-    const bright = glowAt(stage, x, mouth.x);
+    const bright = glowAt(stage, x, flames);
     const stone = mix(DARK, [204, 172, 142], bright);
     const wide = 6.4 * unit;
     const fill = pen.createLinearGradient(x - wide, 0, x + wide, 0);
@@ -447,29 +634,54 @@ function candle(stage: Stage, x: number, foot: number, unit: number): void {
   }
 }
 
-/** Stone that has dripped for ages, from above and from below. */
-function stalactites(stage: Stage, unit: number): void {
+/** Stone that has dripped for ages: curtains and spikes that grow out of the roof, stumps that meet them from below. */
+function stalactites(stage: Stage, mouth: Mouth, unit: number): void {
   const { pen, width, height, random, noise, middle } = stage;
-  for (let i = 0; i < width / 9; i += 1) {
+  const spikes: { x: number; up: boolean; size: number; near: number }[] = [];
+  for (let i = 0; i < width / 5; i += 1) {
     const x = random() * width;
-    if (noise.soft(x * 0.02, 8, 2) < 0.46) continue;
-    const up = random() < 0.3;
-    const size = (9 + random() ** 2 * 52) * unit * (up ? 0.55 : 1);
-    const wide = size * (0.14 + random() * 0.08);
-    const from = up ? height * (0.8 + random() * 0.06) : height * (0.13 + random() * 0.07);
-    if (Math.abs(x - middle) < 52 * unit && (up || size > 30 * unit)) continue;
-    const bright = Math.exp(-Math.abs(x - middle) / (230 * unit));
+    // They hang in groups, longest in the middle of each.
+    const group = noise.soft(x * 0.012 + 3, 8, 2);
+    if (group < 0.47) continue;
+    const up = random() < 0.22;
+    const near = random();
+    const size = (10 + (group - 0.47) * 190 * random() + near ** 4 * 30) * unit * (up ? 0.62 : 1);
+    if (Math.abs(x - middle) < mouth.half * 1.1 && (up || size > 26 * unit)) continue;
+    spikes.push({ x, up, size, near });
+  }
+  for (const { x, up, size, near } of spikes.sort((a, b) => a.near - b.near)) {
+    const wide = size * (0.1 + random() * 0.07) + 1.6 * unit;
+    const from = up ? height * (0.8 + near * 0.13) : height * (0.13 - near * 0.1);
+    const bright = Math.exp(-Math.abs(x - middle) / (210 * unit)) * (1 - near * 0.65);
     const side = x > middle ? -1 : 1;
     const tip = from + (up ? -size : size);
+    const lightTone = mix([30, 25, 34], [206, 136, 88], bright * 0.8);
     const fill = pen.createLinearGradient(x - wide, 0, x + wide, 0);
-    const lightTone = mix([44, 42, 58], [214, 150, 104], bright * 0.85);
     fill.addColorStop(side < 0 ? 0 : 1, css(lightTone));
-    fill.addColorStop(side < 0 ? 1 : 0, css(mix(DARK, lightTone, 0.18)));
+    fill.addColorStop(0.55, css(mix(DARK, lightTone, 0.45)));
+    fill.addColorStop(side < 0 ? 1 : 0, css(mix(DARK, lightTone, 0.12)));
     pen.fillStyle = fill;
     pen.beginPath();
-    pen.moveTo(x - wide, from);
-    pen.quadraticCurveTo(x - wide * 0.3, lerp(from, tip, 0.4), x, tip);
-    pen.quadraticCurveTo(x + wide * 0.3, lerp(from, tip, 0.4), x + wide, from);
+    // A wide root that runs into the rock, then a long, slightly knotted spike.
+    pen.moveTo(x - wide * 1.8, from - (up ? -4 : 4) * unit);
+    pen.bezierCurveTo(
+      x - wide * 0.9,
+      from,
+      x - wide * 0.75,
+      lerp(from, tip, 0.35),
+      x - wide * 0.34,
+      lerp(from, tip, 0.55),
+    );
+    pen.quadraticCurveTo(x - wide * 0.16, lerp(from, tip, 0.85), x, tip);
+    pen.quadraticCurveTo(x + wide * 0.2, lerp(from, tip, 0.8), x + wide * 0.4, lerp(from, tip, 0.5));
+    pen.bezierCurveTo(
+      x + wide * 0.8,
+      lerp(from, tip, 0.3),
+      x + wide * 0.9,
+      from,
+      x + wide * 1.8,
+      from - (up ? -4 : 4) * unit,
+    );
     pen.fill();
   }
 }
@@ -495,7 +707,7 @@ function pools(stage: Stage, y: number, share: number, unit: number): void {
   pen.clip();
   const deep = Math.min(y, (height - y) * 2.6);
   const line = y + 5 * unit;
-  pen.fillStyle = css([10, 12, 22]);
+  pen.fillStyle = css([10, 12, 22], share >= 1 ? 1 : 0.4);
   pen.fillRect(0, y - 6, width, height - y + 6);
   pen.globalAlpha = 0.72;
   // Strips, each pushed a little aside, make the surface tremble.

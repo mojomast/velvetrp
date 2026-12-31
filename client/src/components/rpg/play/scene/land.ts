@@ -107,6 +107,7 @@ export function* paintLand(stage: Stage, land: Country, cuts: readonly number[])
     let lastB = 0;
     let layerNow = -1;
     let first = true;
+    let hidden = false;
     for (let i = 0; i < count; i += 1) {
       if (ceiling[i]! >= top) {
         // Nothing here is seen; what the next column reads must still be there.
@@ -123,7 +124,10 @@ export function* paintLand(stage: Stage, land: Country, cuts: readonly number[])
       shade[i] = cast;
       const y = (horizon + (focal * (eye - h)) / z) * fine;
       const seen = y < top;
-      if (!seen && !first) continue;
+      if (!seen && !first) {
+        hidden = true;
+        continue;
+      }
       // Slope of the ground here, from the column before and the step before.
       const alongX = c === 0 || Number.isNaN(before[i]!) ? 0 : ((h - before[i]!) / stride) * (fromRight ? -1 : 1);
       const alongZ = i === 0 ? 0 : (h - heights[i - 1]!) / (z - steps[i - 1]!);
@@ -144,7 +148,7 @@ export function* paintLand(stage: Stage, land: Country, cuts: readonly number[])
       let b = lerp(land.ground[2], land.ground2[2], m);
       if (land.fields > 0 && z > 210 && z < 2600) {
         // Fields: a patchwork of strips, each with a tone of its own.
-        const fx = x * 0.0085 + z * 0.0016;
+        const fx = x * 0.0085 + z * 0.0035 + 0.4;
         const fz = z * 0.0062 - x * 0.0011;
         const strip = Math.floor(fx) * 37 + Math.floor(fz) * 113;
         const tone = noise.at(strip * 0.73 + 0.5, strip * 0.31 + 0.5);
@@ -215,6 +219,9 @@ export function* paintLand(stage: Stage, land: Country, cuts: readonly number[])
         first = false;
         if (!seen) continue;
       }
+      // What comes out from behind a crest keeps its own colour; the crest does not bleed into it.
+      if (hidden) [lastR, lastG, lastB] = [r, g, b];
+      hidden = false;
       const layer = layerOf[i]!;
       const pixels = layers[layer]!;
       // A new slice begins a little lower than the last one ends, so that no seam shows between them.

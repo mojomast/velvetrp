@@ -148,9 +148,24 @@ export interface House {
   /** Chance that a window is lit after dusk. */
   lamps?: number;
   windows?: boolean;
+  /** How far it has sunk to one side, in radians. */
+  sunk?: number;
 }
 
 export function house(stage: Stage, spec: House): void {
+  if (!spec.sunk) return upright(stage, spec);
+  const { pen } = stage;
+  const x = across(stage, spec.x, spec.z);
+  const y = down(stage, spec.y, spec.z);
+  pen.save();
+  pen.translate(x, y);
+  pen.rotate(spec.sunk);
+  pen.translate(-x, -y);
+  upright(stage, spec);
+  pen.restore();
+}
+
+function upright(stage: Stage, spec: House): void {
   const { random, details, density, toLight, hour } = stage;
   const { wide, deep, tall, rise } = spec;
   const at = standing(spec.x, spec.y - 1.5, spec.z, spec.yaw);
@@ -717,28 +732,49 @@ export function furnaceHall(stage: Stage, x: number, y: number, z: number, fire:
 }
 
 export function heap(stage: Stage, x: number, y: number, z: number, wide: number, high: number, color: Rgb): void {
-  const { pen, random, toLight } = stage;
+  const { pen, random, toLight, noise, density } = stage;
   const side = toLight[0] > 0 ? 1 : -1;
   const foot = down(stage, y - 0.5, z);
   const middle = across(stage, x, z);
   const scale = stage.focal / z;
-  const crest: Spot[] = [];
-  for (let i = 0; i <= 12; i += 1) {
-    const k = i / 12;
-    crest.push([
-      middle + (k - 0.5) * wide * scale,
-      foot - (1 - Math.abs(k * 2 - 1) ** 1.3) * high * scale * (0.9 + random() * 0.16),
-    ]);
+  const half = (wide * scale) / 2;
+  const tall = high * scale;
+  const body = stage.details.cold ? SNOW : color;
+  // Tipped stone slides to a soft cone with a blunt top and a wide, uneven foot.
+  const outline: Spot[] = [];
+  const parts = 40;
+  const start = random() * 40;
+  const rise = (k: number) =>
+    (1 - Math.abs(k)) ** 1.12 * (1 + 0.32 * Math.abs(k)) * 0.94 * (1 - Math.exp(-(1 - Math.abs(k)) * 9)) +
+    (noise.soft(start + k * 7, 4, 4) - 0.5) * 0.16 * (1 - k * k);
+  for (let i = 0; i <= parts; i += 1) {
+    const k = (i / parts) * 2 - 1;
+    outline.push([middle + k * half, foot - Math.max(0, rise(k)) * tall]);
   }
-  pen.fillStyle = css(lit(stage, color, [-side * 0.5, 0.4, -0.6], z, middle));
+  const light = lit(stage, body, [side * 0.75, 0.62, -0.25], z, middle);
+  const dark = lit(stage, color, [-side * 0.65, 0.3, -0.6], z, middle);
+  const fill = pen.createLinearGradient(middle - half, 0, middle + half, 0);
+  const stops: [number, Rgb][] = [
+    [0, mix(dark, light, 0.12)],
+    [0.42, mix(dark, light, 0.18)],
+    [0.6, mix(dark, light, 0.62)],
+    [1, light],
+  ];
+  for (const [at, tone] of stops) fill.addColorStop(side > 0 ? at : 1 - at, css(tone));
+  pen.fillStyle = fill;
   pen.beginPath();
-  trace(stage, [...crest]);
+  trace(stage, outline);
   pen.fill();
-  pen.fillStyle = css(lit(stage, stage.details.cold ? SNOW : color, [side * 0.7, 0.7, 0], z, middle), 0.9);
-  pen.beginPath();
-  const half = side > 0 ? crest.slice(6) : crest.slice(0, 7);
-  trace(stage, [...half, [middle + side * wide * scale * 0.12, foot]]);
-  pen.fill();
+  // Loose stone, finer towards the top, in streaks that run down the slope.
+  const count = Math.min(420, Math.round(half * tall * 0.3 * density));
+  for (let i = 0; i < count; i += 1) {
+    const k = random() * 2 - 1;
+    const up = rise(k) * random();
+    const px = middle + k * half;
+    const size = (0.4 + random() * 0.8) * Math.min(1.5, scale * 0.35) * (1.2 - up * 0.6);
+    pen.fillStyle = css(random() < 0.5 ? mix(light, [255, 240, 220], 0.12) : mix(dark, [8, 6, 14], 0.4), 0.3);
+    pen.fillRect(px, foot - up * tall, size * 1.5, size);
+  }
 }
 
 /** The frame over a shaft, with its winding wheel and the house beside it. */
@@ -1093,10 +1129,10 @@ export function fence(stage: Stage, points: readonly Point[]): void {
 /** A post with boards that point both ways; nothing is written on them. */
 export function signpost(stage: Stage, x: number, y: number, z: number): void {
   const { pen } = stage;
-  const scale = (stage.focal / z) * 1.7;
+  const scale = (stage.focal / z) * 2.5;
   const cx = across(stage, x, z);
   const base = down(stage, y, z);
-  const wood = lit(stage, [176, 138, 98], [stage.toLight[0] > 0 ? 0.6 : -0.6, 0.2, -0.6], z, cx);
+  const wood = lit(stage, [112, 82, 62], [stage.toLight[0] > 0 ? 0.6 : -0.6, 0.2, -0.6], z, cx);
   groundShade(stage, x, y, z, 2.4, 0.4);
   line(stage, [cx, base], [cx + 0.1 * scale, base - 4.4 * scale], mix(wood, [0, 0, 0], 0.3), 0.36 * scale);
   for (const [up, way, long] of [

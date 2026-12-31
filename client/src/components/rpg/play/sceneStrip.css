@@ -3,13 +3,16 @@
  * the page below. All words on it are light, in both themes.
  */
 .scene-strip {
-  --scene-open: 158px;
-  --scene-fade: 26px;
+  --scene-open: 190px;
+  /* How far the picture reaches over the page below, where it melts into whatever lies there. */
+  --scene-fade: 46px;
   position: relative;
-  z-index: 0;
+  z-index: 1;
   flex: none;
   height: calc(var(--table-bar, 0px) + var(--scene-open));
   margin-top: calc(-1 * var(--table-bar, 0px));
+  margin-bottom: calc(-1 * var(--scene-fade));
+  pointer-events: none;
   overflow: hidden;
   color: #fff;
 }
@@ -17,8 +20,15 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--scene-fade) - 6px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - var(--scene-fade) - 6px), transparent);
+  --melt: linear-gradient(
+    #000 calc(100% - var(--scene-fade) - 22px),
+    #000c calc(100% - var(--scene-fade)),
+    #0006 calc(100% - var(--scene-fade) * 0.6),
+    #0002 calc(100% - var(--scene-fade) * 0.26),
+    transparent
+  );
+  -webkit-mask-image: var(--melt);
+  mask-image: var(--melt);
 }
 .scene-strip-picture > .scene-picture {
   height: calc(var(--table-bar, 56px) + var(--scene-open));
@@ -30,7 +40,7 @@
   inset: 0;
   background:
     linear-gradient(#0a0c14b8, #0a0c149e 40px, #0a0c1430 68px, transparent 94px),
-    radial-gradient(440px 150px at 90px 100%, #0a0c14c7 30%, #0a0c1480 62%, transparent),
+    radial-gradient(440px 150px at 90px calc(100% - var(--scene-fade)), #0a0c14c7 30%, #0a0c1480 62%, transparent),
     light-dark(transparent, #0b0a1014);
 }
 .scene-strip-words {
@@ -39,8 +49,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 0 72px var(--scene-fade) 24px;
-  pointer-events: none;
+  padding: 0 72px calc(var(--scene-fade) + 6px) 24px;
   text-shadow:
     0 1px 8px #0a0c14,
     0 0 3px #0a0c14;
@@ -62,7 +71,8 @@
 .adventure-table .scene-strip-fold {
   position: absolute;
   right: 12px;
-  bottom: calc(var(--scene-fade) - 8px);
+  bottom: calc(var(--scene-fade) + 2px);
+  pointer-events: auto;
   display: grid;
   place-items: center;
   width: 44px;
@@ -122,8 +132,8 @@
 }
 @media (max-width: 760px) {
   .scene-strip {
-    --scene-open: 112px;
-    --scene-fade: 20px;
+    --scene-open: 138px;
+    --scene-fade: 34px;
   }
   .scene-strip-words {
     padding-left: 16px;
@@ -138,7 +148,7 @@
   .scene-strip-picture::after {
     background:
       linear-gradient(#0a0c14c4, #0a0c14b4 44px, #0a0c1448 64px, transparent 90px),
-      radial-gradient(270px 112px at 60px 100%, #0a0c14c7 40%, #0a0c1480 66%, transparent),
+      radial-gradient(270px 112px at 60px calc(100% - var(--scene-fade)), #0a0c14c7 40%, #0a0c1480 66%, transparent),
       light-dark(transparent, #0b0a1014);
   }
   .scene-strip[data-folded="true"] h2 {
@@ -147,7 +157,8 @@
 }
 @media (max-height: 560px) {
   .scene-strip:not([data-folded="true"]) {
-    --scene-open: 72px;
+    --scene-open: 96px;
+    --scene-fade: 24px;
   }
   .scene-strip .scene-heroes-away {
     display: none;

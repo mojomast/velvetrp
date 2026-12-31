@@ -13,11 +13,12 @@ import {
   tower,
   wellHead,
 } from "./buildings";
+import { bellPost, sunkenDish } from "./diggings";
 import { heightAt, paintLand, type Country } from "./land";
 import { LAMP, beam, glow, mist, puff } from "./light";
 import { clamp, css, lerp, mix, scale, smooth } from "./math";
 import { arcade, brokenTower, column, rubble, sanctuary, townHall } from "./monuments";
-import { boulder, broadleaf, conifer, verge } from "./plants";
+import { boulder, broadleaf, cairn, conifer, nearStem, verge } from "./plants";
 import { box, face, fillFace, line, standing, type Point } from "./solids";
 import { skyCanvas } from "./sky";
 import { across, down, lit, type Stage, type Steps } from "./stage";
@@ -64,7 +65,15 @@ function houses(
   stage: Stage,
   land: Country,
   things: Thing[],
-  options: { rows: readonly number[]; reach: number; keep: number; share?: number; small?: boolean; left?: number },
+  options: {
+    rows: readonly number[];
+    reach: number;
+    keep: number;
+    share?: number;
+    small?: boolean;
+    left?: number;
+    clear?: (x: number, z: number) => boolean;
+  },
 ): void {
   const { random, middle, focal, width, details } = stage;
   const thatchy = random() < 0.35 && !details.cold;
@@ -74,19 +83,22 @@ function houses(
     for (let x = from + random() * 9; x < to;) {
       const wide = (options.small ? 5.4 : 6.6) + random() * 2.6;
       const deep = wide * (1.1 + random() * 0.8);
-      const gap = Math.max(wide, deep) * (0.92 + random() ** 2 * 1.5);
+      // Roof over roof in the middle, single houses with gardens between them at the edge.
+      const edge = clamp(Math.abs(x) / options.reach);
+      const gap = Math.max(wide, deep) * (lerp(0.74, 1.05, edge) + random() ** 2 * lerp(0.55, 3.4, edge));
       const z = row + (random() - 0.5) * row * 0.07;
       const at = x + gap / 2;
       x += gap;
-      const share = Math.exp(-((at / options.reach) ** 2) * 2.4) * (options.share ?? 1);
+      const share = Math.exp(-((at / options.reach) ** 2) * 3.3) * (options.share ?? 1);
       const spread = random();
       const screen = across(stage, at, z);
       if (spread > share || screen < width * (options.left ?? 0.27) * smooth(700, 180, z)) continue;
-      if (Math.abs(at) < options.keep) continue;
+      if (Math.abs(at) < options.keep || options.clear?.(at, z)) continue;
       if (land.path && z < land.path.to && Math.abs(at - land.path.at(z)) < 11) continue;
       const yaw = (random() < 0.5 ? 1 : -1) * (0.28 + random() * 0.62);
       const tall = random() < 0.55 ? 6 + random() * 1.4 : 3.6 + random();
       const rise = wide * (0.45 + random() * 0.28);
+      const sunk = details.aslant ? (random() - 0.5) * 0.12 : 0;
       things.push({
         z,
         draw: () =>
@@ -99,6 +111,7 @@ function houses(
             deep,
             tall,
             rise,
+            sunk,
             thatched: thatchy && tall < 5,
           }),
       });
@@ -170,6 +183,7 @@ function frame(stage: Stage, needles = stage.details.cold): void {
   const { pen, width, height, random, hour, details } = stage;
   const dark = mix(scale(hour.shade, 0.32), hour.cloudDark, 0.25);
   const wide = Math.min(1, width / 900);
+  const dusk = lerp(0.76, 0.5, clamp(hour.sunHeight * 1.5));
   const kind = needles ? 0 : Math.floor(random() * 3);
   // 0 a tall tree, 1 low bushes, 2 rocks.
   if (details.dry || kind === 2)
@@ -181,13 +195,15 @@ function frame(stage: Stage, needles = stage.details.cold): void {
         height * (0.4 - i * 0.07),
         40,
         details.dry ? [150, 106, 82] : [96, 92, 92],
+        dusk,
       );
   else
     for (let i = 0; i < 4; i += 1) {
       const x = width * (1.005 - i * 0.03 * wide) + random() * 14;
       const size = height * (0.66 - i * 0.13) * (0.85 + random() * 0.3);
-      if (needles) conifer(stage, x, height + 8, size, 40, [40, 58, 52]);
-      else if (kind === 0 || i > 0) broadleaf(stage, x, height + 10, size * (kind === 1 ? 0.5 : 1), 40, [58, 74, 46]);
+      if (needles) conifer(stage, x, height + 8, size, 40, [40, 58, 52], dusk);
+      else if (kind === 0 || i > 0)
+        broadleaf(stage, x, height + 10, size * (kind === 1 ? 0.5 : 1), 40, [58, 74, 46], 1, dusk);
     }
   const hem = pen.createLinearGradient(0, height * 0.8, 0, height);
   hem.addColorStop(0, css(dark, 0));
@@ -198,7 +214,7 @@ function frame(stage: Stage, needles = stage.details.cold): void {
 
 /** Moves the moon to the nearest gap in the skyline, so that no mountain hides it. */
 function clearMoon(stage: Stage, land: Country): void {
-  const { width, middle, focal, sunX } = stage;
+  const { width, height, middle, focal, sunX } = stage;
   const skyline = (screen: number) => {
     let top = stage.height;
     for (let z = 700; z < 14000; z *= 1.05)
@@ -207,13 +223,16 @@ function clearMoon(stage: Stage, land: Country): void {
   };
   let best = sunX;
   let score = -Infinity;
+  let free = 0;
   for (let i = 0; i <= 24; i += 1) {
     const x = width * lerp(0.18, 0.5, i / 24);
     const room = Math.min(skyline(x - 12), skyline(x), skyline(x + 12)) - stage.sunY - 14;
     const now = Math.min(0, room) * 8 - Math.abs(x - sunX) / width;
-    if (now > score) [score, best] = [now, x];
+    if (now > score) [score, best, free] = [now, x, room];
   }
   stage.sunX = best;
+  // Where every gap is too low, it climbs as far as the title bar allows.
+  if (free < 0) stage.sunY = Math.max(66, height * 0.3, stage.sunY + free);
 }
 
 function* compose(
@@ -259,6 +278,7 @@ function landmark(stage: Stage, land: Country, things: Thing[], x: number, z: nu
   if (details.gate) return put(() => gatehouse(stage, x, heightAt(stage, land, x, z - 90), z - 90, 1), z - 90);
   if (details.furnace) return put(() => furnaceHall(stage, x, y(), z, 1));
   if (details.mine) return put(() => headframe(stage, x, y(), z, 25));
+  if (details.post) return put(() => bellPost(stage, x, y(), z, 30, details.aslant));
   if (details.bell)
     return put(() => tower(stage, { x, y: y(), z, yaw: 0.5 }, { wide: 8.5, tall: 25 }, "belfry", [198, 178, 154]));
   if (details.tower) return put(() => tower(stage, { x, y: y(), z, yaw: 0.45 }, { wide: 12, tall: 34 }, "battlements"));
@@ -275,6 +295,7 @@ function landmark(stage: Stage, land: Country, things: Thing[], x: number, z: nu
 
 export function* town(stage: Stage): Steps {
   if (stage.details.bridge || stage.details.ship) return yield* water(stage, true);
+  if (stage.details.dish) return yield* sunkenTown(stage);
   const { random, details } = stage;
   const land = baseCountry(stage);
   const lean = (random() - 0.5) * 60;
@@ -282,12 +303,12 @@ export function* town(stage: Stage): Steps {
   land.shape = (x, z) => 27 * bump(x, z, lean + 14, 520, 260, 210) + 7 * bump(x, z, 0, 330, 120, 90);
   land.level = (x, z) => bump(x, z, 0, 330, 190, 170);
   const things: Thing[] = [];
-  houses(stage, land, things, { rows: [610, 560, 505, 455, 410, 368], reach: 270, keep: 0 });
+  houses(stage, land, things, { rows: [610, 560, 505, 455, 410, 368], reach: 250, keep: 0 });
   houses(stage, land, things, {
     rows: [320, 280, 245, 212],
-    reach: 210,
+    reach: 175,
     keep: details.market || details.well ? 19 : 8,
-    share: 0.95,
+    share: 1,
     left: 0.42,
   });
   landmark(stage, land, things, lean * 0.2, 345);
@@ -306,8 +327,44 @@ export function* town(stage: Stage): Steps {
       things.push({ z, draw: () => stall(stage, x, heightAt(stage, land, x, z), z, cloth) });
     }
   if (details.well) things.push({ z: 205, draw: () => wellHead(stage, 4, heightAt(stage, land, 4, 205), 205) });
-  scatter(stage, land, things, 26, 260, 900, 9, undefined, 0);
+  scatter(stage, land, things, 26, 260, 900, 9, undefined, 22);
   pathFence(stage, land, things);
+  yield* compose(stage, land, things, [470, 1300], farMist(stage));
+  frame(stage);
+}
+
+/** A settled place around a wide hollow, where the ground has given way. Seen from higher up, so that it shows. */
+function* sunkenTown(stage: Stage): Steps {
+  stage.eye = 27;
+  stage.horizon = stage.height * 0.57;
+  const { random, details } = stage;
+  const land = baseCountry(stage);
+  land.fields = 0.5;
+  land.ground = mix(land.ground, [122, 106, 92], 0.4);
+  land.ground2 = mix(land.ground2, [142, 122, 104], 0.4);
+  land.shape = (x, z) => 24 * bump(x, z, 30, 600, 260, 170);
+  land.level = (x, z) => bump(x, z, 0, 330, 200, 150);
+  const dish = { x: 4, z: 385, wide: 46, deep: 58 };
+  land.path = { at: (z) => 20 + (325 - z) * 0.4, half: 4.5, to: 330 };
+  const inside = (x: number, z: number) =>
+    ((x - dish.x) / (dish.wide * 1.5)) ** 2 + ((z - dish.z) / (dish.deep * 1.55)) ** 2 < 1 ||
+    // The way down to it stays open towards the viewer.
+    (z < dish.z && Math.abs(x - dish.x - 12) < 66);
+  const things: Thing[] = [];
+  const at = (x: number, z: number) => heightAt(stage, land, x, z);
+  houses(stage, land, things, { rows: [690, 640, 590, 545, 505, 470], reach: 260, keep: 0, clear: inside });
+  houses(stage, land, things, { rows: [430, 392, 355, 320, 285], reach: 215, keep: 0, left: 0.36, clear: inside });
+  things.push({ z: dish.z + dish.deep * 1.1, draw: () => sunkenDish(stage, dish, at) });
+  const post = { x: dish.x + dish.wide * 1.02, z: dish.z - dish.deep * 0.55 };
+  if (details.mine && !details.post)
+    things.push({ z: post.z, draw: () => headframe(stage, post.x, at(post.x, post.z), post.z, 27) });
+  else if (details.bell || details.post)
+    things.push({
+      z: post.z,
+      draw: () => bellPost(stage, post.x, at(post.x, post.z), post.z, 30, details.aslant, 1.3),
+    });
+  things.push({ z: 318, draw: () => cartload(stage, land, dish.x - 58 + random() * 6, 318) });
+  scatter(stage, land, things, 22, 420, 1000, 9);
   yield* compose(stage, land, things, [470, 1300], farMist(stage));
   frame(stage);
 }
@@ -393,12 +450,12 @@ export function* road(stage: Stage): Steps {
     paved: true,
   };
   const things: Thing[] = [];
-  const post = land.path.at(292) + 14;
-  things.push({ z: 292, draw: () => signpost(stage, post, heightAt(stage, land, post, 292), 292) });
+  const post = land.path.at(285) + 15;
+  things.push({ z: 285, draw: () => signpost(stage, post, heightAt(stage, land, post, 285), 285) });
   // One old tree by the way gives the picture its middle.
-  const oak = land.path.at(345) - 24;
+  const oak = land.path.at(345) - 27;
   if (!details.tower && !details.gate)
-    things.push({ z: 345, draw: () => plant(stage, land, oak, 345, 33, details.cold) });
+    things.push({ z: 345, draw: () => plant(stage, land, oak, 345, 43, details.cold) });
   // Trees keep the way company at even steps.
   for (let z = 380; z < 1500; z *= 1.13)
     for (const side of [-1, 1]) {
@@ -408,11 +465,11 @@ export function* road(stage: Stage): Steps {
       things.push({ z, draw: () => plant(stage, land, x, z, size) });
     }
   scatter(stage, land, things, 46, 470, 1800, 11);
-  const farm = 660;
+  const farm = 395;
   for (const [dx, yaw] of [
-    [70, 0.5],
-    [84, -0.5],
-    [79, 0.2],
+    [58, 0.5],
+    [73, -0.5],
+    [66, 0.25],
   ] as const)
     things.push({
       z: farm + dx,
@@ -428,6 +485,25 @@ export function* road(stage: Stage): Steps {
           rise: 5,
         }),
     });
+  // A low wall of loose stones keeps the way company on its far side.
+  if (!details.dry)
+    for (let z = 520; z > 262; z -= 3.4) {
+      if (random() < 0.05) continue;
+      const x = land.path.at(z) + 11 + random() * 0.8;
+      const size = 1.9 + random() * 0.9;
+      things.push({
+        z,
+        draw: () =>
+          boulder(
+            stage,
+            across(stage, x, z),
+            down(stage, heightAt(stage, land, x, z), z) + 1,
+            (size * 1.7 * stage.focal) / z,
+            z,
+            [150, 144, 136],
+          ),
+      });
+    }
   if (details.tower)
     things.push({
       z: 420,
@@ -453,33 +529,46 @@ export function* road(stage: Stage): Steps {
 export function* mountain(stage: Stage): Steps {
   const { random, details, noise } = stage;
   const land = baseCountry(stage);
-  const peakAt = -120 + random() * 520;
-  land.hills = 230;
+  // The great mountain stands to the right of the middle, a crag of the near side further right.
+  const peakAt = 60 + random() * 260;
+  const cragAt = 128 + random() * 26;
+  land.hills = 190;
   land.hillsFrom = 900;
   land.ranges = [
-    { at: 3900, high: 330, wide: 1200 },
-    { at: 7600, high: 900, wide: 2300 },
-    { at: 12500, high: 1300, wide: 3600 },
+    { at: 3900, high: 260, wide: 1200 },
+    { at: 7600, high: 760, wide: 2300 },
+    { at: 12500, high: 1150, wide: 3600 },
   ];
   land.woods = 0.75;
   land.ground = mix(land.ground, land.rock, 0.3);
-  land.crest = 640;
-  // One great mountain carries the picture; the others stand back from it.
+  land.crest = 900;
   land.shape = (x, z) => {
-    const far = Math.hypot(x - peakAt, (z - 5300) * 0.75) / 1750;
-    const great =
-      far < 1 && z > 2500 ? (1 - far) ** 1.2 * 470 * (0.72 + noise.ridged(x / 800 + 7, z / 800, 5) * 0.75) : 0;
-    return (
-      great + 34 * bump(x, z, 210, 470, 150, 120) + 20 * bump(x, z, -330, 520, 170, 130) + 22 * smooth(420, 1300, z)
-    );
+    let height = 22 * smooth(420, 1300, z);
+    if (z > 2500) {
+      const far = Math.hypot(x - peakAt, (z - 5300) * 0.75) / 1900;
+      // Ridges run down from one sharp summit; a lower shoulder leans against it.
+      if (far < 1) {
+        const rough = noise.ridged(x / 760 + 7, z / 760, 5);
+        const rise = (1 - far) ** 1.75;
+        const summit = rise * 720 + rough * 330 * rise ** 0.45 * far;
+        const shoulder = Math.max(0, 1 - Math.hypot(x - peakAt + 760, (z - 5000) * 0.8) / 900) ** 1.3 * 300;
+        height += Math.max(summit, shoulder * (0.7 + rough * 0.6));
+      }
+    } else if (z < 620) {
+      // Broken rock that falls steeply towards the way.
+      const rock = bump(x, z, cragAt, 372, 58, 62);
+      if (rock > 0.02)
+        height += Math.max(0, rock ** 0.62 - 0.09) * (32 + noise.ridged(x / 34 + 3, z / 60, 4) * 28);
+    }
+    return height + 26 * bump(x, z, -300, 520, 190, 130) + 12 * bump(x, z, 330, 560, 140, 120);
   };
-  land.path = { at: (z) => Math.sin(z / 44) * (5 + z * 0.045) + 14, half: 2.6, to: 520 };
+  land.path = { at: (z) => Math.sin(z / 46) * (4 + z * 0.05) + 6, half: 2.7, to: 560 };
   const things: Thing[] = [];
   const needles = !details.dry;
   // Firs climb the near spurs in groups.
   for (let group = 0; group < 17; group += 1) {
     const z0 = 250 * 4.2 ** random();
-    const x0 = lerp(-0.8, 0.62, random()) * z0;
+    const x0 = lerp(-0.8, 0.7, random()) * z0;
     if (Math.abs(x0) < 14 || (across(stage, x0, z0) < stage.width * 0.3 && z0 < 330)) continue;
     for (let i = 0; i < 9; i += 1) {
       const x = x0 + (random() - 0.5) * 60;
@@ -487,6 +576,19 @@ export function* mountain(stage: Stage): Steps {
       const size = 10 + random() * 11;
       if (Math.abs(x - land.path.at(z)) > 7) things.push({ z, draw: () => plant(stage, land, x, z, size, needles) });
     }
+  }
+  // Stones piled up show where the way goes when snow or cloud hides it.
+  for (const [z, off, size] of [
+    [226, -11, 6.4],
+    [330, 9, 5],
+    [452, -8, 5],
+  ] as const) {
+    const x = land.path.at(z) + off;
+    things.push({
+      z,
+      draw: () =>
+        cairn(stage, across(stage, x, z), down(stage, heightAt(stage, land, x, z), z) + 1, (size * stage.focal) / z, z),
+    });
   }
   for (let i = 0; i < 24; i += 1) {
     const z = 145 + random() ** 1.5 * 260;
@@ -556,7 +658,8 @@ export function* forest(stage: Stage): Steps {
       if (Math.abs(x - land.path.at(z)) < lane) continue;
       if (across(stage, x, z) < width * 0.24 && row < 300) continue;
       if (row < 270 && random() < 0.35) continue;
-      const size = 25 + random() * 14;
+      // Trees grow taller away from the lane, so that they close over it like a gate.
+      const size = (25 + random() * 14) * lerp(0.86, 1.3, smooth(14, 70, Math.abs(x - land.path.at(z))));
       const fir = random() < mixed ? !needles : needles;
       things.push({ z, draw: () => plant(stage, land, x, z, size, fir) });
     }
@@ -638,6 +741,16 @@ export function* forest(stage: Stage): Steps {
       glow(pen, x, y, 3 + random() * 3, [214, 232, 128], 0.5 * random() * hour.lamps);
     }
   frame(stage, needles);
+  // The viewer stands among the trees: a few stems pass close by.
+  stage.reseed("stems");
+  const wide = Math.min(1, width / 900);
+  const dusk = lerp(0.8, 0.58, clamp(hour.sunHeight * 1.5));
+  for (const [at, thick] of [
+    [0.335, 0.085],
+    [0.815, 0.11],
+    [0.955, 0.19],
+  ] as const)
+    if (width > 700 || at > 0.9) nearStem(stage, width * at + random() * 24 * wide, height * thick, needles, dusk);
 }
 
 export function* ruin(stage: Stage): Steps {
@@ -777,7 +890,7 @@ export function* water(stage: Stage, settled = true): Steps {
 
   const span: [Point, Point] = [
     [66, 3, 158],
-    [-4, 3, shore + 3],
+    [-10, 4, shore + 30],
   ];
   const big = details.ship;
   const boats: { x: number; z: number; long: number; masts: number; way: 1 | -1 }[] = details.bridge

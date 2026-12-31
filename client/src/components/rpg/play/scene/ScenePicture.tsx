@@ -14,7 +14,7 @@ export interface SceneView {
   time: WorldTime | null;
   /** From the server; without it, a guess from the name. */
   look?: PlaceLook | null;
-  climate?: string;
+  description?: string;
   /** An illustration chosen for this scene stands in for the painting. */
   image?: string | null;
 }
@@ -84,7 +84,7 @@ export function ScenePicture({ view, label }: { view: SceneView; label: string }
 
   const order =
     size && place && !image
-      ? orderFor({ place, look, hour, day: view.time?.day ?? 1, climate: view.climate, ...size })
+      ? orderFor({ place, look, hour, day: view.time?.day ?? 1, description: view.description, ...size })
       : null;
   const key = order && orderKey(order);
   const latest = useRef(order);
@@ -106,7 +106,7 @@ export function ScenePicture({ view, label }: { view: SceneView; label: string }
     };
   }, [key]);
 
-  const fire = look === "indoors" || look === "underground" || (look === "works" && !readDetails(place).mine);
+  const fire = look === "indoors" || look === "underground" || (look === "works" && !readDetails(place, view.description).mine);
   return (
     <div
       ref={box}

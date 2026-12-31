@@ -18,7 +18,7 @@ export function SceneStrip({
   place,
   time,
   look,
-  climate,
+  description,
   image,
   heroes = [],
   slim = false,
@@ -35,7 +35,7 @@ export function SceneStrip({
       {(place || time) && (
         <div className="scene-strip-picture">
           <ScenePicture
-            view={{ place, time, look, climate, image }}
+            view={{ place, time, look, description, image }}
             label={sceneLabel(place, time?.words ?? null, heroes)}
           />
         </div>
