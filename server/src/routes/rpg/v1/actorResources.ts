@@ -7,6 +7,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorResourceAuthorizationError,
   ActorResourceConflictError,
@@ -15,7 +16,6 @@ import {
   type ActorResourceRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorResourcesHttpOptions {
@@ -64,6 +64,7 @@ function mapFailure(request: FastifyRequest, reply: Parameters<typeof sendApiPro
 }
 
 export const actorResourcesHttpRoutes: FastifyPluginAsync<ActorResourcesHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const guard = async (request: FastifyRequest, reply: Parameters<typeof sendApiProblem>[1]) => {
     reply.header("cache-control", "no-store");
     const flags = readRpgFeatureFlags();
@@ -95,7 +96,7 @@ export const actorResourcesHttpRoutes: FastifyPluginAsync<ActorResourcesHttpOpti
       try {
         const snapshot = options
           .actorResourceRepositoryAccessor()
-          .getActorResourceSnapshot(LOCAL_OWNER, campaignId.data, actorId.data);
+          .getActorResourceSnapshot(principalOf(request), campaignId.data, actorId.data);
         if (snapshot === null) return notFound(request, reply);
         if (snapshot.campaignId !== campaignId.data || snapshot.actorId !== actorId.data)
           throw new Error("actor resource snapshot does not match request");
@@ -145,7 +146,7 @@ export const actorResourcesHttpRoutes: FastifyPluginAsync<ActorResourcesHttpOpti
       try {
         const result = options
           .actorResourceRepositoryAccessor()
-          .changeActorResourceForActor(LOCAL_OWNER, campaignId.data, actorId.data, body.data);
+          .changeActorResourceForActor(principalOf(request), campaignId.data, actorId.data, body.data);
         return reply.code(200).send(
           actorResourcesHttpChangeCommandResponseSchema.parse({
             resources: result.resources.map(({ resourceId, current, capacity }) => ({

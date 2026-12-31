@@ -7,6 +7,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorCheckNotFoundError,
   CheckUnavailableError,
@@ -16,7 +17,6 @@ import {
   type CheckRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorChecksHttpOptions {
@@ -70,6 +70,7 @@ function mapFailure(request: FastifyRequest, reply: Parameters<typeof sendApiPro
 }
 
 export const actorChecksHttpRoutes: FastifyPluginAsync<ActorChecksHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.post<{ Params: { actorId: string }; Querystring: Record<string, unknown>; Body: unknown }>(
     "/actors/:actorId/check-commands",
     {
@@ -121,7 +122,9 @@ export const actorChecksHttpRoutes: FastifyPluginAsync<ActorChecksHttpOptions> =
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor check command request is invalid");
       }
       try {
-        const result = options.checkRepositoryAccessor().resolveActorCheck(LOCAL_OWNER, actorId.data, body.data);
+        const result = options
+          .checkRepositoryAccessor()
+          .resolveActorCheck(principalOf(request), actorId.data, body.data);
         const modifier = result.resolution.terms.reduce(
           (sum, term) => sum + (term.kind === "roll" ? 0 : term.value),
           0,

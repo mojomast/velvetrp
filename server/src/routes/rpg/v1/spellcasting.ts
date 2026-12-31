@@ -2,6 +2,7 @@ import { castSpellCommandRequestSchema, castSpellCommandResponseSchema, resource
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorPowerConflictError,
   M16AuthorizationError,
@@ -21,6 +22,7 @@ const missing = (request: FastifyRequest, reply: Parameters<typeof sendApiProble
   sendApiProblem(request, reply, 404, "RPG_SPELL_NOT_FOUND", "Spellcasting unavailable");
 
 export const spellcastingHttpRoutes: FastifyPluginAsync<SpellcastingHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.post<{ Params: { actorId: string }; Querystring: Record<string, unknown>; Body: unknown }>(
     "/actors/:actorId/spell-commands",
     async (request, reply) => {
@@ -46,7 +48,9 @@ export const spellcastingHttpRoutes: FastifyPluginAsync<SpellcastingHttpOptions>
       const body = castSpellCommandRequestSchema.safeParse(request.body);
       if (!body.success) return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Spell command is invalid");
       try {
-        const result = options.spellcastingRepositoryAccessor().castSpell("local-owner", actorId.data, body.data);
+        const result = options
+          .spellcastingRepositoryAccessor()
+          .castSpell(principalOf(request), actorId.data, body.data);
         return reply.send(castSpellCommandResponseSchema.parse(result));
       } catch (error) {
         if (error instanceof SpellcastingUnavailableError || error instanceof M16AuthorizationError)

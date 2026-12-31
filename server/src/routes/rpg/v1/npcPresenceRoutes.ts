@@ -9,6 +9,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   WorldAuthorizationError,
   WorldConflictError,
@@ -17,7 +18,6 @@ import {
   type WorldRepository,
 } from "../../../repo/worldRepo.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const sessionIdSchema = campaignSessionAttachmentSchema.shape.sessionId;
 const PRESENT_CAST_INSTANCE = "/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/present-cast";
@@ -98,8 +98,9 @@ function failure(
   );
 }
 
-/** Registers fixed-local-principal session NPC-presence reads and commands. */
+/** Registers session NPC-presence reads and commands. */
 export const npcPresenceHttpRoutes: FastifyPluginAsync<NpcPresenceHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{
     Params: { campaignId: string; sessionId: string };
     Querystring: Record<string, unknown>;
@@ -166,7 +167,9 @@ export const npcPresenceHttpRoutes: FastifyPluginAsync<NpcPresenceHttpOptions> =
       }
 
       try {
-        const result = options.npcPresenceRepositoryAccessor().getNpcCast(LOCAL_OWNER, campaignId.data, sessionId.data);
+        const result = options
+          .npcPresenceRepositoryAccessor()
+          .getNpcCast(principalOf(request), campaignId.data, sessionId.data);
         if (result === null || pathMismatch(result, campaignId.data, sessionId.data)) return missing(request, reply);
         const cast = npcCastHttpSchema.parse(result);
         reply.header("x-npc-presence-revision", String(cast.sessionRevision));
@@ -241,7 +244,7 @@ export const npcPresenceHttpRoutes: FastifyPluginAsync<NpcPresenceHttpOptions> =
       }
 
       try {
-        const result = options.npcPresenceRepositoryAccessor().mutateNpcPresence(LOCAL_OWNER, {
+        const result = options.npcPresenceRepositoryAccessor().mutateNpcPresence(principalOf(request), {
           campaignId: campaignId.data,
           sessionId: sessionId.data,
           npcId: npcId.data,

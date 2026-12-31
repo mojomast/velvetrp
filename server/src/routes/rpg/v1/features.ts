@@ -38,6 +38,7 @@ import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import type { IdGenerator } from "../../../runtime.js";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignCreationAuthorizationError,
   CampaignCreationIdCollisionError,
@@ -1508,40 +1509,45 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   app.get<{
     Params: { campaignId: string };
     Querystring: Record<string, unknown>;
-  }>("/campaigns/:campaignId/rooms", { exposeHeadRoute: false }, async (request, reply) => {
-    reply.header("cache-control", "no-store");
-    if (!readRpgFeatureFlags().campaign) {
-      return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
-    }
-    if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
-      return sendApiProblem(
-        request,
-        reply,
-        400,
-        "RPG_INVALID_REQUEST",
-        "Campaign rooms do not accept query parameters",
-      );
-    }
-    const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
-    if (!campaignId.success) {
-      return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
-    }
-    try {
-      const repository = getCampaignRepository();
-      if (typeof repository.getCampaignRoomLinkingSnapshot !== "function") {
-        throw new Error("campaign repository does not support room linking");
+  }>(
+    "/campaigns/:campaignId/rooms",
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      if (!readRpgFeatureFlags().campaign) {
+        return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
       }
-      const snapshot = repository.getCampaignRoomLinkingSnapshot(LOCAL_CAMPAIGN_PRINCIPAL, campaignId.data);
-      if (snapshot === null) {
+      if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
+        return sendApiProblem(
+          request,
+          reply,
+          400,
+          "RPG_INVALID_REQUEST",
+          "Campaign rooms do not accept query parameters",
+        );
+      }
+      const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
+      if (!campaignId.success) {
         return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
       }
-      if (snapshot.campaignId !== campaignId.data) throw new Error("campaign room snapshot does not match the request");
-      return campaignRoomLinkingResponseSchema.parse({ attached: snapshot.attached, eligible: snapshot.eligible });
-    } catch {
-      logCampaignOperationFailure(request, "campaign-room-list");
-      return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "Campaign rooms could not be loaded");
-    }
-  });
+      try {
+        const repository = getCampaignRepository();
+        if (typeof repository.getCampaignRoomLinkingSnapshot !== "function") {
+          throw new Error("campaign repository does not support room linking");
+        }
+        const snapshot = repository.getCampaignRoomLinkingSnapshot(principalOf(request), campaignId.data);
+        if (snapshot === null) {
+          return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
+        }
+        if (snapshot.campaignId !== campaignId.data)
+          throw new Error("campaign room snapshot does not match the request");
+        return campaignRoomLinkingResponseSchema.parse({ attached: snapshot.attached, eligible: snapshot.eligible });
+      } catch {
+        logCampaignOperationFailure(request, "campaign-room-list");
+        return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "Campaign rooms could not be loaded");
+      }
+    },
+  );
 
   app.put<{
     Params: { campaignId: string };
@@ -1655,49 +1661,53 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   app.get<{
     Params: { campaignId: string };
     Querystring: Record<string, unknown>;
-  }>("/campaigns/:campaignId/dice-rolls", { exposeHeadRoute: false }, async (request, reply) => {
-    const flags = readRpgFeatureFlags();
-    reply.header("cache-control", "no-store");
-    if (!flags.campaign || !flags.mechanics) {
-      return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
-    }
-    if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
-      return sendApiProblem(
-        request,
-        reply,
-        400,
-        "RPG_INVALID_REQUEST",
-        "Campaign dice history does not accept query parameters",
-      );
-    }
-    const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
-    if (!campaignId.success) {
-      return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
-    }
-    try {
-      const repository = getCampaignRepository();
-      if (typeof repository.transaction !== "function") {
-        throw new Error("campaign repository does not support dice operations");
+  }>(
+    "/campaigns/:campaignId/dice-rolls",
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
+    async (request, reply) => {
+      const flags = readRpgFeatureFlags();
+      reply.header("cache-control", "no-store");
+      if (!flags.campaign || !flags.mechanics) {
+        return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
       }
-      const response = createCampaignDiceService(repository as CampaignDiceRepository, options.diceCommandIds).read(
-        LOCAL_CAMPAIGN_PRINCIPAL,
-        campaignId.data,
-      );
-      return campaignDiceHistoryResponseSchema.parse(response);
-    } catch (error) {
-      if (error instanceof CampaignDiceUnavailableError) {
+      if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
+        return sendApiProblem(
+          request,
+          reply,
+          400,
+          "RPG_INVALID_REQUEST",
+          "Campaign dice history does not accept query parameters",
+        );
+      }
+      const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
+      if (!campaignId.success) {
         return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
       }
-      logCampaignOperationFailure(request, "campaign-dice-history");
-      return sendApiProblem(
-        request,
-        reply,
-        500,
-        "RPG_INTERNAL_ERROR",
-        "Campaign dice history could not be loaded; refresh is required",
-      );
-    }
-  });
+      try {
+        const repository = getCampaignRepository();
+        if (typeof repository.transaction !== "function") {
+          throw new Error("campaign repository does not support dice operations");
+        }
+        const response = createCampaignDiceService(repository as CampaignDiceRepository, options.diceCommandIds).read(
+          principalOf(request),
+          campaignId.data,
+        );
+        return campaignDiceHistoryResponseSchema.parse(response);
+      } catch (error) {
+        if (error instanceof CampaignDiceUnavailableError) {
+          return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
+        }
+        logCampaignOperationFailure(request, "campaign-dice-history");
+        return sendApiProblem(
+          request,
+          reply,
+          500,
+          "RPG_INTERNAL_ERROR",
+          "Campaign dice history could not be loaded; refresh is required",
+        );
+      }
+    },
+  );
 
   app.post<{
     Params: { campaignId: string };
@@ -1706,38 +1716,41 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   }>(
     "/campaigns/:campaignId/dice-rolls",
     {
-      onRequest: async (request, reply) => {
-        const flags = readRpgFeatureFlags();
-        reply.header("cache-control", "no-store");
-        if (!flags.campaign || !flags.mechanics) {
-          await sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
-          return;
-        }
-        if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
-          await sendApiProblem(
-            request,
-            reply,
-            400,
-            "RPG_INVALID_REQUEST",
-            "Campaign dice roll does not accept query parameters",
-          );
-          return;
-        }
-        if (!resourceIdSchema.safeParse(request.params.campaignId).success) {
-          await sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
-          return;
-        }
-        const contentType = request.headers["content-type"];
-        if (typeof contentType !== "string" || !APPLICATION_JSON.test(contentType)) {
-          await sendApiProblem(
-            request,
-            reply,
-            415,
-            "RPG_UNSUPPORTED_MEDIA_TYPE",
-            "Campaign dice roll requires application/json",
-          );
-        }
-      },
+      onRequest: [
+        requireRequestPrincipal,
+        async (request, reply) => {
+          const flags = readRpgFeatureFlags();
+          reply.header("cache-control", "no-store");
+          if (!flags.campaign || !flags.mechanics) {
+            await sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
+            return;
+          }
+          if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
+            await sendApiProblem(
+              request,
+              reply,
+              400,
+              "RPG_INVALID_REQUEST",
+              "Campaign dice roll does not accept query parameters",
+            );
+            return;
+          }
+          if (!resourceIdSchema.safeParse(request.params.campaignId).success) {
+            await sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
+            return;
+          }
+          const contentType = request.headers["content-type"];
+          if (typeof contentType !== "string" || !APPLICATION_JSON.test(contentType)) {
+            await sendApiProblem(
+              request,
+              reply,
+              415,
+              "RPG_UNSUPPORTED_MEDIA_TYPE",
+              "Campaign dice roll requires application/json",
+            );
+          }
+        },
+      ],
       errorHandler: (_error, request, reply) => {
         logCampaignOperationFailure(request, "campaign-dice-roll-body", "info");
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Campaign dice roll request is invalid");
@@ -1761,7 +1774,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
           throw new Error("campaign repository does not support dice operations");
         }
         const response = createCampaignDiceService(repository as CampaignDiceRepository, options.diceCommandIds).roll(
-          LOCAL_CAMPAIGN_PRINCIPAL,
+          principalOf(request),
           campaignId.data,
           body.data,
         );
@@ -1793,7 +1806,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
 
   app.get<{ Querystring: Record<string, unknown> }>(
     "/campaigns",
-    { exposeHeadRoute: false },
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
     async (request, reply) => {
       if (!readRpgFeatureFlags().campaign) {
         return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
@@ -1809,10 +1822,9 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
       }
 
       try {
-        // This literal is trusted local context, not caller-controlled identity or authentication.
         const campaignRepository = getCampaignRepository();
         return campaignListResponseSchema.parse({
-          campaigns: campaignRepository.listCampaigns(LOCAL_CAMPAIGN_PRINCIPAL),
+          campaigns: campaignRepository.listCampaigns(principalOf(request)),
         });
       } catch {
         logCampaignOperationFailure(request, "campaign-list");
@@ -1826,7 +1838,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
     Querystring: Record<string, unknown>;
   }>(
     "/campaigns/:campaignId/characters/:campaignCharacterId/workspace",
-    { exposeHeadRoute: false },
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
     async (request, reply) => {
       // Workspaces can contain mutable character state. Apply this before every
       // validation branch so successes and scoped problems are never cached.
@@ -1851,7 +1863,7 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
 
       try {
         const result = getCampaignRepository().getCampaignCharacterWorkspace(
-          LOCAL_CAMPAIGN_PRINCIPAL,
+          principalOf(request),
           campaignId.data,
           campaignCharacterId.data,
         );
@@ -1884,52 +1896,55 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   app.get<{
     Params: { campaignId: string };
     Querystring: Record<string, unknown>;
-  }>("/campaigns/:campaignId/characters/creation-options", { exposeHeadRoute: false }, async (request, reply) => {
-    if (!readRpgFeatureFlags().campaign) {
-      return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
-    }
-    if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
-      return sendApiProblem(
-        request,
-        reply,
-        400,
-        "RPG_INVALID_REQUEST",
-        "Campaign character creation options do not accept query parameters",
-      );
-    }
-    const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
-    if (!campaignId.success) {
-      return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
-    }
-
-    try {
-      const campaignRepository = getCampaignRepository();
-      // This is fixed trusted-local context, never caller-supplied identity.
-      const optionsResult = campaignRepository.getCampaignCharacterCreationOptions(
-        LOCAL_CAMPAIGN_PRINCIPAL,
-        campaignId.data,
-      );
-      // Only the repository's documented null sentinel means unavailable.
-      // Every other value must satisfy the strict response contract below.
-      if (optionsResult === null) {
+  }>(
+    "/campaigns/:campaignId/characters/creation-options",
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
+    async (request, reply) => {
+      if (!readRpgFeatureFlags().campaign) {
+        return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
+      }
+      if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
+        return sendApiProblem(
+          request,
+          reply,
+          400,
+          "RPG_INVALID_REQUEST",
+          "Campaign character creation options do not accept query parameters",
+        );
+      }
+      const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
+      if (!campaignId.success) {
         return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
       }
-      const response = campaignCharacterCreationOptionsResponseSchema.parse(optionsResult);
-      if (response.campaignId !== campaignId.data) {
-        throw new Error("campaign character creation-options output does not match the request");
+
+      try {
+        const campaignRepository = getCampaignRepository();
+        const optionsResult = campaignRepository.getCampaignCharacterCreationOptions(
+          principalOf(request),
+          campaignId.data,
+        );
+        // Only the repository's documented null sentinel means unavailable.
+        // Every other value must satisfy the strict response contract below.
+        if (optionsResult === null) {
+          return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
+        }
+        const response = campaignCharacterCreationOptionsResponseSchema.parse(optionsResult);
+        if (response.campaignId !== campaignId.data) {
+          throw new Error("campaign character creation-options output does not match the request");
+        }
+        return response;
+      } catch {
+        logCampaignOperationFailure(request, "campaign-character-creation-options");
+        return sendApiProblem(
+          request,
+          reply,
+          500,
+          "RPG_INTERNAL_ERROR",
+          "Campaign character creation options could not be loaded",
+        );
       }
-      return response;
-    } catch {
-      logCampaignOperationFailure(request, "campaign-character-creation-options");
-      return sendApiProblem(
-        request,
-        reply,
-        500,
-        "RPG_INTERNAL_ERROR",
-        "Campaign character creation options could not be loaded",
-      );
-    }
-  });
+    },
+  );
 
   app.post<{
     Params: { campaignId: string };
@@ -2044,78 +2059,85 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   app.get<{
     Params: { campaignId: string };
     Querystring: Record<string, unknown>;
-  }>("/campaigns/:campaignId/characters", { exposeHeadRoute: false }, async (request, reply) => {
-    if (!readRpgFeatureFlags().campaign) {
-      return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
-    }
-    if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
-      return sendApiProblem(
-        request,
-        reply,
-        400,
-        "RPG_INVALID_REQUEST",
-        "Campaign character roster does not accept query parameters",
-      );
-    }
-    const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
-    if (!campaignId.success) {
-      return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
-    }
-
-    try {
-      const result = getCampaignRepository().getCampaignCharacterRoster(LOCAL_CAMPAIGN_PRINCIPAL, campaignId.data);
-      if (result === null) {
+  }>(
+    "/campaigns/:campaignId/characters",
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
+    async (request, reply) => {
+      if (!readRpgFeatureFlags().campaign) {
+        return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
+      }
+      if ((request.raw.url ?? request.url).includes("?") || Object.keys(request.query).length > 0) {
+        return sendApiProblem(
+          request,
+          reply,
+          400,
+          "RPG_INVALID_REQUEST",
+          "Campaign character roster does not accept query parameters",
+        );
+      }
+      const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
+      if (!campaignId.success) {
         return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
       }
-      if (result.campaignId !== campaignId.data) {
-        throw new Error("campaign character roster output does not match the request");
+
+      try {
+        const result = getCampaignRepository().getCampaignCharacterRoster(principalOf(request), campaignId.data);
+        if (result === null) {
+          return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
+        }
+        if (result.campaignId !== campaignId.data) {
+          throw new Error("campaign character roster output does not match the request");
+        }
+        return campaignCharacterListResponseSchema.parse({ characters: result.characters });
+      } catch {
+        logCampaignOperationFailure(request, "campaign-character-roster");
+        return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "Campaign characters could not be loaded");
       }
-      return campaignCharacterListResponseSchema.parse({ characters: result.characters });
-    } catch {
-      logCampaignOperationFailure(request, "campaign-character-roster");
-      return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "Campaign characters could not be loaded");
-    }
-  });
+    },
+  );
 
   app.get<{
     Params: { campaignId: string };
     Querystring: Record<string, unknown>;
-  }>("/campaigns/:campaignId", { exposeHeadRoute: false }, async (request, reply) => {
-    reply.header("cache-control", "no-store");
-    if (!readRpgFeatureFlags().campaign) {
-      return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
-    }
-    if (Object.keys(request.query).length > 0) {
-      return sendApiProblem(
-        request,
-        reply,
-        400,
-        "RPG_INVALID_REQUEST",
-        "Campaign detail does not accept query parameters",
-      );
-    }
-    const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
-    if (!campaignId.success) {
-      return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
-    }
-
-    try {
-      const campaignRepository = getCampaignRepository();
-      // This literal is trusted local context, not an identity header.
-      const campaign = campaignRepository.getCampaignDetail(LOCAL_CAMPAIGN_PRINCIPAL, campaignId.data);
-      if (!campaign) {
+  }>(
+    "/campaigns/:campaignId",
+    { exposeHeadRoute: false, onRequest: requireRequestPrincipal },
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      if (!readRpgFeatureFlags().campaign) {
+        return sendApiProblem(request, reply, 404, "RPG_ROUTE_NOT_FOUND", "RPG route not found");
+      }
+      if (Object.keys(request.query).length > 0) {
+        return sendApiProblem(
+          request,
+          reply,
+          400,
+          "RPG_INVALID_REQUEST",
+          "Campaign detail does not accept query parameters",
+        );
+      }
+      const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
+      if (!campaignId.success) {
         return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
       }
-      const response = campaignDetailResponseSchema.parse({ campaign });
-      if (response.campaign.id !== campaignId.data) {
-        throw new Error("campaign detail output does not match the request");
+
+      try {
+        const campaignRepository = getCampaignRepository();
+        const campaign = campaignRepository.getCampaignDetail(principalOf(request), campaignId.data);
+        if (!campaign) {
+          return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
+        }
+        const response = campaignDetailResponseSchema.parse({ campaign });
+        if (response.campaign.id !== campaignId.data) {
+          throw new Error("campaign detail output does not match the request");
+        }
+        return response;
+      } catch {
+        logCampaignOperationFailure(request, "campaign-detail");
+        return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "Campaign could not be loaded");
       }
-      return response;
-    } catch {
-      logCampaignOperationFailure(request, "campaign-detail");
-      return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "Campaign could not be loaded");
-    }
-  });
+    },
+  );
 
   app.patch<{
     Params: { campaignId: string };

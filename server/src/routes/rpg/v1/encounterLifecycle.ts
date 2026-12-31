@@ -15,6 +15,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   EncounterAuthorizationError,
   EncounterConflictError,
@@ -24,7 +25,6 @@ import {
   type EncounterRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 type EncounterLifecycleRepository = Pick<
@@ -136,6 +136,7 @@ function projectSetupCandidates(
 }
 
 export const encounterLifecycleHttpRoutes: FastifyPluginAsync<EncounterLifecycleHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string }; Querystring: Record<string, unknown> }>(
     "/campaigns/:campaignId/encounter-setup-candidates",
     {
@@ -163,7 +164,7 @@ export const encounterLifecycleHttpRoutes: FastifyPluginAsync<EncounterLifecycle
       try {
         const candidates = options
           .encounterRepositoryAccessor()
-          .getEncounterSetupCandidates(LOCAL_OWNER, campaignId.data);
+          .getEncounterSetupCandidates(principalOf(request), campaignId.data);
         if (candidates === null) return campaignNotFound(request, reply);
         if (candidates.campaignId !== campaignId.data)
           throw new Error("encounter setup candidates are not bound to the requested campaign");
@@ -210,7 +211,7 @@ export const encounterLifecycleHttpRoutes: FastifyPluginAsync<EncounterLifecycle
       const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
       if (!campaignId.success) return campaignNotFound(request, reply);
       try {
-        const encounters = options.encounterRepositoryAccessor().listEncounters(LOCAL_OWNER, campaignId.data);
+        const encounters = options.encounterRepositoryAccessor().listEncounters(principalOf(request), campaignId.data);
         if (encounters === null) return campaignNotFound(request, reply);
         if (encounters.some((encounter) => encounter.campaignId !== campaignId.data)) {
           throw new Error("encounter list is not bound to the requested campaign");
@@ -275,7 +276,9 @@ export const encounterLifecycleHttpRoutes: FastifyPluginAsync<EncounterLifecycle
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Encounter creation request is invalid");
       try {
-        const result = options.encounterRepositoryAccessor().createEncounter(LOCAL_OWNER, campaignId.data, body.data);
+        const result = options
+          .encounterRepositoryAccessor()
+          .createEncounter(principalOf(request), campaignId.data, body.data);
         if (
           result.campaignId !== campaignId.data ||
           result.encounter.campaignId !== campaignId.data ||
@@ -363,7 +366,9 @@ export const encounterLifecycleHttpRoutes: FastifyPluginAsync<EncounterLifecycle
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Encounter start request is invalid");
       try {
-        const result = options.encounterRepositoryAccessor().startEncounter(LOCAL_OWNER, encounterId.data, body.data);
+        const result = options
+          .encounterRepositoryAccessor()
+          .startEncounter(principalOf(request), encounterId.data, body.data);
         if (
           result.encounterId !== encounterId.data ||
           result.combat.encounterId !== encounterId.data ||
@@ -469,7 +474,7 @@ export const encounterLifecycleHttpRoutes: FastifyPluginAsync<EncounterLifecycle
       try {
         const result = options
           .encounterRepositoryAccessor()
-          .cancelPreparingEncounter(LOCAL_OWNER, encounterId.data, body.data);
+          .cancelPreparingEncounter(principalOf(request), encounterId.data, body.data);
         if (
           result.encounterId !== encounterId.data ||
           result.encounter.status !== "cancelled" ||

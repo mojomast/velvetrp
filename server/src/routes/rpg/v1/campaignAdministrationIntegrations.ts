@@ -11,6 +11,7 @@ import {
 } from "@velvet/contracts";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignIntegrationConflictError,
   CampaignIntegrationForbiddenError,
@@ -19,7 +20,6 @@ import {
   type CampaignAdministrationIntegrationRepository,
 } from "../../../repo/campaignAdministrationIntegrationRepo.js";
 
-const OWNER = "local-owner";
 const JSON_TYPE = /^application\/json(?:\s*;.*)?$/i;
 type Repo = CampaignAdministrationIntegrationRepository;
 export interface CampaignAdministrationIntegrationsHttpOptions {
@@ -58,6 +58,7 @@ function failure(request: any, reply: any, error: unknown) {
 export const campaignAdministrationIntegrationsHttpRoutes: FastifyPluginAsync<
   CampaignAdministrationIntegrationsHttpOptions
 > = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const gate = (request: any, reply: any, body: boolean) => {
     reply.header("cache-control", "no-store");
     if (!readRpgFeatureFlags().campaign)
@@ -90,7 +91,7 @@ export const campaignAdministrationIntegrationsHttpRoutes: FastifyPluginAsync<
       const id = campaignId(request);
       if (!id.success) return failure(request, reply, new CampaignIntegrationUnavailableError());
       try {
-        const value = options.repositoryAccessor().getCampaignAdministrationIntegrations(OWNER, id.data);
+        const value = options.repositoryAccessor().getCampaignAdministrationIntegrations(principalOf(request), id.data);
         if (!value) throw new CampaignIntegrationUnavailableError();
         return reply.send(campaignAdministrationIntegrationsSchema.parse(value));
       } catch (error) {
@@ -98,7 +99,11 @@ export const campaignAdministrationIntegrationsHttpRoutes: FastifyPluginAsync<
       }
     },
   );
-  const command = (path: string, schema: any, execute: (repo: Repo, campaignId: string, body: any) => unknown) =>
+  const command = (
+    path: string,
+    schema: any,
+    execute: (repo: Repo, principalId: string, campaignId: string, body: any) => unknown,
+  ) =>
     app.post(path, { onRequest: async (r, p) => gate(r, p, true) }, async (request: any, reply) => {
       const id = campaignId(request),
         body = schema.safeParse(request.body);
@@ -106,7 +111,7 @@ export const campaignAdministrationIntegrationsHttpRoutes: FastifyPluginAsync<
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Campaign administration command is invalid");
       try {
         const result = administrationIntegrationCommandResponseSchema.parse(
-          execute(options.repositoryAccessor(), id.data, body.data),
+          execute(options.repositoryAccessor(), principalOf(request), id.data, body.data),
         );
         if (
           result.receipt.campaignId !== id.data ||
@@ -119,21 +124,25 @@ export const campaignAdministrationIntegrationsHttpRoutes: FastifyPluginAsync<
         return failure(request, reply, error);
       }
     });
-  command("/campaigns/:campaignId/vendor-association-commands", vendorAssociationCommandSchema, (repo, id, body) =>
-    repo.associateCampaignVendor(OWNER, id, body),
+  command(
+    "/campaigns/:campaignId/vendor-association-commands",
+    vendorAssociationCommandSchema,
+    (repo, principalId, id, body) => repo.associateCampaignVendor(principalId, id, body),
   );
-  command("/campaigns/:campaignId/buy-policy-commands", shopBuyPolicyCommandSchema, (repo, id, body) =>
-    repo.configureCampaignBuyPolicy(OWNER, id, body),
+  command("/campaigns/:campaignId/buy-policy-commands", shopBuyPolicyCommandSchema, (repo, principalId, id, body) =>
+    repo.configureCampaignBuyPolicy(principalId, id, body),
   );
-  command("/campaigns/:campaignId/ruleset-selection-commands", rulesetSelectionCommandSchema, (repo, id, body) =>
-    repo.selectCampaignRuleset(OWNER, id, body),
+  command(
+    "/campaigns/:campaignId/ruleset-selection-commands",
+    rulesetSelectionCommandSchema,
+    (repo, principalId, id, body) => repo.selectCampaignRuleset(principalId, id, body),
   );
   command(
     "/campaigns/:campaignId/session-zero-safety-commands",
     sessionZeroSafetyUpdateCommandSchema,
-    (repo, id, body) => repo.updateSessionZeroSafetyPolicy(OWNER, id, body),
+    (repo, principalId, id, body) => repo.updateSessionZeroSafetyPolicy(principalId, id, body),
   );
-  command("/campaigns/:campaignId/safety-action-commands", safetyActionCommandSchema, (repo, id, body) =>
-    repo.requestCampaignSafetyAction(OWNER, id, body),
+  command("/campaigns/:campaignId/safety-action-commands", safetyActionCommandSchema, (repo, principalId, id, body) =>
+    repo.requestCampaignSafetyAction(principalId, id, body),
   );
 };

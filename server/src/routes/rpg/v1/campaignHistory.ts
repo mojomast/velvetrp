@@ -20,6 +20,7 @@ import {
 } from "@velvet/contracts";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignAdministrationConflictError,
   CampaignAdministrationForbiddenError,
@@ -28,7 +29,6 @@ import {
 } from "../../../repo/campaignAdministrationRepo.js";
 import type { Repository } from "../../../repo/campaign/campaignTypes.js";
 
-const LOCAL_OWNER = "local-owner";
 const JSON_MEDIA_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 type CampaignHistoryRepository = Pick<
@@ -189,7 +189,7 @@ function accessibleTimelines(
   request: FastifyRequest,
   reply: FastifyReply,
 ) {
-  const timelines = repository.listCampaignTimelineHistory(LOCAL_OWNER, campaignId);
+  const timelines = repository.listCampaignTimelineHistory(principalOf(request), campaignId);
   if (timelines.length === 0) {
     void unavailable(request, reply);
     return null;
@@ -200,6 +200,7 @@ function accessibleTimelines(
 }
 
 export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string } }>(
     "/campaigns/:campaignId/timelines",
     { exposeHeadRoute: false },
@@ -241,7 +242,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
         if (timelines === null || !timelines.some((timeline) => timeline.id === query.data.timelineId))
           return unavailable(request, reply);
         const page = repository.listPublicCampaignEvents(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           query.data.timelineId,
           query.data.afterRevision,
@@ -272,7 +273,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const repository = options.campaignHistoryRepositoryAccessor();
         const progression = repository.getAdventureProgressionPublicReceipt?.(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -293,7 +294,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
             }),
           );
         const questLifecycle = repository.getAdventureQuestLifecyclePublicReceipt?.(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -314,7 +315,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
             }),
           );
         const combatPower = repository.getAdventureCombatPowerPublicReceipt?.(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -323,7 +324,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
             campaignHistoryHttpPublicReceiptResponseSchema.parse({ receipt: { kind: "combat-power", ...combatPower } }),
           );
         const combatConsumable = repository.getAdventureCombatConsumablePublicReceipt?.(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -346,7 +347,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
             }),
           );
         const commerce = repository.getAdventureCommercePublicReceipt?.(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -372,7 +373,11 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
               },
             }),
           );
-        const power = repository.getAdventurePowerPublicReceipt?.(LOCAL_OWNER, campaignId, request.params.commandId);
+        const power = repository.getAdventurePowerPublicReceipt?.(
+          principalOf(request),
+          campaignId,
+          request.params.commandId,
+        );
         if (power)
           return reply.send(
             campaignHistoryHttpPublicReceiptResponseSchema.parse({
@@ -389,7 +394,11 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
               },
             }),
           );
-        const rest = repository.getAdventureRestPublicReceipt?.(LOCAL_OWNER, campaignId, request.params.commandId);
+        const rest = repository.getAdventureRestPublicReceipt?.(
+          principalOf(request),
+          campaignId,
+          request.params.commandId,
+        );
         if (rest)
           return reply.send(
             campaignHistoryHttpPublicReceiptResponseSchema.parse({
@@ -407,7 +416,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
         // The command repository performs campaign membership and owner binding
         // before returning its role-safe actor mechanic receipt.
         const inventory = repository.getAdventureInventoryPublicReceipt(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -428,7 +437,11 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
               },
             }),
           );
-        const check = repository.getAdventureCheckPublicReceipt(LOCAL_OWNER, campaignId, request.params.commandId);
+        const check = repository.getAdventureCheckPublicReceipt(
+          principalOf(request),
+          campaignId,
+          request.params.commandId,
+        );
         if (check)
           return reply.send(
             campaignHistoryHttpPublicReceiptResponseSchema.parse({
@@ -452,7 +465,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
               },
             }),
           );
-        const mechanic = repository.getCommandReceipt(LOCAL_OWNER, campaignId, request.params.commandId);
+        const mechanic = repository.getCommandReceipt(principalOf(request), campaignId, request.params.commandId);
         if (mechanic !== null) {
           const [event] = mechanic.events;
           if (
@@ -487,7 +500,8 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
           );
         }
         const quest =
-          repository.getAdventureQuestPublicReceipt?.(LOCAL_OWNER, campaignId, request.params.commandId) ?? null;
+          repository.getAdventureQuestPublicReceipt?.(principalOf(request), campaignId, request.params.commandId) ??
+          null;
         if (quest !== null) {
           return reply.send(
             campaignHistoryHttpPublicReceiptResponseSchema.parse({
@@ -509,7 +523,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
         }
         const combat =
           typeof repository.getAgentCombatReceipt === "function"
-            ? repository.getAgentCombatReceipt(LOCAL_OWNER, campaignId, request.params.commandId)
+            ? repository.getAgentCombatReceipt(principalOf(request), campaignId, request.params.commandId)
             : null;
         if (combat) {
           const resolution = combat.resolution as any,
@@ -566,7 +580,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
           );
         }
         const travel = repository.getExactCandidateTravelPublicReceipt(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -578,7 +592,11 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
         // leg count, elapsed time and the reviewed interruption summary cross the
         // boundary. Location/connection IDs, path bindings and raw rolls stay in
         // the repository.
-        const journey = repository.getActorJourneyPublicReceipt?.(LOCAL_OWNER, campaignId, request.params.commandId);
+        const journey = repository.getActorJourneyPublicReceipt?.(
+          principalOf(request),
+          campaignId,
+          request.params.commandId,
+        );
         if (journey)
           return reply.send(
             campaignHistoryHttpPublicReceiptResponseSchema.parse({
@@ -599,13 +617,17 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
               },
             }),
           );
-        const attempt = repository.getAttemptPublicReceipt?.(LOCAL_OWNER, campaignId, request.params.commandId);
+        const attempt = repository.getAttemptPublicReceipt?.(
+          principalOf(request),
+          campaignId,
+          request.params.commandId,
+        );
         if (attempt)
           return reply.send(
             campaignHistoryHttpPublicReceiptResponseSchema.parse({ receipt: { kind: "attempt", ...attempt } }),
           );
         const administration = repository.getCampaignAdministrationReceipt(
-          LOCAL_OWNER,
+          principalOf(request),
           campaignId,
           request.params.commandId,
         );
@@ -639,7 +661,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const repository = options.campaignHistoryRepositoryAccessor();
         if (accessibleTimelines(repository, campaignId, request, reply) === null) return reply;
-        const checkpoints = repository.listCampaignCheckpoints(LOCAL_OWNER, campaignId);
+        const checkpoints = repository.listCampaignCheckpoints(principalOf(request), campaignId);
         return reply.send({
           checkpoints: checkpoints.map((checkpoint) => {
             if (checkpoint.campaignId !== campaignId) throw new Error("checkpoint does not match request");
@@ -670,7 +692,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const result = options
           .campaignHistoryRepositoryAccessor()
-          .createCampaignCheckpoint(LOCAL_OWNER, campaignId, body.data);
+          .createCampaignCheckpoint(principalOf(request), campaignId, body.data);
         if (result.value.campaignId !== campaignId) throw new Error("checkpoint does not match request");
         const { campaignId: _campaignId, ...checkpoint } = result.value;
         return reply.code(201).send(
@@ -702,7 +724,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const result = options
           .campaignHistoryRepositoryAccessor()
-          .forkCampaignTimeline(LOCAL_OWNER, campaignId, body.data);
+          .forkCampaignTimeline(principalOf(request), campaignId, body.data);
         if (result.value.campaignId !== campaignId) throw new Error("timeline does not match request");
         const { campaignId: _campaignId, ...timeline } = result.value;
         return reply.code(201).send(
@@ -734,7 +756,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const result = options
           .campaignHistoryRepositoryAccessor()
-          .restoreCampaignCheckpoint(LOCAL_OWNER, campaignId, body.data);
+          .restoreCampaignCheckpoint(principalOf(request), campaignId, body.data);
         if (result.value.timeline.campaignId !== campaignId) throw new Error("timeline does not match request");
         const { campaignId: _campaignId, ...timeline } = result.value.timeline;
         return reply.code(201).send(
@@ -761,7 +783,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const repository = options.campaignHistoryRepositoryAccessor();
         if (accessibleTimelines(repository, campaignId, request, reply) === null) return reply;
-        const recaps = repository.listCampaignRecaps(LOCAL_OWNER, campaignId);
+        const recaps = repository.listCampaignRecaps(principalOf(request), campaignId);
         return reply.send({
           recaps: recaps.map((recap) => {
             if (recap.campaignId !== campaignId) throw new Error("recap does not match request");
@@ -792,7 +814,7 @@ export const campaignHistoryHttpRoutes: FastifyPluginAsync<CampaignHistoryHttpOp
       try {
         const result = options
           .campaignHistoryRepositoryAccessor()
-          .createCampaignRecap(LOCAL_OWNER, campaignId, body.data);
+          .createCampaignRecap(principalOf(request), campaignId, body.data);
         if (result.value.campaignId !== campaignId) throw new Error("recap does not match request");
         const { campaignId: _campaignId, ...recap } = result.value;
         return reply

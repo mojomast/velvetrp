@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   SceneImageError,
   type SceneImageAssetBytes,
@@ -35,8 +36,8 @@ import {
 /**
  * Scene-image HTTP lane.
  *
- * Frozen contract under `/api/rpg/v1/campaigns/:campaignId/scene-images`. The
- * fixed trusted-local principal `local-owner` is the only caller identity; the
+ * Frozen contract under `/api/rpg/v1/campaigns/:campaignId/scene-images`. Each
+ * request acts as whoever is asking (the narration hook below as the owner); the
  * sidecar service owns campaign membership/role authorization and the Supra2
  * client is never reachable from a browser. Routes add request hygiene, the
  * disabled-installation refusal, the route-level session scope for asset bytes,
@@ -366,6 +367,7 @@ function resolveGenerationPrompt(
 }
 
 export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const base = "/campaigns/:campaignId/scene-images";
   const getService = (): SceneImageRouteService | null => {
     try {
@@ -433,7 +435,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
       const service = getService();
       if (!service) return unavailable(request, reply);
       try {
-        const read = service.getSettings(OWNER, campaignId.data);
+        const read = service.getSettings(principalOf(request), campaignId.data);
         return reply.send({ settings: read.settings, revision: read.revision });
       } catch (error) {
         return mapSceneImageFailure(request, reply, error);
@@ -460,7 +462,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
       const service = getService();
       if (!service) return unavailable(request, reply);
       try {
-        const updated = service.updateSettings(OWNER, campaignId.data, {
+        const updated = service.updateSettings(principalOf(request), campaignId.data, {
           patch: Object.fromEntries(
             Object.entries(body.data.settings).filter(([, value]) => value !== undefined),
           ) as Partial<SceneImageSettings>,
@@ -503,7 +505,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
       const service = getService();
       if (!service) return unavailable(request, reply);
       try {
-        const settings = service.getSettings(OWNER, campaignId.data).settings;
+        const settings = service.getSettings(principalOf(request), campaignId.data).settings;
         const scene = resolveScene(campaignId.data, body.data.sessionId);
         const count = body.data.count ?? 1;
         const input: SceneImageEnqueueInput = {
@@ -522,7 +524,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
           auto: body.data.auto ?? false,
           ...(body.data.seed !== undefined ? { seed: body.data.seed } : {}),
         };
-        const result = service.enqueue(OWNER, campaignId.data, input, body.data.idempotencyKey);
+        const result = service.enqueue(principalOf(request), campaignId.data, input, body.data.idempotencyKey);
         if (result.job === null) {
           const problem = problemForRefusal(result.refusal);
           return sendApiProblem(request, reply, problem.status, problem.code, result.refusal.message);
@@ -569,7 +571,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
       const service = getService();
       if (!service) return unavailable(request, reply);
       try {
-        const gallery = service.listGallery(OWNER, campaignId.data, { sessionId: query.sessionId });
+        const gallery = service.listGallery(principalOf(request), campaignId.data, { sessionId: query.sessionId });
         const jobs = gallery.jobs ?? [];
         return reply.send({
           images: gallery.images.map((image) => projectGalleryImage(image, jobs)),
@@ -600,7 +602,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
       const service = getService();
       if (!service) return unavailable(request, reply);
       try {
-        const result = service.selectImage(OWNER, campaignId.data, {
+        const result = service.selectImage(principalOf(request), campaignId.data, {
           sessionId: body.data.sessionId,
           sceneKey: body.data.sceneKey,
           assetId: body.data.assetId,
@@ -629,7 +631,7 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
       const service = getService();
       if (!service) return unavailable(request, reply);
       try {
-        return reply.send({ job: projectJob(service.getJob(OWNER, campaignId.data, jobId.data).job) });
+        return reply.send({ job: projectJob(service.getJob(principalOf(request), campaignId.data, jobId.data).job) });
       } catch (error) {
         return mapSceneImageFailure(request, reply, error);
       }
@@ -679,10 +681,10 @@ export const sceneImagesHttpRoutes: FastifyPluginAsync<SceneImagesHttpOptions> =
           // Route-level session scope: the sidecar's readAsset takes no session
           // argument, so a named session may only read an asset selected for
           // that exact session. DM reads without a session stay unrestricted.
-          const gallery = service.listGallery(OWNER, campaignId.data, { sessionId });
+          const gallery = service.listGallery(principalOf(request), campaignId.data, { sessionId });
           if (!gallery.images.some((image) => image.assetId === assetId.data)) return notFound(request, reply);
         }
-        const bytes = service.readAsset(OWNER, campaignId.data, assetId.data);
+        const bytes = service.readAsset(principalOf(request), campaignId.data, assetId.data);
         return reply.type(bytes.contentType).send(bytes.bytes);
       } catch (error) {
         return mapSceneImageFailure(request, reply, error);

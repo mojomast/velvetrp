@@ -11,6 +11,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   ActorResourceAuthorizationError,
   ActorResourceConflictError,
@@ -25,7 +26,6 @@ import {
   type EconomyRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorEconomyHttpOptions {
@@ -107,6 +107,7 @@ function mapActorFailure(request: FastifyRequest, reply: Parameters<typeof sendA
 }
 
 export const actorEconomyHttpRoutes: FastifyPluginAsync<ActorEconomyHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const guard = async (request: FastifyRequest, reply: Parameters<typeof sendApiProblem>[1]) => {
     reply.header("cache-control", "no-store");
     const flags = readRpgFeatureFlags();
@@ -151,7 +152,7 @@ export const actorEconomyHttpRoutes: FastifyPluginAsync<ActorEconomyHttpOptions>
       try {
         const snapshot = options
           .economyRepositoryAccessor()
-          .getActorEconomySnapshot(LOCAL_OWNER, campaignId.data, actorId.data);
+          .getActorEconomySnapshot(principalOf(request), campaignId.data, actorId.data);
         if (snapshot === null) return actorNotFound(request, reply);
         if (snapshot.campaignId !== campaignId.data || snapshot.actorId !== actorId.data)
           throw new Error("actor economy snapshot does not match request");
@@ -173,7 +174,7 @@ export const actorEconomyHttpRoutes: FastifyPluginAsync<ActorEconomyHttpOptions>
       const shopId = resourceIdSchema.safeParse(request.params.shopId);
       if (!campaignId.success || !shopId.success) return shopNotFound(request, reply);
       try {
-        const shop = options.economyRepositoryAccessor().getShop(LOCAL_OWNER, campaignId.data, shopId.data);
+        const shop = options.economyRepositoryAccessor().getShop(principalOf(request), campaignId.data, shopId.data);
         if (shop === null || shop.campaignId !== campaignId.data || shop.shopId !== shopId.data)
           return shopNotFound(request, reply);
         const currencies = [
@@ -212,7 +213,9 @@ export const actorEconomyHttpRoutes: FastifyPluginAsync<ActorEconomyHttpOptions>
       const npcId = resourceIdSchema.safeParse(request.params.npcId);
       if (!campaignId.success || !npcId.success) return shopNotFound(request, reply);
       try {
-        const association = options.economyRepositoryAccessor().getNpcShop(LOCAL_OWNER, campaignId.data, npcId.data);
+        const association = options
+          .economyRepositoryAccessor()
+          .getNpcShop(principalOf(request), campaignId.data, npcId.data);
         if (association === null || association.campaignId !== campaignId.data || association.npcId !== npcId.data)
           return shopNotFound(request, reply);
         return reply.code(200).send(
@@ -309,7 +312,7 @@ export const actorEconomyHttpRoutes: FastifyPluginAsync<ActorEconomyHttpOptions>
                     };
         const result = options
           .economyRepositoryAccessor()
-          .mutateEconomyForActor(LOCAL_OWNER, campaignId.data, actorId.data, command);
+          .mutateEconomyForActor(principalOf(request), campaignId.data, actorId.data, command);
         const receipt = {
           type: body.data.type,
           idempotencyKey: result.receipt.idempotencyKey,
@@ -363,7 +366,7 @@ export const actorEconomyHttpRoutes: FastifyPluginAsync<ActorEconomyHttpOptions>
       try {
         const quote = options
           .economyRepositoryAccessor()
-          .requestVendorSaleQuote(LOCAL_OWNER, campaignId.data, actorId.data, {
+          .requestVendorSaleQuote(principalOf(request), campaignId.data, actorId.data, {
             entryId: body.data.entryId,
             quantity: body.data.quantity,
           });

@@ -14,6 +14,7 @@ import {
 } from "@velvet/contracts";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CharacterProgressionAuthorizationError,
   CharacterProgressionConflictError,
@@ -22,7 +23,6 @@ import {
   type CharacterProgressionRepository,
 } from "../../../repo/characterProgressionRepo.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface CharacterProgressionHttpOptions {
@@ -129,6 +129,7 @@ function mapFailure(request: FastifyRequest, reply: Parameters<typeof sendApiPro
 }
 
 export const characterProgressionRoutes: FastifyPluginAsync<CharacterProgressionHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const guard = async (request: FastifyRequest, reply: Parameters<typeof sendApiProblem>[1]) => {
     reply.header("cache-control", "no-store");
     const flags = readRpgFeatureFlags();
@@ -162,7 +163,7 @@ export const characterProgressionRoutes: FastifyPluginAsync<CharacterProgression
         return sendApiProblem(request, reply, 404, "RPG_CHARACTER_NOT_FOUND", "Character not found");
       try {
         const repository = options.characterProgressionRepositoryAccessor();
-        const state = repository.getCharacterProgression(LOCAL_OWNER, characterId.data);
+        const state = repository.getCharacterProgression(principalOf(request), characterId.data);
         if (!state || state.campaignId !== campaignId.data || state.campaignCharacterId !== characterId.data)
           return failure(request, reply, 404);
         return reply
@@ -213,11 +214,11 @@ export const characterProgressionRoutes: FastifyPluginAsync<CharacterProgression
         // Existing repository API has separate read methods. Read state first to bind
         // campaign and character; a future snapshot API can make this one boundary.
         const repository = options.characterProgressionRepositoryAccessor();
-        const state = repository.getCharacterProgression(LOCAL_OWNER, characterId.data);
+        const state = repository.getCharacterProgression(principalOf(request), characterId.data);
         if (!state || state.campaignId !== campaignId.data || state.campaignCharacterId !== characterId.data)
           return failure(request, reply, 404);
         const preview = repository.previewCharacterProgression(
-          LOCAL_OWNER,
+          principalOf(request),
           characterId.data,
           body.data.selections as ProgressionSelection[],
         );
@@ -265,10 +266,10 @@ export const characterProgressionRoutes: FastifyPluginAsync<CharacterProgression
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "XP command request is invalid");
       try {
         const repository = options.characterProgressionRepositoryAccessor();
-        const state = repository.getCharacterProgression(LOCAL_OWNER, characterId.data);
+        const state = repository.getCharacterProgression(principalOf(request), characterId.data);
         if (!state || state.campaignId !== campaignId.data || state.campaignCharacterId !== characterId.data)
           return failure(request, reply, 404);
-        const result = repository.grantCharacterXp(LOCAL_OWNER, characterId.data, body.data);
+        const result = repository.grantCharacterXp(principalOf(request), characterId.data, body.data);
         if (
           result.progression.campaignId !== campaignId.data ||
           result.progression.campaignCharacterId !== characterId.data
@@ -318,10 +319,10 @@ export const characterProgressionRoutes: FastifyPluginAsync<CharacterProgression
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Progression apply request is invalid");
       try {
         const repository = options.characterProgressionRepositoryAccessor();
-        const state = repository.getCharacterProgression(LOCAL_OWNER, characterId.data);
+        const state = repository.getCharacterProgression(principalOf(request), characterId.data);
         if (!state || state.campaignId !== campaignId.data || state.campaignCharacterId !== characterId.data)
           return failure(request, reply, 404);
-        const result = repository.applyCharacterProgression(LOCAL_OWNER, characterId.data, body.data);
+        const result = repository.applyCharacterProgression(principalOf(request), characterId.data, body.data);
         if (
           result.progression.campaignId !== campaignId.data ||
           result.progression.campaignCharacterId !== characterId.data
