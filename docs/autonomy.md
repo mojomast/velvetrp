@@ -302,6 +302,7 @@ Every 12 completed turns the server writes a scene summary, and every eight scen
 - `PUT /api/rpg/v1/campaigns/:campaignId/autonomy` takes `{ level, maxBeatsPerTurn, expectedRevision }`. A stale revision returns `409 RPG_AUTONOMY_STALE`.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/play-sheet` returns the sheet a hero is played from (see What the player picks).
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/world-state` returns the player-safe projection.
+- `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/replay` returns the whole story turn by turn, as the signed-in player has read it: what was said, told and rolled, and where everybody was and how they fared after each turn. It is worked out from the records, so nothing extra is stored and a rewound stretch is not in it.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/story-so-far` returns the recap, or `null` when there is none.
 - `GET /api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/table-view` returns what the play screen shows beside the story, as the signed-in player sees it.
 - `GET /api/rpg/v1/campaigns/:campaignId/commands/:commandId/receipt` returns a public receipt. For an attempt, it returns the summary, ruling, check and public effect summaries.

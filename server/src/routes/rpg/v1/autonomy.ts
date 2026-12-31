@@ -9,6 +9,7 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { getRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   WorldAuthorizationError,
   WorldStaleError,
@@ -127,8 +128,13 @@ export const autonomyHttpRoutes: FastifyPluginAsync<AutonomyHttpOptions> = async
       const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
       const sessionId = sessionIdSchema.safeParse(request.params.sessionId);
       if (!campaignId.success || !sessionId.success) return invalid(request, reply, STORY);
+      const principalId = getRequestPrincipal(request);
+      if (principalId === null)
+        return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required", {
+          instance: STORY,
+        });
       try {
-        const result = options.autonomyRepositoryAccessor().getStorySoFar(LOCAL_OWNER, campaignId.data, sessionId.data);
+        const result = options.autonomyRepositoryAccessor().getStorySoFar(principalId, campaignId.data, sessionId.data);
         return reply.code(200).send(storySoFarResponseSchema.parse({ story: result }));
       } catch (error) {
         return failure(request, reply, error, STORY);

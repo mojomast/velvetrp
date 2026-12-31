@@ -75,6 +75,7 @@ const PLACE_LOOKS = [
   "ruin",
   "sacred",
 ] as const;
+export const placeLookSchema = z.enum(PLACE_LOOKS);
 
 /** Everything the play screen shows beside the story, for one hero. Player-safe: nothing hidden is ever in it. */
 export const tableViewSchema = z
@@ -84,7 +85,7 @@ export const tableViewSchema = z
         place: z.string(),
         description: z.string().nullable(),
         /** What the picture should look like. The server reads it from the place's own words. */
-        look: z.enum(PLACE_LOOKS),
+        look: placeLookSchema,
       })
       .strict()
       .nullable(),

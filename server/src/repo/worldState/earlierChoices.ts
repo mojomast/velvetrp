@@ -16,6 +16,7 @@ export const TURNS_BEFORE_RETURN = 5;
 const FORGOTTEN_AFTER = 40;
 const LOOKBACK = 60;
 const COMEBACK = "comeback-";
+export const isComeback = (predicate: string): boolean => predicate.startsWith(COMEBACK);
 
 export interface EarlierChoice {
   turnId: string;

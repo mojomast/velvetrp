@@ -441,4 +441,5 @@ export type {
 } from "./quick-adventures.js";
 export * from "./autonomy.js";
 export * from "./table-view.js";
+export * from "./story-replay.js";
 export * from "./world-effects.js";
