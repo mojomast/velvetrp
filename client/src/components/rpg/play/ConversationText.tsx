@@ -22,8 +22,8 @@ export function speakerHue(identity: string): number {
     ? hue
     : (NARRATOR_HUE + NARRATOR_GAP + Math.round((hue * (360 - 2 * NARRATOR_GAP)) / 360)) % 360;
 }
-/** The first hero's colour turned to another hue. Its lightness stays, so each hue is readable in every theme. */
-export const hueColor = (hue: number): string => `oklch(from var(--hero-1) l c ${hue})`;
+/** One colour turned to a hue of its own. The lightness stays, so each hue is readable in every theme. */
+export const hueColor = (hue: number): string => `oklch(from var(--speaker) l c ${hue})`;
 export const speakerColor = (identity: string): string => hueColor(speakerHue(identity));
 
 export function SpeakerName({ identity, name }: { identity: string; name: string }) {

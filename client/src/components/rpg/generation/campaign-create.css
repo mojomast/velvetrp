@@ -13,6 +13,8 @@
   line-height: 1.1;
 }
 .campaign-create-page .campaign-create-flow {
+  background: none;
+  box-shadow: none;
   border: 0;
   padding: 0;
 }
@@ -48,8 +50,7 @@
   padding: 0.5rem 0.7rem;
   border: 0;
   background: transparent;
-  color: inherit;
-  opacity: 0.62;
+  color: var(--muted);
 }
 .campaign-wizard-progress button span {
   display: grid;
@@ -58,10 +59,10 @@
   height: 1.55rem;
   border: 1px solid currentColor;
   border-radius: 50%;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .campaign-wizard-progress button[aria-current="step"] {
-  opacity: 1;
+  color: var(--text);
   font-weight: 750;
   background: var(--surface-2);
 }
@@ -113,7 +114,7 @@
   box-sizing: border-box;
 }
 .campaign-create-page :is(button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 .campaign-create-page [hidden] {
@@ -265,15 +266,15 @@
   padding: 0.75rem;
   border: 1px solid var(--border);
   border-radius: 0.4rem;
-  opacity: 0.62;
+  color: var(--muted);
 }
 .campaign-hydration-progress li[data-status="current"],
 .campaign-hydration-progress li[data-status="failed"] {
-  opacity: 1;
+  color: var(--text);
   border-width: 2px;
 }
 .campaign-hydration-progress li[data-status="applied"] {
-  opacity: 1;
+  color: var(--text);
   background: var(--surface-2);
 }
 .campaign-hydration-coverage {

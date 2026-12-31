@@ -39,7 +39,7 @@
 
   /* Hairlines, and the edge of something that can be used. */
   --line: light-dark(#d8dccf, color-mix(in oklab, #2a2c37, var(--scene-tint) 12%));
-  --line-strong: light-dark(#7d8b77, color-mix(in oklab, #7f8290, var(--scene-tint) 10%));
+  --line-strong: light-dark(#75836f, color-mix(in oklab, #7f8290, var(--scene-tint) 10%));
 
   /* The main action, and where you are. */
   --accent: light-dark(#365d48, #edbd72);
@@ -74,6 +74,9 @@
   --hero-6: light-dark(#74600f, #dccb7c);
   --hero-7: light-dark(#3a5aa6, #9fb9f6);
   --hero-8: light-dark(#1d6e60, #7ed8c1);
+
+  /* Anybody else who speaks: this colour, turned to a hue of their own. Dark enough in the light for every hue. */
+  --speaker: light-dark(#873e1c, #f0a37c);
 
   /* The title bar. */
   --bar: light-dark(#203d32, var(--surface-0));
@@ -151,6 +154,7 @@
     --hero-6: light-dark(#4b3c00, #f5e591);
     --hero-7: light-dark(#133a90, #bfd1ff);
     --hero-8: light-dark(#00483c, #9df2dc);
+    --speaker: light-dark(#5e2409, #ffbe9c);
     --bar: light-dark(#ffffff, #000000);
     --bar-active: light-dark(#dcdcd4, #333333);
     --bar-line: light-dark(#000000, #aaaaaa);

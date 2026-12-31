@@ -65,6 +65,12 @@
 .adventure-table .table-composer-box .primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
+/* Nothing written yet: it waits for words, it is not out of order. */
+.adventure-table .table-composer-box:has(textarea:placeholder-shown) .primary:disabled {
+  opacity: 0.85;
+  color: var(--on-accent);
+  background: var(--accent);
+}
 .adventure-table .table-composer-box .table-composer-add {
   display: grid;
   place-items: center;

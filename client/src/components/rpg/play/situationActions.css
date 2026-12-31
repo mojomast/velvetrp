@@ -28,7 +28,7 @@
   border-radius: 999px;
   color: var(--muted);
   font:
-    700 10px/1.6 ui-monospace,
+    700 14px/1.6 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -37,7 +37,7 @@
 .situation-toggle {
   min-height: 28px;
   padding: 2px 9px;
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
 }
 .situation-action-buttons {
   display: flex;

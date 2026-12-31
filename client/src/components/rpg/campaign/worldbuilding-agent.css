@@ -157,7 +157,7 @@
   grid-row: 1;
   align-self: start;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 .worldbuilding-progress > ol > li[data-status="applied"] > span {
   color: var(--eyebrow);
@@ -179,7 +179,7 @@
   flex-basis: 100%;
   margin: 0.25rem 0 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 @media (max-width: 620px) {
   .worldbuilding-panel .admin-section-heading {

@@ -80,16 +80,16 @@
 .atlas-kicker {
   display: block;
   color: var(--atlas-brass);
-  font-size: 0.65rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.07em;
   line-height: 1.5;
 }
 .atlas-session {
   text-align: right;
   display: grid;
   gap: 0.2rem;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   color: var(--atlas-muted);
 }
 .atlas-session strong {
@@ -110,7 +110,7 @@
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .atlas-tools button[aria-expanded="true"] {
   border-bottom-color: var(--atlas-brass);
@@ -154,7 +154,7 @@
 .atlas-actor {
   display: grid;
   gap: 0.25rem;
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   color: var(--atlas-muted);
   max-width: 45%;
 }
@@ -177,7 +177,7 @@
   border-top: 1px solid var(--line);
   color: var(--atlas-muted);
   font:
-    italic 0.75rem Georgia,
+    italic 0.8125rem Georgia,
     serif;
 }
 .atlas-map-scroll .campaign-map-workspace {
@@ -224,7 +224,7 @@
   color: var(--good);
 }
 .atlas-map-scroll .campaign-map-workspace p {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 .atlas-map-scroll .button-row {
@@ -294,8 +294,8 @@
 }
 .living-atlas .campaign-conversation .eyebrow {
   color: var(--atlas-brass);
-  font-size: 0.6rem;
-  letter-spacing: 0.12em;
+  font-size: 0.8125rem;
+  letter-spacing: 0.07em;
 }
 .living-atlas .campaign-conversation-log {
   flex: 1 1 0;
@@ -332,7 +332,7 @@
 }
 .living-atlas .conversation-exchange strong {
   color: var(--atlas-brass);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .living-atlas .conversation-exchange.dm p {
   font-family: Georgia, serif;
@@ -343,7 +343,7 @@
   max-height: 32%;
   overflow: auto;
   overscroll-behavior: contain;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .atlas-activity:empty {
   display: none;
@@ -366,7 +366,7 @@
   padding: 0.4rem 1rem;
 }
 .atlas-turn-tools button {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .atlas-composer {
   flex-shrink: 0;
@@ -388,7 +388,7 @@
   display: grid;
   gap: 0.3rem;
   min-width: 0;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .living-atlas .adventure-composer > label:first-child {
   grid-column: 1 / -1;
@@ -415,7 +415,7 @@
 .living-atlas .adventure-composer-status {
   grid-column: 1 / -1;
   margin: 0;
-  font-size: 0.65rem;
+  font-size: 0.8125rem;
   line-height: 1.35;
   height: 4.05em;
   overflow: auto;
@@ -626,7 +626,7 @@
     serif;
 }
 .atlas-domain-heading .eyebrow {
-  font-size: 0.6rem;
+  font-size: 0.8125rem;
   color: var(--atlas-brass);
 }
 .atlas-actor-sections,
@@ -718,14 +718,14 @@
     gap: 0.6rem;
   }
   .atlas-kicker {
-    font-size: 0.55rem;
+    font-size: 0.8125rem;
   }
   .atlas-title h1 {
     font-size: 1.15rem;
   }
   .atlas-session {
     max-width: 7rem;
-    font-size: 0.6rem;
+    font-size: 0.8125rem;
   }
   .atlas-exit {
     font-size: 0.7rem !important;
@@ -734,7 +734,7 @@
     padding-inline: 0.4rem;
   }
   .atlas-tools button {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
   .atlas-table {
     grid-template-columns: minmax(0, 1fr);
@@ -754,13 +754,13 @@
   }
   .atlas-map-scroll summary {
     padding: 0.25rem 0;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
   .atlas-map-scroll .campaign-route-map-header h2 {
     font-size: 1rem;
   }
   .atlas-map-scroll .campaign-map-workspace .route-map-note {
-    font-size: 0.65rem;
+    font-size: 0.8125rem;
   }
   .atlas-map-scroll .route-map-canvas {
     max-height: 190px;
@@ -790,7 +790,7 @@
     max-height: 70px;
   }
   .living-atlas .adventure-composer > label:first-child {
-    font-size: 0.65rem;
+    font-size: 0.8125rem;
   }
   .atlas-drawer-heading {
     padding: 0.5rem 0.75rem;

@@ -12,10 +12,10 @@
 }
 .conversation-kind {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.8125rem;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  opacity: 0.85;
+  color: var(--muted);
 }
 .text-action {
   border-left: 3px solid var(--info);

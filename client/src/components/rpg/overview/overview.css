@@ -34,8 +34,8 @@
 }
 .campaign-entry .entry-kicker {
   text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.72rem;
+  letter-spacing: 0.07em;
+  font-size: 0.8125rem;
   color: var(--gold);
 }
 .campaign-entry .entry-next {
@@ -66,7 +66,7 @@
 }
 .campaign-entry dt {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.875rem;
 }
 .campaign-entry dd {
   margin: 5px 0 0;
@@ -97,7 +97,7 @@
   border-radius: 50%;
   color: var(--gold);
   font:
-    0.78rem Georgia,
+    0.8125rem Georgia,
     serif;
 }
 .campaign-entry .entry-steps strong {
@@ -105,7 +105,7 @@
   font-weight: 500;
 }
 .campaign-entry .entry-steps p {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   margin: 5px 0 0;
 }
 .campaign-entry .entry-grid {
@@ -205,9 +205,9 @@
 .campaign-entry .entry-room-label {
   margin: 0;
   color: var(--eyebrow);
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.07em;
 }
 .campaign-entry .entry-room-party {
   margin: 0 0 20px;
@@ -243,7 +243,7 @@
   font-size: 0.86rem;
 }
 .campaign-entry .entry-note {
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   max-width: 760px;
   overflow-wrap: anywhere;
 }

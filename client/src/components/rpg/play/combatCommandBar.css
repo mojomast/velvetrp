@@ -35,7 +35,7 @@
 .combat-command-notice {
   flex-basis: 100%;
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 /* The play screen's one line: what round it is, whose turn, and what can be done about it. */

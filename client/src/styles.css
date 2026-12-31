@@ -75,11 +75,11 @@ body {
   margin: 0 0 7px;
   color: var(--eyebrow);
   font:
-    600 10px/1 ui-monospace,
+    600 13px/1 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.07em;
 }
 .button-row,
 .item-actions {
@@ -125,7 +125,7 @@ body {
 }
 .campaign-create label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .campaign-create input {
@@ -169,11 +169,11 @@ body {
 }
 .campaign-card dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .campaign-card dd {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   text-align: right;
 }
 .campaign-open {
@@ -195,7 +195,7 @@ body {
   color: var(--warn);
   text-transform: uppercase;
   font:
-    800 10px/1.2 ui-monospace,
+    800 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -222,7 +222,7 @@ body {
   color: var(--eyebrow);
   text-transform: uppercase;
   font:
-    700 9px/1.2 ui-monospace,
+    700 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -258,7 +258,7 @@ body {
   border-radius: 999px;
   text-align: center;
   font:
-    800 11px/1 ui-monospace,
+    800 13px/1 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -288,7 +288,7 @@ body {
   border-radius: 5px;
   text-transform: uppercase;
   font:
-    800 9px/1 ui-monospace,
+    800 13px/1 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -299,7 +299,7 @@ body {
 }
 .campaign-readiness li p {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.45;
 }
 .campaign-readiness li.is-ready {
@@ -362,7 +362,7 @@ body {
 }
 .campaign-rename label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .campaign-rename input {
@@ -393,7 +393,7 @@ body {
 }
 .campaign-detail-list dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .campaign-detail-list dd {
@@ -573,7 +573,7 @@ body {
 }
 .workspace-identity span {
   font:
-    600 10px/1.2 ui-monospace,
+    600 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -634,7 +634,7 @@ body {
 }
 .workspace-section span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .workspace-page bdi {
   overflow-wrap: anywhere;
@@ -652,7 +652,7 @@ body {
 }
 .workspace-command-bar span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .actor-sheet-shell {
   width: min(1180px, 100%);
@@ -699,7 +699,7 @@ body {
 }
 .actor-help {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .actor-stat-grid {
   display: grid;
@@ -715,7 +715,7 @@ body {
 }
 .actor-stat-grid dt {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .actor-stat-grid dd {
   margin: 5px 0 0;
@@ -762,7 +762,7 @@ body {
 .compact-server-list span,
 .shop-stock span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .resource-trackers progress {
@@ -809,7 +809,7 @@ body {
   display: grid;
   gap: 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .compact-number input {
   width: 92px;
@@ -1023,7 +1023,7 @@ body {
 }
 .identifier-list span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .campaign-page button {
   min-height: 44px;
@@ -1210,7 +1210,7 @@ body {
   border-radius: 999px;
   color: var(--accent);
   font:
-    600 10px/1 ui-monospace,
+    600 13px/1 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -1435,7 +1435,7 @@ body {
 }
 .validation-counts dt {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .validation-counts dd {
@@ -1495,7 +1495,7 @@ body {
 .locked-value {
   margin: 14px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .definition-editor {
@@ -1519,7 +1519,7 @@ body {
 }
 .definition-kind h4 span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .definition-kind-heading {
   display: flex;
@@ -1539,13 +1539,13 @@ body {
   display: grid;
   gap: 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .definition-json textarea {
   width: 100%;
   min-height: 180px;
   font:
-    12px/1.5 ui-monospace,
+    13px/1.5 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -1658,7 +1658,7 @@ body {
 }
 .version-option code {
   color: var(--eyebrow);
-  font-size: 10px;
+  font-size: 13px;
 }
 .pin-review {
   display: grid;
@@ -1760,7 +1760,7 @@ body {
 }
 .sealed-definition-kind h3 span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .sealed-definition-kind ul {
   display: grid;
@@ -1783,7 +1783,7 @@ body {
 }
 .sealed-definition-kind code {
   color: var(--eyebrow);
-  font-size: 10px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .publication-review {
@@ -1933,7 +1933,7 @@ body {
 .attribute-score-review span {
   color: var(--muted);
   text-transform: capitalize;
-  font-size: 12px;
+  font-size: 14px;
 }
 .attribute-score-review strong {
   font-size: 24px;
@@ -2027,7 +2027,7 @@ body {
 .derived-stat-grid dt,
 .progression-summary dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .derived-stat-grid dd,
 .progression-summary dd {
@@ -2137,7 +2137,7 @@ body {
 }
 .campaign-pack-inspection section h4 span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .campaign-pack-inspection ul {
   display: grid;
@@ -2180,7 +2180,7 @@ body {
   max-width: 100%;
   overflow-wrap: anywhere;
   color: var(--accent);
-  font-size: 11px;
+  font-size: 13px;
 }
 .starter-warning {
   margin: 0;
@@ -2189,7 +2189,7 @@ body {
   border-radius: 9px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 .starter-identities,
@@ -2213,7 +2213,7 @@ body {
 .starter-definitions span {
   color: var(--eyebrow);
   font:
-    600 10px/1.2 ui-monospace,
+    600 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -2229,12 +2229,12 @@ body {
 .starter-definitions p {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 .starter-identities code {
   overflow-wrap: anywhere;
-  font-size: 10px;
+  font-size: 13px;
 }
 .starter-confirm {
   padding: 12px;
@@ -2258,7 +2258,7 @@ body {
   border-radius: 9px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 .configured-readonly strong {
   color: var(--text);
@@ -2306,7 +2306,7 @@ body {
   margin-bottom: 7px;
   color: var(--eyebrow);
   font:
-    600 10px/1.2 ui-monospace,
+    600 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -2326,7 +2326,7 @@ body {
 }
 .starter-character-metadata code {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
 }
 .persona-options {
   display: grid;
@@ -2432,7 +2432,7 @@ body {
 }
 .dice-field label {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .dice-form select,
@@ -2443,7 +2443,7 @@ body {
 .dice-help {
   grid-column: 1 / -1;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -2489,7 +2489,7 @@ body {
 }
 .dice-roll-heading time {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   text-align: right;
 }
 .dice-history dl {
@@ -2504,7 +2504,7 @@ body {
 }
 .dice-history dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .dice-history dd {
   display: flex;
@@ -2517,7 +2517,7 @@ body {
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .section-heading-row {
   display: flex;
@@ -2536,7 +2536,7 @@ body {
   border-radius: 999px;
   color: var(--muted);
   text-align: center;
-  font-size: 11px;
+  font-size: 14px;
 }
 .character-grid {
   display: grid;
@@ -2579,7 +2579,7 @@ body {
 .provider-card small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .avatar {
   display: grid;
@@ -2594,7 +2594,7 @@ body {
 }
 .primary-radio {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
   white-space: nowrap;
 }
 .primary-radio input {
@@ -2604,7 +2604,7 @@ body {
   min-height: 34px;
   margin: 12px 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2613,7 +2613,7 @@ body {
 }
 .small {
   padding: 6px 9px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .danger.subtle {
   background: transparent;
@@ -2684,7 +2684,7 @@ body {
   margin-top: 16px;
   padding: 12px 2px 0;
   border-top: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 13px;
 }
 .provider-dot {
   width: 8px;
@@ -2695,13 +2695,13 @@ body {
 }
 .meta-text {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .empty-state {
   margin: 20px 0;
   color: var(--muted);
   text-align: center;
-  font-size: 13px;
+  font-size: 14px;
 }
 .empty-state.large {
   padding: 45px 10px;
@@ -2778,7 +2778,7 @@ body {
   padding: 3px 7px;
   border-radius: 999px;
   font:
-    600 9px/1.2 ui-monospace,
+    600 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -2828,7 +2828,7 @@ body {
 .scope-picker legend {
   padding: 0 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .scope-picker legend span {
   color: var(--muted);
@@ -2839,7 +2839,7 @@ body {
   border: 0;
   background: transparent;
   color: var(--eyebrow);
-  font-size: 12px;
+  font-size: 13px;
 }
 .closed-banner {
   margin: 12px 0 0;
@@ -2848,7 +2848,7 @@ body {
   border-radius: 8px;
   color: var(--bad);
   background: var(--bad-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 .speaker-controls {
   display: flex;
@@ -2876,13 +2876,13 @@ body {
   border-radius: 8px;
   background: var(--warn-soft);
   color: var(--warn);
-  font-size: 12px;
+  font-size: 13px;
 }
 .room-cost {
   margin: 6px 0 0;
   color: var(--muted);
   font:
-    10px/1.4 ui-monospace,
+    14px/1.4 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -2904,7 +2904,7 @@ body {
   padding: 10px 12px;
   background: var(--surface-1);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 .context-basket > summary span {
@@ -2947,7 +2947,7 @@ body {
   cursor: pointer;
   padding: 10px 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 .usage-dashboard > summary span {
@@ -2994,14 +2994,14 @@ body {
 }
 .usage-breakdowns h3 {
   margin: 0 0 7px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .usage-breakdowns p {
   display: flex;
   justify-content: space-between;
   gap: 10px;
   margin: 5px 0;
-  font-size: 11px;
+  font-size: 13px;
 }
 .usage-breakdowns p span {
   overflow: hidden;
@@ -3067,7 +3067,7 @@ body {
   margin: 0 0 7px;
   color: var(--eyebrow);
   font:
-    600 10px/1.2 ui-monospace,
+    600 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -3077,7 +3077,7 @@ body {
 .context-grid p {
   margin: 4px 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -3110,7 +3110,7 @@ body {
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .form {
@@ -3123,7 +3123,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -3135,7 +3135,7 @@ body {
 input,
 select,
 textarea {
-  background: var(--surface-2);
+  background: var(--well);
   border: 1px solid var(--control-border);
   border-radius: 8px;
   color: var(--text);
@@ -3147,7 +3147,7 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -1px;
 }
 
@@ -3177,6 +3177,47 @@ textarea {
   accent-color: var(--accent);
 }
 
+/* The app's own ground: the browser's grey belongs to no theme. */
+button,
+::file-selector-button {
+  color: var(--text);
+  background: var(--surface-2);
+}
+button:not([class]) {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--line), var(--line-strong) 45%);
+}
+button:not([class]):hover:not(:disabled),
+::file-selector-button:hover {
+  background: var(--surface-3);
+}
+::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font: inherit;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+small,
+code {
+  font-size: max(0.875em, 13px);
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+/* Focus goes to a heading so that a new page is read out; it is nothing to press, so it needs no ring. */
+:is(h1, h2, h3)[tabindex="-1"]:focus-visible {
+  outline: 0;
+}
+
 button {
   border: none;
   border-radius: 8px;
@@ -3200,6 +3241,13 @@ button:disabled {
 .primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
+/* A lamp that is out, not a dirty one. */
+.primary.primary:disabled,
+.danger.danger:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--surface-3);
+}
 
 .danger {
   background: var(--danger);
@@ -3212,8 +3260,8 @@ button:disabled {
 
 .ghost {
   background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
+  border: 1px solid color-mix(in oklab, var(--line), var(--line-strong) 45%);
+  color: var(--text);
 }
 
 .ghost:hover:not(:disabled) {
@@ -3251,7 +3299,7 @@ button:disabled {
   content: "VELVET // ";
   color: var(--muted);
   font:
-    500 10px/1 ui-monospace,
+    500 14px/1 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -3261,7 +3309,7 @@ button:disabled {
 
 .chat-meta {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -3298,7 +3346,7 @@ button:disabled {
   display: block;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
 }
 
 .runtime-settings {
@@ -3314,7 +3362,7 @@ button:disabled {
   border-top: 1px solid var(--border);
   color: var(--muted);
   font:
-    600 11px/1.4 ui-monospace,
+    600 14px/1.4 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -3678,7 +3726,7 @@ button:disabled {
 }
 
 .swipe-position {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
 }
 
@@ -3703,12 +3751,12 @@ button:disabled {
   max-width: 92%;
   background: var(--surface-2);
   border-color: var(--line);
-  border-left: 3px solid oklch(from var(--hero-1) l c var(--speaker-hue, 300));
+  border-left: 3px solid oklch(from var(--speaker) l c var(--speaker-hue, 300));
   border-radius: 4px 12px 12px 4px;
 }
 
 .message-character .message-role {
-  color: oklch(from var(--hero-1) l c var(--speaker-hue, 300));
+  color: oklch(from var(--speaker) l c var(--speaker-hue, 300));
 }
 
 .room-thinking {
@@ -3799,7 +3847,7 @@ button:disabled {
 .settings-group > summary span {
   float: right;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 400;
 }
 .prompt-studio,
@@ -3825,7 +3873,7 @@ button:disabled {
   border-radius: 5px;
   background: var(--surface-2);
   color: var(--accent);
-  font-size: 10px;
+  font-size: 13px;
 }
 .prompt-settings textarea {
   resize: vertical;
@@ -3902,7 +3950,7 @@ button:disabled {
 
 .message-role {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 11px;
+  font-size: 14px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -4053,7 +4101,7 @@ button:disabled {
 .combat-round span,
 .combat-round small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .combat-round strong {
   font-size: 28px;
@@ -4080,14 +4128,14 @@ button:disabled {
   display: grid;
   gap: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .combat-binding p {
   grid-column: 1/-1;
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 .combat-layout {
@@ -4129,7 +4177,7 @@ button:disabled {
 .combat-panel-heading > span,
 .legal-action-heading > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .initiative-rail {
   position: sticky;
@@ -4187,7 +4235,7 @@ button:disabled {
 .initiative-copy small,
 .initiative-hp small {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
 }
 .initiative-hp {
   text-align: right;
@@ -4308,7 +4356,7 @@ button:disabled {
 }
 .power-slot-list dt {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .power-slot-list dd {
   margin: 4px 0 0;
@@ -4335,7 +4383,7 @@ button:disabled {
 .combat-log span,
 .combat-log time {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .power-list dl {
   margin: 10px 0 0;
@@ -4360,7 +4408,7 @@ button:disabled {
 .combat-effect-list p {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.45;
 }
 .concentration-binding {
@@ -4385,7 +4433,7 @@ button:disabled {
 }
 .combat-authority-note {
   margin-bottom: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .combat-inline-error {
   display: grid;
@@ -4458,7 +4506,7 @@ button:disabled {
   border: 1px solid currentColor;
   border-radius: 999px;
   color: var(--warn);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   text-transform: uppercase;
 }
@@ -4570,7 +4618,7 @@ button:disabled {
 }
 .encounter-lifecycle-list span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .encounter-lifecycle .combat-lock {
   margin-top: 10px;
@@ -4594,7 +4642,7 @@ button:disabled {
   display: grid;
   gap: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 .encounter-setup fieldset {
@@ -4782,7 +4830,7 @@ button:disabled {
 }
 .location-tree button span {
   color: var(--accent);
-  font-size: 11px;
+  font-size: 13px;
   text-transform: uppercase;
 }
 .location-tree button small {
@@ -4828,7 +4876,7 @@ button:disabled {
   display: grid;
   gap: 6px;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 .field-help {
@@ -5105,7 +5153,7 @@ button:disabled {
   background: var(--accent-soft);
   text-transform: uppercase;
   font:
-    700 10px/1.2 ui-monospace,
+    700 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -5245,7 +5293,7 @@ button:disabled {
   font-size: 16px;
 }
 .campaign-context-drawer h3 {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--accent);
 }
 .campaign-context-drawer p {
@@ -5310,7 +5358,7 @@ button:disabled {
 }
 .campaign-quick-panel > header > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .campaign-quick-panel section {
   display: grid;
@@ -5334,7 +5382,7 @@ button:disabled {
   border-radius: 999px;
   text-align: center;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
 }
 .quick-party-list,
 .quick-resource-list,
@@ -5368,7 +5416,7 @@ button:disabled {
 .quick-more,
 .quick-empty {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .quick-resource-list li {
   display: grid;
@@ -5378,7 +5426,7 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .quick-resource-list progress {
   width: 100%;
@@ -5400,7 +5448,7 @@ button:disabled {
 .quick-panel-note {
   color: var(--muted);
   background: transparent;
-  font-size: 11px;
+  font-size: 14px;
 }
 .play-prerequisite {
   display: grid;
@@ -5522,7 +5570,7 @@ button:disabled {
   gap: 5px;
   min-width: 0;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 .campaign-cast-actions select,
@@ -5624,10 +5672,10 @@ button:disabled {
 }
 .mechanic-receipts-compact > h2 {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  opacity: 0.72;
+  color: var(--muted);
 }
 .mechanic-receipt-line {
   margin: 0;
@@ -5653,7 +5701,7 @@ button:disabled {
   color: var(--warn);
   text-transform: uppercase;
   font:
-    800 10px/1.2 ui-monospace,
+    800 13px/1.2 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -5733,7 +5781,7 @@ button:disabled {
   display: block;
   margin-top: 8px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 14px;
 }
 .conversation-exchange.declaration {
   justify-self: end;
@@ -5749,7 +5797,6 @@ button:disabled {
   max-width: 100%;
   margin-top: 7px;
   background: var(--surface-2);
-  opacity: 0.86;
 }
 .legacy-campaign-history {
   padding: 13px;
@@ -5759,7 +5806,7 @@ button:disabled {
 .legacy-campaign-history > p {
   margin: 5px 0 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .live-agent-status,
 .live-narration-placeholder {
@@ -5774,7 +5821,7 @@ button:disabled {
   padding: 7px 9px;
   border-left: 3px solid var(--accent);
   background: var(--surface-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .conversation-choices {
   display: flex;
@@ -5800,7 +5847,7 @@ button:disabled {
   margin: 0 0 4px;
 }
 .route-map-note {
-  font-size: 11px;
+  font-size: 13px;
 }
 .route-map-canvas {
   display: block;
@@ -5818,7 +5865,7 @@ button:disabled {
   color: var(--good);
 }
 .route-map-canvas text {
-  font-size: 12px;
+  font-size: 13px;
 }
 .route-map-destinations ul {
   margin-top: 6px !important;
@@ -5848,7 +5895,7 @@ button:disabled {
   display: grid;
   gap: 6px;
   color: var(--text);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
 }
 .adventure-composer textarea {
@@ -5858,7 +5905,7 @@ button:disabled {
   grid-column: 1/-1;
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .campaign-play-page button,
 .campaign-play-page input,
@@ -6272,7 +6319,7 @@ section.tactical-map-panel {
 }
 .tactical-map-panel > header span {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
 }
 .tactical-map-panel button {
   min-height: 44px;
@@ -6308,6 +6355,10 @@ section.tactical-map-panel {
   outline: 2px solid var(--border);
   background: var(--board);
   box-shadow: none;
+}
+/* The simple drawing has one set of paints, so on a dark page the whole board is turned down. */
+:root[data-theme="dark"]:not([data-contrast]) .tactical-map-canvas[data-renderer="canvas2d"] {
+  filter: brightness(0.74) saturate(0.88);
 }
 .tactical-map-canvas {
   display: block;
@@ -6350,7 +6401,7 @@ section.tactical-map-panel {
 .tactical-map-panel table {
   width: 100%;
   margin-top: 0.65rem;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   border-collapse: collapse;
 }
 .tactical-map-panel th,
@@ -6444,7 +6495,7 @@ section.tactical-map-panel {
   color: var(--text);
   text-align: left;
   font-weight: 800;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.07em;
 }
 .control-brand small {
   display: block;
@@ -6482,7 +6533,7 @@ section.tactical-map-panel {
 .control-kicker {
   color: var(--muted);
   font:
-    600 10px/1.5 ui-monospace,
+    600 14px/1.5 ui-monospace,
     monospace;
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -6493,7 +6544,7 @@ section.tactical-map-panel {
   border: 1px solid var(--control-border);
   border-radius: 4px;
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
 }
 .control-nav {
   display: grid;
@@ -6517,13 +6568,13 @@ section.tactical-map-panel {
   display: block;
   margin-top: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 400;
 }
 .control-nav-index {
   color: var(--muted);
   font:
-    10px ui-monospace,
+    14px ui-monospace,
     monospace;
 }
 .control-nav button:hover:not(:disabled) {
@@ -6541,13 +6592,13 @@ section.tactical-map-panel {
 }
 .control-rail-note p {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
 }
 .control-rail-note > small {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .control-stage,
@@ -6580,7 +6631,7 @@ section.tactical-map-panel {
 .control-toolbar > span {
   color: var(--muted);
   font:
-    11px/1.5 ui-monospace,
+    14px/1.5 ui-monospace,
     monospace;
 }
 .control-toolbar nav {
@@ -6594,7 +6645,7 @@ section.tactical-map-panel {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: 11px;
+  font-size: 13px;
 }
 .control-toolbar button[aria-current="page"] {
   border-color: var(--focus);
@@ -6660,7 +6711,7 @@ section.tactical-map-panel {
 .campaign-launch-intro > p:last-child {
   margin: 4px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.8;
 }
 .campaign-launch-actions {
@@ -6685,7 +6736,7 @@ section.tactical-map-panel {
   flex: 1;
   margin: 12px 0 20px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
 }
 .campaign-launch-actions button {
@@ -6695,7 +6746,7 @@ section.tactical-map-panel {
 .campaign-launch-actions small {
   margin-top: 12px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .campaign-launch-actions .campaign-create-entry {
@@ -6703,7 +6754,7 @@ section.tactical-map-panel {
 }
 .campaign-section-help {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.7;
 }
 .control-workspace [tabindex="-1"] {
@@ -6722,6 +6773,8 @@ section.tactical-map-panel {
 }
 .control-skip:focus {
   transform: none;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 @media (max-width: 1100px) {
   .control-plane {
@@ -6794,7 +6847,7 @@ section.tactical-map-panel {
     width: auto;
     min-height: 44px;
     padding: 10px 12px;
-    font-size: 12px;
+    font-size: 13px;
   }
   .control-toolbar {
     padding: 12px;

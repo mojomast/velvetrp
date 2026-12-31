@@ -14,7 +14,7 @@
   align-items: center;
 }
 .guided-generation button[aria-pressed="true"] {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .campaign-brief-review pre {

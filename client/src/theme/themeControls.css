@@ -229,8 +229,8 @@
 }
 
 /* In the bar of the play screen. A phone has no room there: Table tools, Display has every choice. */
-.table-header .theme-button {
-  border-radius: 8px;
+.table-header .theme-button svg {
+  display: block;
 }
 @media (max-width: 760px) {
   .table-header .theme-button {

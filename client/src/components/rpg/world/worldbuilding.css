@@ -8,7 +8,7 @@
   max-width: 78ch;
 }
 .worldbuilding-context [aria-current="page"] {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .worldbuilding-details {
