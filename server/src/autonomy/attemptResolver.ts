@@ -502,7 +502,7 @@ function sceneMessages(input: {
   /** The planner already carries the safety agreement as well. */
   safetyPolicy?: unknown;
 }): CompletionMessage[] {
-  const known = new Set(input.publicState.facts.map((fact) => canonicalAgentJson(fact)));
+  const known = new Set(input.publicState.facts.map((fact) => canonicalAgentJson(fact as never)));
   // Secret clocks keep their ids, so the ruling can advance them, but only under the private label.
   const secretClocks = input.context.activeClocks.filter((clock) => clock.visibility === "gm");
   // Hidden NPCs keep their ids for effects, but only under the private label.
@@ -526,7 +526,7 @@ function sceneMessages(input: {
     {
       role: "user",
       content: `PRIVATE GAME MASTER FACTS (never reveal in summary or reason)\n${canonicalAgentJson({
-        facts: input.gmState.facts.filter((fact) => !known.has(canonicalAgentJson(fact))),
+        facts: input.gmState.facts.filter((fact) => !known.has(canonicalAgentJson(fact as never))),
         clocks: input.gmState.clocks,
         secretClocks,
         hiddenPresentNpcs,

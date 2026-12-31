@@ -74,7 +74,9 @@ import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
 import { WorldStatePanel } from "./WorldStatePanel";
 import { useDayTime } from "./DayTime";
 import { TableComposer } from "./TableComposer";
-import { TableCompanion } from "./TableCompanion";
+import { TablePanel } from "./TablePanel";
+import { TablePhoneStrip } from "./TablePhoneStrip";
+import { putPick, type PanelPick } from "./panelWords";
 import { TableNotice, useLasting, type TableNoticeItem } from "./TableNotice";
 import { heroHues, HeroHuesContext } from "./heroColors";
 import { inPlayerWords, tableStatus } from "./playWords";
@@ -2258,8 +2260,8 @@ export function CampaignPlayPage({
               />
             )}
             <p>
-              Known locations, present cast, objectives, and published lore. Review direct party travel in Travel; use
-              Character for inventory and advancement.
+              Places, people, aims and anything you have been handed. Plan a journey under Travel; your belongings and
+              your next level are reached from Character.
             </p>
             <div className="atlas-character-actions">
               <button type="button" onClick={() => openTool("travel")}>
@@ -2594,6 +2596,58 @@ export function CampaignPlayPage({
       setTableView("map");
       requestAnimationFrame(() => document.getElementById("table-map")?.focus());
     };
+    // A pressed person goes into the sentence by name; nothing is sent.
+    const onPick = selectedActorId
+      ? ({ label }: PanelPick) => {
+          const input = composerRef.current;
+          const next = putPick(declaration, label, input?.selectionStart, input?.selectionEnd);
+          setDeclaration(next.text);
+          setTableView("story");
+          requestAnimationFrame(() => {
+            composerRef.current?.focus();
+            composerRef.current?.setSelectionRange(next.caret, next.caret);
+          });
+        }
+      : undefined;
+    /** The side panel; in the phone's sheet, whatever leaves the sheet closes it first. */
+    const panel = (leave: () => void = () => {}) => (
+      <TablePanel
+        view={tableData}
+        character={
+          selectedActorId
+            ? {
+                actorId: selectedActorId,
+                getSheet: api.getActorGameplaySheet,
+                refreshKey: reconciliationRevision + liveRefreshRevision,
+                selectedKeys: new Set(sheetContext.map((entry) => sheetReferenceKey(entry.reference))),
+                onReference: toggleSheetReference,
+                canReference: referenceReady,
+                onOpenSheet: () => {
+                  leave();
+                  openTool("character");
+                },
+              }
+            : null
+        }
+        onPick={
+          onPick &&
+          ((reference) => {
+            leave();
+            onPick(reference);
+          })
+        }
+        description={tableData?.scene?.description ?? activeScene?.description}
+        illustration={sceneImageNode}
+        onMap={() => {
+          leave();
+          showMap();
+        }}
+        onHelp={() => {
+          leave();
+          openTool("help");
+        }}
+      />
+    );
     return (
       <HeroHuesContext.Provider value={heroHues(actorNames.keys())}>
         <AdventureTable
@@ -2640,15 +2694,8 @@ export function CampaignPlayPage({
               inputRef={composerRef}
             />
           }
-          companion={
-            <TableCompanion
-              description={tableData?.scene?.description ?? activeScene?.description}
-              illustration={sceneImageNode}
-              character={quickNode}
-              onMap={showMap}
-              onHelp={() => openTool("help")}
-            />
-          }
+          companion={panel()}
+          phoneStrip={tableData ? <TablePhoneStrip view={tableData} panel={panel} /> : null}
           tableControls={
             <>
               {dmNoticeNode}
