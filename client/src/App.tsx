@@ -123,6 +123,7 @@ import {
   getCampaignWorldState,
   getTableView,
   getStorySoFar,
+  getStoryReplay,
   generateSceneImage,
   getSceneImageGallery,
   getSceneImageJob,
@@ -355,6 +356,7 @@ const campaignPlayApi: CampaignPlayApi = {
   getCampaignWorldState,
   getTableView,
   getStorySoFar,
+  getStoryReplay,
   campaignRewind: {
     getAdministration: getCampaignAdministration,
     listTimelines: listCampaignTimelines,

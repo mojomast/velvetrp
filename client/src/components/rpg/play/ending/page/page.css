@@ -1,0 +1,619 @@
+/* The saved replay. Colours are the app's own (theme/tokens.css is put in front of this file). */
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  --edge: max(20px, calc((100vw - 1180px) / 2));
+  transition: --scene-tint 1.6s;
+}
+body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--paper);
+  color: var(--text);
+  font:
+    400 16px/1.5 system-ui,
+    sans-serif;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+blockquote {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1,
+h2 {
+  font-family: Georgia, serif;
+  font-weight: 400;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+button {
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.stage {
+  position: relative;
+  height: clamp(270px, 46vh, 440px);
+  overflow: hidden;
+}
+.picture {
+  position: absolute;
+  inset: 0;
+  transition: background 1.6s;
+  mask-image: linear-gradient(#000 calc(100% - 70px), transparent);
+}
+.picture canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 57% 50%;
+}
+.words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 26px var(--edge) 58px;
+  color: var(--on-picture);
+  background:
+    linear-gradient(color-mix(in srgb, var(--shade) 62%, transparent), transparent 46%),
+    radial-gradient(
+      520px 170px at var(--edge) calc(100% - 60px),
+      color-mix(in srgb, var(--shade) 72%, transparent),
+      transparent
+    );
+  mask-image: linear-gradient(#000 calc(100% - 70px), #000 calc(100% - 30px), transparent);
+  text-shadow: 0 1px 10px var(--shade);
+}
+.words h1 {
+  max-width: 32ch;
+  font-size: clamp(27px, 4vw, 46px);
+}
+.words p {
+  margin-top: 4px;
+  font-size: 15px;
+}
+.words .scene-name h2 {
+  font-size: clamp(24px, 2.6vw, 32px);
+}
+.words .scene-name p {
+  margin-top: 0;
+  font-size: 16px;
+}
+
+.road {
+  position: relative;
+  padding-inline: var(--edge);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.road-track {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  padding-top: 34px;
+}
+.road ol {
+  display: flex;
+  justify-content: space-between;
+}
+.road li {
+  position: relative;
+  flex: 1 0 auto;
+  padding: 16px 16px 6px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  white-space: nowrap;
+}
+.road li::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  right: 0;
+  border-top: 2px dotted var(--line-strong);
+}
+.road li:first-child::before {
+  left: 50%;
+}
+.road li:last-child::before {
+  right: 50%;
+}
+.road li i {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--paper);
+}
+.road li[data-here] {
+  color: var(--text);
+  font-weight: 600;
+}
+.road li[data-here] i {
+  border-color: var(--gold);
+  background: var(--gold);
+}
+.token {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--hero);
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--surface-1), var(--hero) 24%);
+  color: var(--hero);
+  font:
+    700 15px/1 Georgia,
+    serif;
+}
+.road .token {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition: transform 1.2s cubic-bezier(0.5, 0, 0.2, 1);
+}
+
+.chapters {
+  display: flex;
+  gap: 4px;
+  padding: 10px var(--edge) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chapters button {
+  flex: none;
+  padding: 0 14px;
+  border-radius: 22px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.chapters button:hover {
+  background: var(--surface-2);
+}
+.chapters button[aria-current="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 30px clamp(28px, 5vw, 68px);
+  padding: 18px var(--edge) 48px;
+}
+.party {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+.party li {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  transition: box-shadow 0.4s;
+}
+.party li[data-acting] {
+  box-shadow: inset 0 0 0 2px var(--hero);
+}
+.party .token {
+  width: 38px;
+  height: 38px;
+  font-size: 18px;
+}
+.party b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.party small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.health {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.health i {
+  display: block;
+  height: 100%;
+  background: var(--hero);
+  transition: width 0.6s;
+}
+
+.turn {
+  min-height: 420px;
+  outline-offset: 12px;
+}
+.turn h3,
+article h3 {
+  color: var(--hero);
+  font-size: 15px;
+  font-weight: 700;
+}
+.turn blockquote {
+  margin-top: 2px;
+  color: var(--hero);
+  font:
+    400 clamp(21px, 2vw, 26px) / 1.4 Georgia,
+    serif;
+}
+.turn p + p {
+  margin-top: 0.7em;
+}
+.told {
+  max-width: 64ch;
+  margin-top: 20px;
+  color: var(--text-story);
+  font:
+    400 18px/1.68 Georgia,
+    serif;
+}
+.roll {
+  --outcome: var(--good);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+}
+.roll[data-outcome="partial"] {
+  --outcome: var(--warn);
+}
+.roll[data-outcome="failure"] {
+  --outcome: var(--bad);
+}
+.roll svg {
+  flex: none;
+  width: 58px;
+}
+.roll path {
+  fill: light-dark(var(--outcome), color-mix(in oklab, var(--surface-1), var(--outcome) 24%));
+  stroke: var(--outcome);
+  stroke-width: 2;
+}
+.roll text {
+  fill: light-dark(var(--on-status), var(--text));
+  font:
+    400 25px Georgia,
+    serif;
+}
+.roll p {
+  color: var(--muted);
+  font-size: 15px;
+}
+.roll b {
+  display: block;
+  color: var(--outcome);
+  font:
+    400 23px/1.2 Georgia,
+    serif;
+}
+
+aside {
+  display: grid;
+  gap: 28px;
+}
+aside h2,
+.moments h2 {
+  margin-bottom: 10px;
+  font-size: 22px;
+}
+.fight svg {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  background: var(--board);
+}
+.fight rect {
+  fill: color-mix(in oklab, var(--board), var(--on-picture) 24%);
+}
+.fight rect.wall {
+  fill: color-mix(in oklab, var(--board), var(--on-picture) 8%);
+}
+.fight rect.sand {
+  fill: color-mix(in oklab, var(--board), var(--gold) 34%);
+}
+.fight rect.water {
+  fill: color-mix(in oklab, var(--board), var(--info) 48%);
+}
+.fight rect.grass {
+  fill: color-mix(in oklab, var(--board), var(--good) 34%);
+}
+.fight rect.rubble {
+  fill: color-mix(in oklab, var(--board), var(--on-picture) 15%);
+}
+.fight rect.stone {
+  fill: color-mix(in oklab, var(--board), var(--on-picture) 32%);
+}
+.fight rect.door {
+  fill: color-mix(in oklab, var(--board), var(--gold) 72%);
+}
+.fight g {
+  --hero: var(--muted);
+}
+.fight g :is(circle, path) {
+  fill: var(--surface-1);
+  stroke: var(--hero);
+  stroke-width: 2.4;
+}
+.fight g text {
+  fill: var(--hero);
+  font:
+    700 11px Georgia,
+    serif;
+}
+.fight g.foe {
+  --hero: var(--bad);
+}
+.fight li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.fight li b {
+  color: var(--hero, var(--text));
+  font-weight: 600;
+}
+.fight li[data-out] {
+  color: var(--muted);
+}
+aside section ul[tabindex] {
+  max-height: 460px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+aside section ul[tabindex] li {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+aside section ul[tabindex] li[data-new] {
+  color: var(--text);
+}
+aside small,
+.moments small {
+  display: block;
+  color: var(--eyebrow);
+  font-size: 14px;
+}
+
+.moments {
+  padding: 34px var(--edge) 40px;
+  background: var(--surface-2);
+}
+.moments ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  gap: 6px 34px;
+}
+.moments li {
+  padding: 8px 0 10px 16px;
+  border-left: 3px solid var(--hero);
+}
+.moments button {
+  padding: 0;
+  font:
+    400 18px/1.4 Georgia,
+    serif;
+  text-align: start;
+}
+.moments button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+footer {
+  padding: 22px var(--edge) 30px;
+  color: var(--muted);
+}
+footer summary {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+footer article {
+  max-width: 68ch;
+  margin-bottom: 26px;
+  color: var(--text-story);
+  font:
+    400 17px/1.6 Georgia,
+    serif;
+}
+footer article blockquote {
+  margin-bottom: 8px;
+  color: var(--hero);
+}
+footer article h3 {
+  font-family: system-ui, sans-serif;
+}
+
+.player {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  padding: 0 var(--edge) max(8px, env(safe-area-inset-bottom));
+  background: var(--surface-1);
+  box-shadow: 0 -1px 0 var(--line);
+}
+.track {
+  position: relative;
+  height: 32px;
+}
+.marks {
+  position: absolute;
+  inset: 0 9px;
+  pointer-events: none;
+}
+.marks i {
+  position: absolute;
+  top: 4px;
+  left: var(--at);
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.track input {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.buttons button {
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.buttons button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.buttons button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.buttons .play {
+  min-width: 118px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.buttons .play:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.where {
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.space {
+  flex: 1;
+}
+.empty {
+  display: block;
+  padding: 60px 24px;
+}
+
+@media (max-width: 860px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .turn {
+    min-height: 0;
+  }
+  .party {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .party li {
+    grid-template-columns: 30px 1fr;
+    padding: 8px 10px;
+  }
+  .party .token {
+    width: 30px;
+    height: 30px;
+    font-size: 15px;
+  }
+  .party small {
+    display: none;
+  }
+  .party b {
+    font-size: 15px;
+  }
+  .words {
+    padding-top: 18px;
+  }
+  .buttons button {
+    padding: 0 10px;
+  }
+  .buttons .play {
+    min-width: 92px;
+  }
+  .where {
+    margin-left: 4px;
+  }
+  .buttons button:last-child {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .roll[data-fresh] svg {
+    animation: tumble 0.6s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .told[data-fresh],
+  li[data-fresh] {
+    animation: arrive 0.6s ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+@keyframes tumble {
+  from {
+    opacity: 0;
+    transform: rotate(-200deg) scale(0.6);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

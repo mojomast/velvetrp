@@ -26,11 +26,14 @@ export function heroHues(actorIds: Iterable<string>): ReadonlyMap<string, number
 
 export const HeroHuesContext = createContext<ReadonlyMap<string, number>>(new Map());
 
+/** Which of --hero-1 to --hero-8 is this hero's. */
+export function heroNumber(hues: ReadonlyMap<string, number>, identity: string): number {
+  const hue = hues.get(identity);
+  const place = HERO_HUES.findIndex((known) => known === hue);
+  return (place < 0 ? speakerHue(identity) % HERO_HUES.length : place) + 1;
+}
+
 /** Sets `--hero`, the hero's colour for words and lines, in every theme. */
 export function useHeroStyle(identity: string): CSSProperties {
-  const hue = useContext(HeroHuesContext).get(identity);
-  const place = HERO_HUES.findIndex((known) => known === hue);
-  return {
-    "--hero": `var(--hero-${(place < 0 ? speakerHue(identity) % HERO_HUES.length : place) + 1})`,
-  } as CSSProperties;
+  return { "--hero": `var(--hero-${heroNumber(useContext(HeroHuesContext), identity)})` } as CSSProperties;
 }
