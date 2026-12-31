@@ -9,7 +9,12 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
-import { createSessionCookie, getRequestPrincipal, resolveCampaignActorRole } from "../../../http/requestPrincipal.js";
+import {
+  canIssueSessions,
+  createSessionCookie,
+  getRequestPrincipal,
+  resolveCampaignActorRole,
+} from "../../../http/requestPrincipal.js";
 import {
   CampaignInviteConflictError,
   CampaignInviteForbiddenError,
@@ -27,7 +32,7 @@ export interface CampaignInviteLaneRepository {
     campaignId: string,
     input: CampaignInviteCreateRequest,
   ): { inviteId: string; role: string; expiresAt: string; token: string };
-  redeemCampaignInvite(token: string): { principalId: string; role: string };
+  redeemCampaignInvite(token: string, name?: string): { principalId: string; role: string };
   listCampaignMemberships?(principalId: string, campaignId: string): unknown[];
 }
 
@@ -48,6 +53,11 @@ function hasNoQuery(request: FastifyRequest): boolean {
 
 function invalid(request: FastifyRequest, reply: FastifyReply, detail: string) {
   return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", detail);
+}
+
+/** Said before an invite is made or used up, for it could not sign anybody in. */
+function notSetUp(request: FastifyRequest, reply: FastifyReply) {
+  return sendApiProblem(request, reply, 409, "RPG_INVITES_NOT_SET_UP", "This server cannot sign other players in yet");
 }
 
 function requireJson(request: FastifyRequest, reply: FastifyReply) {
@@ -114,6 +124,7 @@ export const campaignInviteHttpRoutes: FastifyPluginAsync<CampaignInviteHttpOpti
         );
         if (role !== "owner" && role !== "gm")
           return sendApiProblem(request, reply, 403, "RPG_FORBIDDEN", "Campaign invite is not permitted");
+        if (!canIssueSessions()) return notSetUp(request, reply);
         const response = campaignInviteCreateResponseSchema.parse(
           repository.createCampaignInvite(principalId, campaignId.data, body.data),
         );
@@ -136,9 +147,10 @@ export const campaignInviteHttpRoutes: FastifyPluginAsync<CampaignInviteHttpOpti
       if (mediaTypeFailure !== null) return mediaTypeFailure;
       const body = campaignInviteRedeemRequestSchema.safeParse(request.body);
       if (!body.success) return invalid(request, reply, "Campaign invite redemption request is invalid");
+      if (!canIssueSessions()) return notSetUp(request, reply);
       try {
         const response = campaignInviteRedeemResponseSchema.parse(
-          options.campaignInviteRepositoryAccessor().redeemCampaignInvite(body.data.token),
+          options.campaignInviteRepositoryAccessor().redeemCampaignInvite(body.data.token, body.data.name),
         );
         reply.header("set-cookie", createSessionCookie(response.principalId));
         return reply.code(200).send(response);

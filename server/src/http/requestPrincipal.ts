@@ -17,6 +17,9 @@ function sessionSecret(): string | null {
   return secret !== undefined && secret.trim() !== "" ? secret : null;
 }
 
+/** Without a secret nobody but the owner can sign in, so an invite would lead nowhere. */
+export const canIssueSessions = (): boolean => sessionSecret() !== null;
+
 function sign(payload: string, secret: string): string {
   return createHmac("sha256", secret).update(payload).digest("base64url");
 }

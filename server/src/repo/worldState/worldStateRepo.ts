@@ -6,6 +6,8 @@ import {
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
   type PlaySheet,
+  type RoomSeats,
+  type TakeSeatRequest,
   type StorySoFar,
   type WorldEffect,
   type WorldStateProjection,
@@ -29,6 +31,8 @@ import { isLawFact, isWantedFact } from "./law.js";
 import { isPlanFact } from "./plans.js";
 import { isFightGoalFact } from "./fightGoals.js";
 import { isCompanionFact, isPrincipleFact, partyCards } from "./companions.js";
+import { playsHere, roomSeats, takeSeatInTransaction } from "./seats.js";
+import { turnPlaces } from "./turnPlaces.js";
 import { playSheet } from "./playSheet.js";
 import { storySoFar } from "./storySoFar.js";
 import { publicNameOf } from "./worldStateNames.js";
@@ -129,6 +133,18 @@ export interface WorldStateRepository extends AttemptRepository {
   getTableView(principalId: string, campaignId: string, sessionId: string, actorId: string): TableView | null;
   /** The sheet to play from, for whoever plays this hero or runs the game; null for everybody else. */
   getPlaySheet(principalId: string, campaignId: string, sessionId: string, actorId: string): PlaySheet | null;
+  /** What this member can play here; null for everybody else. */
+  getRoomSeats(principalId: string, campaignId: string, sessionId: string): RoomSeats | null;
+  /** Gives a player without a hero one that nobody plays, or one they made. */
+  takeRoomSeat(principalId: string, campaignId: string, sessionId: string, input: TakeSeatRequest): { actorId: string };
+  /** Whether this principal plays this hero here themselves. */
+  playsHeroHere(principalId: string, campaignId: string, sessionId: string, actorId: string): boolean;
+  /** Names where a hero was at a moment, for a member; null where players do not know it. */
+  getTurnPlaces(
+    principalId: string,
+    campaignId: string,
+    sessionId: string,
+  ): (actorId: string, at: string) => string | null;
   isNpcAvailable(campaignId: string, npcId: string): boolean;
   recordTurnAttemptRuling(principalId: string, input: RecordTurnAttemptRulingInput): TurnAttempt;
   commitTurnAttempt(
@@ -404,6 +420,25 @@ export function createWorldStateRepository(
       guard();
       // One transaction, so the whole picture is of one moment.
       return db.transaction(() => tableView(db, principalId, campaignId, sessionId, actorId, nowOf(deps)))();
+    },
+    getRoomSeats(principalId, campaignId, sessionId) {
+      guard();
+      return db.transaction(() => roomSeats(db, principalId, campaignId, sessionId))();
+    },
+    takeRoomSeat(principalId, campaignId, sessionId, input) {
+      guard();
+      return db
+        .transaction(() => takeSeatInTransaction(db, principalId, campaignId, sessionId, input, nowOf(deps)))
+        .immediate();
+    },
+    playsHeroHere(principalId, campaignId, sessionId, actorId) {
+      guard();
+      return playsHere(db, principalId, campaignId, sessionId, actorId);
+    },
+    getTurnPlaces(principalId, campaignId, sessionId) {
+      guard();
+      requireMember(principalId, campaignId);
+      return turnPlaces(db, campaignId, sessionId);
     },
     getRoomWorldState(principalId, campaignId, sessionId) {
       guard();

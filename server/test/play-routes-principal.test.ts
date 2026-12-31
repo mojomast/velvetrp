@@ -150,6 +150,7 @@ describe("the routes behind the play screen", () => {
       [MEMBERS, "GET", `${campaign}/world?sessionId=${sessionId}`],
       [MEMBERS, "GET", `${room}/present-cast`],
       [MEMBERS, "GET", `${room}/ready-check`],
+      [MEMBERS, "GET", `${room}/seats`],
       [MEMBERS, "GET", `${images}/gallery?sessionId=${sessionId}`],
       // Anyone at the table may stop the game for safety, or ask for the next scene.
       [MEMBERS, "POST", `${campaign}/safety-action-commands`, { action: "pause", confirmed: true, ...late() }],
@@ -161,6 +162,7 @@ describe("the routes behind the play screen", () => {
       ],
       [MEMBERS, "POST", `/quests/${quest}/commands`, { kind: "abandon", ...late() }],
       // One hero.
+      [[true, false, false, false], "POST", `${room}${actor}/typing`],
       [HERO, "GET", `${room}${actor}/table-view`],
       [HERO, "GET", `${room}${actor}/play-sheet`],
       [HERO, "GET", `${actor}/gameplay-sheet`],

@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
 import { getRequestPrincipal } from "../../../http/requestPrincipal.js";
+import { isTyping } from "../../../http/typing.js";
 import type { WorldRepository } from "../../../repo/worldRepo.js";
 
 const TABLE_VIEW = "/api/rpg/v1/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/table-view";
@@ -40,7 +41,10 @@ export const tableViewHttpRoutes: FastifyPluginAsync<TableViewHttpOptions> = asy
           .getTableView(principalId, campaignId.data, sessionId.data, actorId.data);
         if (!view)
           return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found", { instance });
-        return reply.code(200).send(tableViewSchema.parse(view));
+        const party = view.party.map((hero) =>
+          !hero.you && isTyping(campaignId.data, sessionId.data, hero.actorId) ? { ...hero, typing: true } : hero,
+        );
+        return reply.code(200).send(tableViewSchema.parse({ ...view, party }));
       } catch {
         request.log.error({ operation: "table-view" }, "RPG table view read failed");
         return sendApiProblem(request, reply, 500, "RPG_INTERNAL_ERROR", "The operation could not be completed", {

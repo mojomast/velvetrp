@@ -179,6 +179,7 @@ import { factionHttpRoutes } from "./factionRoutes.js";
 import { npcPresenceHttpRoutes } from "./npcPresenceRoutes.js";
 import { autonomyHttpRoutes, type AutonomyHttpRepository } from "./autonomy.js";
 import { tableViewHttpRoutes, type TableViewHttpRepository } from "./tableView.js";
+import { roomSeatsHttpRoutes, type RoomSeatsHttpRepository } from "./roomSeats.js";
 import { playSheetHttpRoutes, type PlaySheetHttpRepository } from "./playSheet.js";
 import { companionAdministrationHttpRoutes } from "./companionAdministration.js";
 import type { CompanionRepository } from "../../../repo/companionRepo.js";
@@ -280,6 +281,7 @@ export interface CampaignListRepository
     Partial<AutonomyHttpRepository>,
     Partial<TableViewHttpRepository>,
     Partial<PlaySheetHttpRepository>,
+    Partial<RoomSeatsHttpRepository>,
     Partial<
       Pick<
         CompanionRepository,
@@ -924,6 +926,12 @@ function assertTableViewRepository(
   if (typeof repository.getTableView !== "function") throw new UnsupportedCampaignRepositoryError();
 }
 
+function assertRoomSeatsRepository(
+  repository: CampaignListRepository,
+): asserts repository is CampaignListRepository & RoomSeatsHttpRepository {
+  if (typeof repository.getRoomSeats !== "function") throw new UnsupportedCampaignRepositoryError();
+}
+
 function assertPlaySheetRepository(
   repository: CampaignListRepository,
 ): asserts repository is CampaignListRepository & PlaySheetHttpRepository {
@@ -1411,6 +1419,13 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   await app.register(autonomyHttpRoutes, { autonomyRepositoryAccessor });
   await app.register(tableViewHttpRoutes, { tableViewRepositoryAccessor });
   await app.register(playSheetHttpRoutes, { playSheetRepositoryAccessor });
+  await app.register(roomSeatsHttpRoutes, {
+    roomSeatsRepositoryAccessor: () => {
+      const repository = getCampaignRepository();
+      assertRoomSeatsRepository(repository);
+      return repository;
+    },
+  });
   await app.register(companionAdministrationHttpRoutes, { companionRepositoryAccessor });
   await app.register(tacticalMapHttpRoutes, { tacticalMapRepositoryAccessor });
   await app.register(adventureTurnsHttpRoutes, {

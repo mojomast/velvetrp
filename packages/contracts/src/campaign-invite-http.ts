@@ -27,10 +27,12 @@ export const campaignInviteCreateResponseSchema = z
   })
   .strict();
 
-/** Redemption accepts only the bearer token; every other field is rejected. */
+/** Redemption accepts the bearer token and a name to go by; every other field is rejected. */
 export const campaignInviteRedeemRequestSchema = z
   .object({
     token: campaignInviteTokenSchema,
+    /** What the others should call them. */
+    name: z.string().trim().min(1).max(40).optional(),
   })
   .strict();
 
