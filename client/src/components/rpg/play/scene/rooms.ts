@@ -1,4 +1,4 @@
-import { css, type Rgb } from "./math";
+import type { Rgb } from "./math";
 import { penOf, type Canvas, type Pen, type Stage } from "./stage";
 
 /** A lamp, a fire, a window: where it is, how far it reaches, how flat its pool of light lies. */

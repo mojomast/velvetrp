@@ -1,0 +1,89 @@
+.scene-heroes {
+  position: absolute;
+  right: 72px;
+  bottom: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 46%;
+  pointer-events: none;
+}
+.scene-heroes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scene-heroes-here {
+  display: flex;
+  gap: 8px;
+}
+/* On a picture the colours are those of a dark page in both themes. */
+.scene-heroes-here li {
+  color-scheme: dark;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  border: 2px solid var(--hero, #e6e2d8);
+  border-radius: 50%;
+  color: var(--hero, #f1ede2);
+  background: #17151ce6;
+  font:
+    400 16px/1 Georgia,
+    serif;
+}
+/* The shadow that makes a token stand on the ground. */
+.scene-heroes-here li::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: -7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #05060ab3, transparent);
+}
+.scene-heroes-away {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  max-width: 100%;
+}
+.scene-heroes-away li {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #f6f2e8;
+  background: #14151ccc;
+  font-size: 14px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .scene-heroes {
+    right: 58px;
+    bottom: 20px;
+  }
+  .scene-heroes-here {
+    gap: 5px;
+  }
+  .scene-heroes-here li {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
+  /* Too narrow for places by name; the party list tells where everybody is. */
+  .scene-heroes-away {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

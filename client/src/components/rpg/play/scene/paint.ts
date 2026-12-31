@@ -1,5 +1,5 @@
 import type { PlaceLook } from "@velvet/contracts";
-import { grain } from "./light";
+import { grain, mixPaints } from "./light";
 import { forest, mountain, road, ruin, sacred, town, water, works } from "./outdoors";
 import { penOf, setStage, type Canvas, type MakeCanvas, type SceneSpec, type Stage, type Steps } from "./stage";
 import { indoors } from "./indoors";
@@ -26,6 +26,7 @@ export function* paintScene(canvas: Canvas, spec: SceneSpec, makeCanvas: MakeCan
   pen.scale(spec.density, spec.density);
   pen.imageSmoothingQuality = "high";
   const stage = setStage(spec, pen, makeCanvas);
+  mixPaints(makeCanvas);
   yield* LOOKS[spec.look](stage);
   grain(stage);
 }

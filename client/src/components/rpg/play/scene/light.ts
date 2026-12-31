@@ -1,39 +1,83 @@
 import { css, lerp, mix, type Rgb } from "./math";
-import { airColor, type Pen, type Stage } from "./stage";
+import { airColor, penOf, type Canvas, type MakeCanvas, type Pen, type Stage } from "./stage";
 
 export const LAMP: Rgb = [255, 184, 104];
 export const EMBER: Rgb = [255, 122, 52];
 
+const SPOT = 96;
+type Falloff = readonly (readonly [at: number, part: number])[];
+const GLOW: Falloff = [
+  [0, 1],
+  [0.18, 0.58],
+  [0.45, 0.18],
+  [1, 0],
+];
+const PUFF: Falloff = [
+  [0, 1],
+  [0.5, 0.55],
+  [1, 0],
+];
+let spots = new Map<string, Canvas>();
+let makeSpot: MakeCanvas | null = null;
+
+/** Lays out the paints for one picture. */
+export function mixPaints(makeCanvas: MakeCanvas): void {
+  spots = new Map();
+  makeSpot = makeCanvas;
+}
+
+/**
+ * A soft round spot in one colour, made once and stamped at any size. Gradients would do, but browsers roughen each
+ * one with the same dots, and dozens over each other show them as a mesh.
+ */
+function spot(color: Rgb, falloff: Falloff): Canvas {
+  const [r, g, b] = color.map((part) => Math.min(255, Math.round(Math.max(0, part) / 6) * 6)) as [
+    number,
+    number,
+    number,
+  ];
+  const key = `${falloff === GLOW}${r},${g},${b}`;
+  const known = spots.get(key);
+  if (known) return known;
+  const canvas = makeSpot!(SPOT, SPOT);
+  const pen = penOf(canvas);
+  const image = pen.createImageData(SPOT, SPOT);
+  for (let row = 0; row < SPOT; row += 1)
+    for (let column = 0; column < SPOT; column += 1) {
+      const far = Math.hypot(column + 0.5 - SPOT / 2, row + 0.5 - SPOT / 2) / (SPOT / 2);
+      const next = falloff.findIndex(([at]) => at > far);
+      if (next < 1) continue;
+      const [from, high] = falloff[next - 1]!;
+      const [to, low] = falloff[next]!;
+      const i = (row * SPOT + column) * 4;
+      image.data[i] = r;
+      image.data[i + 1] = g;
+      image.data[i + 2] = b;
+      image.data[i + 3] = 255 * lerp(high, low, (far - from) / (to - from));
+    }
+  pen.putImageData(image, 0, 0);
+  spots.set(key, canvas);
+  return canvas;
+}
+
+function stamp(pen: Pen, image: Canvas, x: number, y: number, radius: number, alpha: number, flat: number): void {
+  const before = pen.globalAlpha;
+  pen.globalAlpha = before * Math.min(1, alpha);
+  pen.drawImage(image, x - radius, y - radius * flat, radius * 2, radius * 2 * flat);
+  pen.globalAlpha = before;
+}
+
 /** Light spilling into the air around a lamp, a fire, the sun. */
 export function glow(pen: Pen, x: number, y: number, radius: number, color: Rgb, alpha: number, flat = 1): void {
   if (alpha <= 0.003) return;
-  pen.save();
-  pen.translate(x, y);
-  pen.scale(1, flat);
   pen.globalCompositeOperation = "lighter";
-  const fill = pen.createRadialGradient(0, 0, 0, 0, 0, radius);
-  fill.addColorStop(0, css(color, alpha));
-  fill.addColorStop(0.18, css(color, alpha * 0.58));
-  fill.addColorStop(0.45, css(color, alpha * 0.18));
-  fill.addColorStop(1, css(color, 0));
-  pen.fillStyle = fill;
-  pen.fillRect(-radius, -radius, radius * 2, radius * 2);
-  pen.restore();
+  stamp(pen, spot(color, GLOW), x, y, radius, alpha, flat);
+  pen.globalCompositeOperation = "source-over";
 }
 
 /** One soft patch of mist, shade or smoke. */
 export function puff(pen: Pen, x: number, y: number, radius: number, color: Rgb, alpha: number, flat = 1): void {
-  if (alpha <= 0.003) return;
-  pen.save();
-  pen.translate(x, y);
-  pen.scale(1, flat);
-  const fill = pen.createRadialGradient(0, 0, 0, 0, 0, radius);
-  fill.addColorStop(0, css(color, alpha));
-  fill.addColorStop(0.5, css(color, alpha * 0.55));
-  fill.addColorStop(1, css(color, 0));
-  pen.fillStyle = fill;
-  pen.fillRect(-radius, -radius, radius * 2, radius * 2);
-  pen.restore();
+  if (alpha > 0.003) stamp(pen, spot(color, PUFF), x, y, radius, alpha, flat);
 }
 
 /** The wind blows the same way over the whole picture, and away from the place name. */

@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
-import type { WorldTime } from "@velvet/contracts";
+import { useState } from "react";
+import { SceneHeroes, sceneLabel, type SceneHero } from "./scene/SceneHeroes";
+import { ScenePicture, type SceneView } from "./scene/ScenePicture";
 import "./sceneStrip.css";
 
 const FOLDED_KEY = "velvet.scene-strip-folded.v1";
@@ -12,33 +13,38 @@ function readFolded(): boolean {
   }
 }
 
-/** Where and when the story is, over a picture of the place. Folded away it is one line. */
+/** Where and when the story is, over a picture of the place. Folded away, a slim strip of the same picture is left. */
 export function SceneStrip({
   place,
   time,
-  picture,
+  look,
+  climate,
+  image,
+  heroes = [],
   slim = false,
-}: {
-  place: string | null;
-  time: WorldTime | null;
-  /** Fills the strip behind the words. Without one, the sky alone shows the time of day. */
-  picture?: ReactNode;
+}: SceneView & {
+  /** The party, with the place of each where it is known. */
+  heroes?: readonly SceneHero[];
   /** Shows only the line, whatever the player chose: the map needs the room. */
   slim?: boolean;
 }) {
   const [folded, setFolded] = useState(readFolded);
   const closed = folded || slim;
   return (
-    <section className="scene-strip" aria-label="Where you are" data-phase={time?.phase ?? "none"} data-folded={closed}>
-      {!closed && picture && (
-        <div className="scene-strip-picture" aria-hidden="true">
-          {picture}
+    <section className="scene-strip" aria-label="Where you are" data-folded={closed}>
+      {(place || time) && (
+        <div className="scene-strip-picture">
+          <ScenePicture
+            view={{ place, time, look, climate, image }}
+            label={sceneLabel(place, time?.words ?? null, heroes)}
+          />
         </div>
       )}
       <div className="scene-strip-words">
         {place && <h2>{place}</h2>}
         {time && <p className="table-day-time">{`Day ${time.day}, ${time.words}`}</p>}
       </div>
+      {!closed && <SceneHeroes heroes={heroes} place={place} />}
       {!slim && (
         <button
           type="button"

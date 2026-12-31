@@ -1,45 +1,37 @@
+/*
+ * The picture runs up behind the title bar where there is one (--table-bar, set in adventureTable.css), and fades into
+ * the page below. All words on it are light, in both themes.
+ */
 .scene-strip {
-  --sky-top: #6d8794;
-  --sky-low: #aeb39c;
-  --ground: #34493d;
+  --scene-open: 158px;
+  --scene-fade: 26px;
   position: relative;
+  z-index: 0;
   flex: none;
-  height: 150px;
+  height: calc(var(--table-bar, 0px) + var(--scene-open));
+  margin-top: calc(-1 * var(--table-bar, 0px));
   overflow: hidden;
   color: #fff;
-  background:
-    radial-gradient(72% 46% at 16% 108%, var(--ground) 99%, transparent),
-    radial-gradient(90% 34% at 78% 108%, var(--ground) 99%, transparent),
-    linear-gradient(var(--sky-top), var(--sky-low) 88%);
-}
-.scene-strip[data-phase="dawn"] {
-  --sky-top: #6f7fa6;
-  --sky-low: #e3b7a0;
-  --ground: #3f3f52;
-}
-.scene-strip[data-phase="day"] {
-  --sky-top: #5f8fae;
-  --sky-low: #c3d3c4;
-  --ground: #3c5744;
-}
-.scene-strip[data-phase="evening"] {
-  --sky-top: #51688f;
-  --sky-low: #dba684;
-  --ground: #3a3350;
-}
-.scene-strip[data-phase="night"] {
-  --sky-top: #131c33;
-  --sky-low: #3b4668;
-  --ground: #161b26;
 }
 .scene-strip-picture {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--scene-fade) - 6px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--scene-fade) - 6px), transparent);
 }
-.scene-strip-picture > * {
-  display: block;
-  width: 100%;
-  height: 100%;
+.scene-strip-picture > .scene-picture {
+  height: calc(var(--table-bar, 56px) + var(--scene-open));
+}
+/* Shade for the title bar and for the name at the lower left; in the dark theme the whole picture is dimmed a little. */
+.scene-strip-picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(#0a0c14b8, #0a0c149e 40px, #0a0c1430 68px, transparent 94px),
+    radial-gradient(440px 150px at 90px 100%, #0a0c14c7 30%, #0a0c1480 62%, transparent),
+    light-dark(transparent, #0b0a1014);
 }
 .scene-strip-words {
   position: absolute;
@@ -47,12 +39,11 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 0 72px 12px 24px;
-  /* Keeps the words readable over any picture. */
-  background: radial-gradient(460px 140px at 60px 100%, #14201ba6 20%, transparent);
+  padding: 0 72px var(--scene-fade) 24px;
+  pointer-events: none;
   text-shadow:
-    0 1px 8px #14201b,
-    0 0 3px #14201b;
+    0 1px 8px #0a0c14,
+    0 0 3px #0a0c14;
 }
 .scene-strip-words h2 {
   margin: 0;
@@ -71,7 +62,7 @@
 .adventure-table .scene-strip-fold {
   position: absolute;
   right: 12px;
-  bottom: 8px;
+  bottom: calc(var(--scene-fade) - 8px);
   display: grid;
   place-items: center;
   width: 44px;
@@ -80,10 +71,10 @@
   border: 0;
   border-radius: 50%;
   color: #fff;
-  background: #14201b99;
+  background: #14151c99;
 }
 .adventure-table .scene-strip-fold:hover:not(:disabled) {
-  background: #14201bd9;
+  background: #14151ce6;
 }
 .scene-strip-fold svg {
   width: 20px;
@@ -95,8 +86,19 @@
   stroke-linejoin: round;
 }
 .scene-strip[data-folded="true"] {
-  height: 44px;
-  background: #2b4a3c;
+  --scene-fade: 0px;
+  height: calc(var(--table-bar, 0px) + 44px);
+}
+.scene-strip[data-folded="true"] .scene-strip-picture {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+/* The skyline and what stands on it, rather than the clouds. */
+.scene-strip[data-folded="true"] .scene-picture {
+  margin-top: calc(var(--table-bar, 56px) * -1.25);
+}
+.scene-strip[data-folded="true"] .scene-strip-picture::after {
+  background: linear-gradient(#0a0c14b8, #0a0c1494 45%, #0a0c14b8 62%, #0a0c14c4);
 }
 .scene-strip[data-folded="true"] .scene-strip-words {
   flex-direction: row;
@@ -104,8 +106,6 @@
   justify-content: flex-start;
   gap: 12px;
   padding: 9px 64px 0 24px;
-  background: none;
-  text-shadow: none;
   white-space: nowrap;
 }
 .scene-strip[data-folded="true"] h2 {
@@ -122,24 +122,43 @@
 }
 @media (max-width: 760px) {
   .scene-strip {
-    height: 104px;
-  }
-  .scene-strip-words,
-  .scene-strip[data-folded="true"] .scene-strip-words {
-    padding-left: 16px;
+    --scene-open: 112px;
+    --scene-fade: 20px;
   }
   .scene-strip-words {
-    padding-bottom: 8px;
+    padding-left: 16px;
   }
   .scene-strip-words h2 {
+    max-width: 62%;
     font-size: 23px;
   }
   .scene-strip-words p {
     font-size: 14px;
   }
+  .scene-strip-picture::after {
+    background:
+      linear-gradient(#0a0c14c4, #0a0c14b4 44px, #0a0c1448 64px, transparent 90px),
+      radial-gradient(270px 112px at 60px 100%, #0a0c14c7 40%, #0a0c1480 66%, transparent),
+      light-dark(transparent, #0b0a1014);
+  }
+  .scene-strip[data-folded="true"] h2 {
+    max-width: none;
+  }
 }
 @media (max-height: 560px) {
   .scene-strip:not([data-folded="true"]) {
-    height: 64px;
+    --scene-open: 72px;
   }
+  .scene-strip .scene-heroes-away {
+    display: none;
+  }
+}
+/* Plain colours were asked for: the words get a plain ground. */
+:root[data-theme="contrast"] .scene-strip-words {
+  text-shadow: none;
+}
+:root[data-theme="contrast"] .scene-strip-words > * {
+  align-self: flex-start;
+  padding-inline: 8px;
+  background: #000;
 }

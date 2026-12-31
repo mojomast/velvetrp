@@ -1,5 +1,5 @@
 import { clamp, css, mix, type Rgb } from "./math";
-import { lit, type Pen, type Stage } from "./stage";
+import { lit, type Stage } from "./stage";
 
 /** Fir and pine: ragged tiers, brighter on the side of the light. */
 export function conifer(stage: Stage, x: number, y: number, size: number, z: number, color: Rgb = [58, 84, 70]): void {

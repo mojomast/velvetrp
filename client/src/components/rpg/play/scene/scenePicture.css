@@ -1,0 +1,67 @@
+/* Folding the strip only moves the picture up; it is never painted again for that. */
+.scene-picture {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.scene-picture > :is(canvas, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 57% 50%;
+}
+.scene-picture > canvas[data-fade="true"] {
+  animation: scene-picture-in 0.9s ease-out;
+}
+@keyframes scene-picture-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Firelight that breathes. Browsers stop it by themselves in a tab nobody looks at. */
+.scene-picture-flicker {
+  position: absolute;
+  left: 57%;
+  top: 76%;
+  width: 190px;
+  height: 130px;
+  margin: -70px 0 0 -95px;
+  background: radial-gradient(closest-side, #ff9c4a3d, transparent);
+  mix-blend-mode: screen;
+  animation: scene-picture-flicker 5.3s ease-in-out infinite;
+}
+@media (max-width: 760px) {
+  .scene-picture-flicker {
+    left: 71%;
+  }
+}
+@keyframes scene-picture-flicker {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  18% {
+    opacity: 0.8;
+  }
+  31% {
+    opacity: 0.5;
+  }
+  54% {
+    opacity: 1;
+  }
+  71% {
+    opacity: 0.45;
+  }
+  86% {
+    opacity: 0.75;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-picture > canvas,
+  .scene-picture-flicker {
+    animation: none !important;
+  }
+}

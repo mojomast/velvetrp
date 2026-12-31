@@ -60,6 +60,10 @@ export interface Stage {
   reach: number;
 }
 
+/** The low sun stays between the hills and the title bar for as long as it can; towards noon it leaves the picture. */
+const sunRise = (sun: number): number =>
+  sun < 0 ? sun : 0.29 * (1 - Math.exp(-sun / 0.2)) + smooth(0.62, 0.8, sun) * 0.6;
+
 export function setStage(spec: SceneSpec, pen: Pen, makeCanvas: MakeCanvas): Stage {
   const { width, height } = spec;
   const hour = hourAt(spec.hour);
@@ -69,7 +73,13 @@ export function setStage(spec: SceneSpec, pen: Pen, makeCanvas: MakeCanvas): Sta
   const moon = hour.sunHeight < -0.07;
   const horizon = height * 0.65;
   const sunX = width * (moon ? hour.moonAcross : hour.sunAcross);
-  const sunY = moon ? height * 0.345 : horizon - hour.sunHeight * height;
+  // Clear of the title bar, which is as high on a phone as on a wide screen.
+  const free = 77;
+  const sunY = moon
+    ? Math.max(height * 0.345, free - 3)
+    : hour.sunHeight > 0.62
+      ? horizon - sunRise(hour.sunHeight) * height
+      : Math.max(horizon - sunRise(hour.sunHeight) * height, free);
   const side = sunX < width * 0.55 ? -1 : 1;
   const up = moon ? 0.55 : clamp(0.16 + Math.max(0, hour.sunHeight) * 0.8, 0.16, 0.85);
   const back = moon ? 0.1 : 0.4 - clamp(hour.sunHeight, 0, 0.7) * 1.3;
