@@ -14,6 +14,7 @@ import {
   type AtlasDrawerSide,
   type AtlasTool,
 } from "./PlaySurface";
+import { ThemePicker } from "../../../theme/ThemeControls";
 import "./commandCenter.css";
 import {
   CAMPAIGN_CONTEXT_WIDGETS,
@@ -161,21 +162,8 @@ export function WorkbenchPreferencesDialog({
             Close
           </button>
         </header>
+        <ThemePicker />
         <div className="workbench-preference-grid">
-          <label>
-            Theme
-            <select
-              value={preferences.theme}
-              onChange={(event) =>
-                onChange({ ...preferences, theme: event.target.value as CampaignWorkbenchPreferences["theme"] })
-              }
-            >
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Velvet dark</option>
-              <option value="contrast">High contrast</option>
-            </select>
-          </label>
           <label>
             Layout density
             <select

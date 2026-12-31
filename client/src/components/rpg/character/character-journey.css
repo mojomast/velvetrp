@@ -1,5 +1,5 @@
 .character-journey {
-  border-block: 1px solid var(--border, #675a48);
+  border-block: 1px solid var(--border);
   padding-block: 1rem;
   margin-block: 1rem;
 }

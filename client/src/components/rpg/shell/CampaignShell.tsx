@@ -12,6 +12,7 @@ import {
 } from "react";
 import { getCampaignDetail, type CampaignDetail } from "../../../api";
 import type { View } from "../../../roleplay/navigation";
+import { ThemeControls } from "../../../theme/ThemeControls";
 import "./campaign-shell.css";
 
 export type CampaignDestination =
@@ -340,6 +341,7 @@ export function CampaignShell({
                 <button disabled={blocked} onClick={() => navigate("history")}>
                   Read history & recaps
                 </button>
+                <ThemeControls />
               </nav>
             </header>
           )}

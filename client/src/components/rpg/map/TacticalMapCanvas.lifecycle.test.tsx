@@ -190,7 +190,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   process.off("unhandledRejection", unhandled);
-  delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.contrast;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -277,7 +277,7 @@ describe("one canvas, one renderer", () => {
     fireEvent.keyDown(screen.getByRole("group", { name: "Tactical map controls" }), { key: "ArrowRight" });
     rerender(<Hero projection={heroAt(3)} />);
     resizeTo(900, 500);
-    document.documentElement.dataset.theme = "contrast";
+    document.documentElement.dataset.contrast = "more";
     finish();
     await settle();
     const [renderer] = created;
@@ -633,15 +633,28 @@ describe("size, theme and visibility", () => {
     expect(context.ellipse).not.toHaveBeenCalled();
   });
 
+  it("shows the night version on a dark page", async () => {
+    document.documentElement.dataset.theme = "dark";
+    try {
+      const { renderer } = await renderPixi();
+      expect(renderer.options.theme).toBe("night");
+      document.documentElement.dataset.theme = "light";
+      await settle();
+      expect(renderer.setTheme).toHaveBeenLastCalledWith("default");
+    } finally {
+      delete document.documentElement.dataset.theme;
+    }
+  });
+
   it("R-MAP-06 follows the contrast theme until unmounted", async () => {
     const { renderer, unmount } = await renderPixi();
     expect(renderer.options.theme).toBe("default");
-    document.documentElement.dataset.theme = "contrast";
+    document.documentElement.dataset.contrast = "more";
     await settle();
     expect(renderer.setTheme).toHaveBeenLastCalledWith("contrast");
     unmount();
     renderer.setTheme.mockClear();
-    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.contrast;
     await settle();
     expect(renderer.setTheme).not.toHaveBeenCalled();
   });

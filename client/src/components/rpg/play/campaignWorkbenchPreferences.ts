@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { ATLAS_TOOLS, type AtlasDrawerSide, type AtlasTool } from "./PlaySurface";
 
-export type CampaignTheme = "system" | "light" | "dark" | "contrast";
 export type CampaignDensity = "compact" | "comfortable" | "spacious";
 export type CampaignContextWidget = "location" | "cast" | "objectives" | "resources" | "encounter";
 
 export interface CampaignWorkbenchPreferences {
-  theme: CampaignTheme;
   density: CampaignDensity;
   contextVisible: boolean;
   quickToolsVisible: boolean;
@@ -34,7 +32,6 @@ export function defaultCampaignDrawerSides(): Record<AtlasTool, AtlasDrawerSide>
 }
 
 export const DEFAULT_CAMPAIGN_WORKBENCH_PREFERENCES: CampaignWorkbenchPreferences = {
-  theme: "system",
   density: "comfortable",
   contextVisible: true,
   quickToolsVisible: true,
@@ -45,7 +42,6 @@ export const DEFAULT_CAMPAIGN_WORKBENCH_PREFERENCES: CampaignWorkbenchPreference
   autoNarrateMechanics: true,
 };
 
-const themes = new Set<CampaignTheme>(["system", "light", "dark", "contrast"]);
 const densities = new Set<CampaignDensity>(["compact", "comfortable", "spacious"]);
 const drawerSideValues = new Set<AtlasDrawerSide>(["top", "bottom", "left", "right"]);
 const clampWidth = (value: unknown, fallback: number) =>
@@ -79,10 +75,6 @@ export function readCampaignWorkbenchPreferences(): CampaignWorkbenchPreferences
         )
       : [];
     return {
-      theme:
-        typeof value.theme === "string" && themes.has(value.theme as CampaignTheme)
-          ? (value.theme as CampaignTheme)
-          : "system",
       density:
         typeof value.density === "string" && densities.has(value.density as CampaignDensity)
           ? (value.density as CampaignDensity)
@@ -109,10 +101,7 @@ export function readCampaignWorkbenchPreferences(): CampaignWorkbenchPreferences
   }
 }
 
-export function applyCampaignWorkbenchPreferences(
-  value: Pick<CampaignWorkbenchPreferences, "theme" | "density">,
-): void {
-  document.documentElement.dataset.theme = value.theme;
+export function applyCampaignWorkbenchPreferences(value: Pick<CampaignWorkbenchPreferences, "density">): void {
   document.documentElement.dataset.density = value.density;
 }
 

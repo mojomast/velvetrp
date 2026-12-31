@@ -5,11 +5,11 @@
   min-height: 48px;
   padding: 2px 12px 2px max(28px, calc((100% - 760px) / 2));
   border-bottom: 1px solid var(--border);
-  background: light-dark(#f6ecd6, #35301f);
+  background: var(--warn-soft);
   font-size: 15px;
 }
 .table-notice[data-tone="alert"] {
-  background: light-dark(#f6e3da, #42241d);
+  background: var(--bad-soft);
 }
 .table-notice-words {
   display: flex;
@@ -55,7 +55,7 @@
   border-bottom: 1px solid var(--border);
   border-radius: 0;
   color: var(--text);
-  background: light-dark(#f6ecd6, #35301f);
+  background: var(--warn-soft);
   font-size: 15px;
 }
 /* It takes the focus when it appears. A bar says so with less noise than a frame around the whole band. */
@@ -106,7 +106,7 @@
 }
 .adventure-table .table-notice-slot .confirmation-banner .primary {
   width: auto;
-  color: light-dark(#fffdf7, #17241a);
+  color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 650;

@@ -60,7 +60,7 @@
   overflow-wrap: anywhere;
 }
 .sheet-context-drawer .eyebrow {
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.1em;
 }
 .sheet-context-intro {
@@ -68,7 +68,7 @@
 }
 .sheet-context-note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   margin-top: 6px !important;
 }
@@ -95,7 +95,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .sheet-jump select {
   width: auto;
@@ -124,7 +124,7 @@
 }
 .sheet-context-sections h3 > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 400;
 }
 .sheet-context-drawer .sheet-reference-grid {
@@ -163,10 +163,10 @@
 }
 .sheet-reference-copy > span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 .sheet-reference-mark {
-  font-size: 11px;
+  font-size: 13px;
   white-space: nowrap;
   flex: none;
   color: var(--eyebrow);
@@ -222,7 +222,7 @@
   background: var(--surface-2);
 }
 .sheet-context-footer p {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   max-height: 3em;
   overflow: auto;
@@ -246,17 +246,17 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .action-context-heading button {
   padding: 6px 10px;
   min-height: 44px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .action-context-hint {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   margin: 2px 0 8px;
 }
 .action-context ul {
@@ -283,7 +283,7 @@
 }
 .action-context li > span {
   display: grid;
-  font-size: 12px;
+  font-size: 13px;
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -294,24 +294,24 @@
 .action-context li button {
   width: auto;
   min-height: 44px;
-  font-size: 11px;
+  font-size: 13px;
   padding: 5px 8px;
   flex: none;
 }
 .action-context .context-clear {
   min-height: 44px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .declaration-help {
   grid-column: 1 / -1;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
   margin: 0;
 }
 .sent-sheet-context {
   margin-top: 8px;
   border-top: 1px solid var(--border);
-  font-size: 12px;
+  font-size: 13px;
 }
 .sent-sheet-context summary {
   padding: 10px 0;
@@ -358,7 +358,7 @@
 }
 .quick-reference-list button > span > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 .quick-reference-list button[aria-pressed="true"] {
   border-color: var(--accent);
@@ -449,7 +449,7 @@
     padding: 6px 10px;
   }
   .sheet-context-drawer .atlas-character-actions button {
-    font-size: 12px;
+    font-size: 13px;
     padding-inline: 8px;
   }
   .sheet-context-footer {
@@ -459,7 +459,7 @@
     width: 100%;
   }
   .sheet-context-footer p {
-    font-size: 11px;
+    font-size: 13px;
   }
 }
 @media (max-height: 640px) {

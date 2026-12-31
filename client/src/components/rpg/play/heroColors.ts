@@ -1,32 +1,36 @@
 import { createContext, useContext, type CSSProperties } from "react";
-import { hueColor, speakerHue } from "./ConversationText";
-
-/** Closer than this, two heroes at the same table look the same. */
-const APART = 60;
-const distance = (a: number, b: number) => Math.min((a - b + 360) % 360, (b - a + 360) % 360);
+import { speakerHue } from "./ConversationText";
 
 /**
- * One hue for each hero. Everybody keeps the hue their identity gives them, as in the other views, except where two at
- * this table would look alike: then the later one moves on to the next free place. The order they are given in does
- * not matter, so every part of the screen, and every visit, comes to the same answer for the same party.
+ * The hue of --hero-1 to --hero-8 in tokens.css. The first five lie far apart, so that a party of five or fewer never
+ * has two colours that could be taken for each other; the last three stand between them.
+ */
+const HERO_HUES = [20, 193, 262, 98, 338, 50, 221, 165] as const;
+const FAR_APART = 5;
+
+/**
+ * One hue for each hero. Everybody starts from the place their identity gives them; where that is taken at this table,
+ * the later one moves on to the next free place. The order they are given in does not matter, so every part of the
+ * screen, and every visit, comes to the same answer for the same party.
  */
 export function heroHues(actorIds: Iterable<string>): ReadonlyMap<string, number> {
   const hues = new Map<string, number>();
-  const ids = [...new Set(actorIds)].sort();
-  const apart = Math.min(APART, Math.floor(360 / (ids.length + 1)));
-  for (const id of ids) {
-    let hue = speakerHue(id);
-    for (let step = 0; step < 360 && [...hues.values()].some((taken) => distance(taken, hue) < apart); step += 1)
-      hue = (hue + 1) % 360;
-    hues.set(id, hue);
+  for (const [index, id] of [...new Set(actorIds)].sort().entries()) {
+    let place = speakerHue(id) % FAR_APART;
+    if (index >= FAR_APART) place = index % HERO_HUES.length;
+    else while ([...hues.values()].includes(HERO_HUES[place]!)) place = (place + 1) % FAR_APART;
+    hues.set(id, HERO_HUES[place]!);
   }
   return hues;
 }
 
 export const HeroHuesContext = createContext<ReadonlyMap<string, number>>(new Map());
 
-/** Sets `--hero`, the hero's colour for words and lines, in the light and the dark theme. */
+/** Sets `--hero`, the hero's colour for words and lines, in every theme. */
 export function useHeroStyle(identity: string): CSSProperties {
-  const hue = useContext(HeroHuesContext).get(identity) ?? speakerHue(identity);
-  return { "--hero": `light-dark(${hueColor(hue, true)}, ${hueColor(hue)})` } as CSSProperties;
+  const hue = useContext(HeroHuesContext).get(identity);
+  const place = HERO_HUES.findIndex((known) => known === hue);
+  return {
+    "--hero": `var(--hero-${(place < 0 ? speakerHue(identity) % HERO_HUES.length : place) + 1})`,
+  } as CSSProperties;
 }

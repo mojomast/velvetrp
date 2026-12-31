@@ -1,0 +1,195 @@
+/*
+ * Every colour of the app, by what it is for. This is the one place where a colour has a value; all other stylesheets
+ * use these names, and tokens.test.ts holds them to it. Each value is a light-dark() pair, the color-scheme of the
+ * root picks the side, and high contrast has a set of its own below.
+ *
+ * In the dark the surfaces take a little of --scene-tint, the colour of the hour in the story: ember in the evening,
+ * blue at night. The play screen sets it on its own root, so the names are declared again there; a custom property
+ * that was worked out on :root would keep the tint it had there.
+ */
+@property --scene-tint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8c7a6c;
+}
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Light letters on dark look heavier than they are. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:root,
+.adventure-table,
+.adventure-overlays {
+  /* Surfaces, from the page up to what lies on top of everything. In the dark, higher is lighter, by a step the eye
+     can see without a line. The inks are neutral and a little warm; only the hour gives them a colour. */
+  --surface-0: light-dark(#edece5, color-mix(in oklab, #0e0d0f, var(--scene-tint) 8%));
+  --surface-1: light-dark(#fcfaf4, color-mix(in oklab, #1a191c, var(--scene-tint) 9%));
+  --surface-2: light-dark(#f0eee5, color-mix(in oklab, #28262a, var(--scene-tint) 9%));
+  --surface-3: light-dark(#e4e6d9, color-mix(in oklab, #333035, var(--scene-tint) 9%));
+  --paper: light-dark(#fffdf7, color-mix(in oklab, #141316, var(--scene-tint) 8%));
+  --well: light-dark(#ffffff, color-mix(in oklab, #0b0a0c, var(--scene-tint) 4%));
+
+  /* Words. */
+  --text: light-dark(#263c32, #ece6d9);
+  --text-story: light-dark(#263c32, #ddd6c8);
+  --muted: light-dark(#52604f, #b0aba0);
+
+  /* Hairlines, and the edge of something that can be used. */
+  --line: light-dark(#d8dccf, color-mix(in oklab, #343137, var(--scene-tint) 12%));
+  --line-strong: light-dark(#75836f, color-mix(in oklab, #8a868c, var(--scene-tint) 10%));
+
+  /* The main action, and where you are. */
+  --accent: light-dark(#365d48, #edbd72);
+  --accent-hover: light-dark(#284b39, #f6cf92);
+  --on-accent: light-dark(#fffdf7, #231a0a);
+  --gold: light-dark(#856125, #edbd72);
+  --focus: light-dark(#375eaa, #f4cf88);
+
+  /* What happened. Always beside a word or a sign, never alone. */
+  --good: light-dark(#2f6f55, #86d3a4);
+  --bad: light-dark(#a13d2b, #f2937b);
+  --warn: light-dark(#7d4f08, #e6c46a);
+  --info: light-dark(#2f5f8f, #97c1ee);
+  --on-status: light-dark(#fffdf7, #161417);
+  --accent-soft: color-mix(in oklab, var(--surface-1), var(--accent) 12%);
+  --good-soft: color-mix(in oklab, var(--surface-1), var(--good) 13%);
+  --bad-soft: color-mix(in oklab, var(--surface-1), var(--bad) 13%);
+  --warn-soft: color-mix(in oklab, var(--surface-1), var(--warn) 13%);
+  --info-soft: color-mix(in oklab, var(--surface-1), var(--info) 13%);
+  --accent-line: color-mix(in oklab, var(--surface-1), var(--accent) 52%);
+  --good-line: color-mix(in oklab, var(--surface-1), var(--good) 52%);
+  --bad-line: color-mix(in oklab, var(--surface-1), var(--bad) 52%);
+  --warn-line: color-mix(in oklab, var(--surface-1), var(--warn) 52%);
+  --info-line: color-mix(in oklab, var(--surface-1), var(--info) 52%);
+
+  /* Eight colours for eight people. */
+  --hero-1: light-dark(#a14d25, #f0a37c);
+  --hero-2: light-dark(#1c6a80, #7fcbe0);
+  --hero-3: light-dark(#6b4aa8, #c3a8f2);
+  --hero-4: light-dark(#44702f, #a5d68a);
+  --hero-5: light-dark(#a0365f, #f3a1bf);
+  --hero-6: light-dark(#74600f, #dccb7c);
+  --hero-7: light-dark(#3a5aa6, #9fb9f6);
+  --hero-8: light-dark(#1d6e60, #7ed8c1);
+
+  /* Anybody else who speaks: this colour, turned to a hue of their own. Dark enough in the light for every hue. */
+  --speaker: light-dark(#873e1c, #f0a37c);
+
+  /* The title bar. */
+  --bar: light-dark(#203d32, var(--surface-0));
+  --bar-active: light-dark(#38584a, var(--surface-3));
+  --bar-line: light-dark(#203d32, var(--line));
+  --on-bar: light-dark(#f3f1e5, #f3eee2);
+  --on-bar-gold: light-dark(#d9d6ad, #edbd72);
+  --on-bar-focus: #f4cf88;
+
+  /* Over a picture, whatever the theme: words, the shade under them, and the ground of a map. */
+  --on-picture: #f6efe0;
+  --shade: #0b0c14;
+  --board: #11151a;
+
+  /* Behind a dialog, and under what floats. In the dark a lighter surface does that work. */
+  --backdrop: light-dark(#17241fa6, #06070bc7);
+  --shadow: light-dark(#1b2c2426, #00000040);
+
+  /* Names from before this file. The first ten are the play screen's own and stay in use there. */
+  --bg: var(--surface-0);
+  --surface: var(--surface-1);
+  --border: var(--line);
+  --control-border: var(--line-strong);
+  --eyebrow: light-dark(#566845, #bdb6a6);
+  --table-paper: var(--paper);
+  --table-gold: var(--gold);
+  --danger: var(--bad);
+  --danger-hover: light-dark(#862f20, #f8ac98);
+  --warning: var(--warn);
+
+  accent-color: var(--accent);
+}
+:root:root {
+  background: var(--surface-0);
+  scrollbar-color: var(--line-strong) transparent;
+}
+::selection {
+  color: var(--text);
+  background: color-mix(in oklab, var(--surface-1), var(--accent) 38%);
+}
+@media screen {
+  :root[data-contrast="more"],
+  :root[data-contrast="more"] :is(.adventure-table, .adventure-overlays) {
+    --surface-0: light-dark(#ffffff, #000000);
+    --surface-1: light-dark(#ffffff, #080808);
+    --surface-2: light-dark(#f1f1ec, #141414);
+    --surface-3: light-dark(#e2e2da, #262626);
+    --paper: light-dark(#ffffff, #080808);
+    --well: light-dark(#ffffff, #000000);
+    --text: light-dark(#000000, #ffffff);
+    --text-story: light-dark(#000000, #ffffff);
+    --muted: light-dark(#222222, #eeeeee);
+    --line: light-dark(#5c5c5c, #aaaaaa);
+    --line-strong: light-dark(#000000, #ffffff);
+    --accent: light-dark(#0c3d25, #ffd983);
+    --accent-hover: light-dark(#000000, #ffe9b5);
+    --on-accent: light-dark(#ffffff, #000000);
+    --gold: light-dark(#583a00, #ffd983);
+    --focus: light-dark(#0032c8, #7fe3ff);
+    --good: light-dark(#00461f, #9df5c0);
+    --bad: light-dark(#860d00, #ffb09c);
+    --warn: light-dark(#543200, #ffe27a);
+    --info: light-dark(#003a73, #b5d8ff);
+    --on-status: light-dark(#ffffff, #000000);
+    --accent-line: var(--accent);
+    --good-line: var(--good);
+    --bad-line: var(--bad);
+    --warn-line: var(--warn);
+    --info-line: var(--info);
+    --hero-1: light-dark(#742900, #ffbe9c);
+    --hero-2: light-dark(#00405a, #9ce8fb);
+    --hero-3: light-dark(#43208a, #dcc8ff);
+    --hero-4: light-dark(#1e4a08, #bff0a5);
+    --hero-5: light-dark(#7d0b3c, #ffbdd4);
+    --hero-6: light-dark(#4b3c00, #f5e591);
+    --hero-7: light-dark(#133a90, #bfd1ff);
+    --hero-8: light-dark(#00483c, #9df2dc);
+    --speaker: light-dark(#5e2409, #ffbe9c);
+    --bar: light-dark(#ffffff, #000000);
+    --bar-active: light-dark(#dcdcd4, #333333);
+    --bar-line: light-dark(#000000, #aaaaaa);
+    --on-bar: light-dark(#000000, #ffffff);
+    --on-bar-gold: light-dark(#0c3d25, #ffd983);
+    --on-bar-focus: light-dark(#0032c8, #7fe3ff);
+    --on-picture: #ffffff;
+    --shade: #000000;
+    --board: #000000;
+    --backdrop: light-dark(#00000099, #000000d9);
+    --shadow: #00000000;
+    --eyebrow: light-dark(#000000, #ffffff);
+    --danger-hover: light-dark(#5c0900, #ffd0c4);
+  }
+}
+/* Paper is white, whatever the screen was. */
+@media print {
+  :root:root:root {
+    color-scheme: light;
+    background: none;
+  }
+}
+
+/* The hour passes slowly. */
+.adventure-table,
+.adventure-overlays {
+  transition: --scene-tint 2.5s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .adventure-table,
+  .adventure-overlays {
+    transition: none;
+  }
+}

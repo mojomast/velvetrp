@@ -1,18 +1,5 @@
 /* Adventure Table — quiet, editorial, play-first. All artwork is CSS decoration. */
 :is(.adventure-table, .adventure-overlays) {
-  --bg: light-dark(#edece5, #101916);
-  --surface: light-dark(#fcfaf4, #19241f);
-  --surface-2: light-dark(#f0eee5, #23312a);
-  --text: light-dark(#263c32, #eceee4);
-  --muted: light-dark(#52604f, #b2bdae);
-  --border: light-dark(#d8dccf, #3c4c40);
-  --control-border: light-dark(#899783, #849781);
-  --accent: light-dark(#365d48, #b9cea2);
-  --accent-hover: light-dark(#284b39, #d0e1bb);
-  --focus: light-dark(#375eaa, #f4cf88);
-  --eyebrow: light-dark(#566845, #bace9e);
-  --table-paper: light-dark(#fffdf7, #19241f);
-  --table-gold: light-dark(#856125, #d8ba7e);
   color: var(--text);
 }
 .adventure-table {
@@ -74,8 +61,8 @@
   gap: 16px;
   min-height: 56px;
   padding: 6px max(20px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
-  background: #203d32;
-  color: #f3f1e5;
+  background: var(--bar);
+  color: var(--on-bar);
 }
 .table-header h1 {
   flex: 1;
@@ -89,15 +76,15 @@
   white-space: nowrap;
 }
 .table-header button {
-  color: #f3f1e5;
+  color: var(--on-bar);
   background: transparent;
   border: 0;
 }
 .table-header button:hover:not(:disabled) {
-  background: #304f40;
+  background: var(--bar-active);
 }
 .table-header :focus-visible {
-  outline-color: #f4cf88;
+  outline-color: var(--on-bar-focus);
   outline-offset: 0;
 }
 .table-header .table-brand {
@@ -112,9 +99,9 @@
   place-items: center;
   width: 32px;
   height: 34px;
-  border: 1px solid #b9c999;
+  border: 1px solid color-mix(in srgb, var(--on-bar-gold) 75%, transparent);
   border-radius: 11px 3px 11px 3px;
-  color: #d9d6ad;
+  color: var(--on-bar-gold);
   font:
     italic 25px/1 Georgia,
     serif;
@@ -138,10 +125,10 @@
   display: none;
 }
 .table-navigation button[aria-selected="true"] {
-  background: #38584a;
+  background: var(--bar-active);
 }
 .table-navigation button[aria-expanded="true"] {
-  background: #38584a;
+  background: var(--bar-active);
 }
 .table-phone-strip {
   display: none;
@@ -258,11 +245,11 @@
 }
 .table-map .route-map-location.is-reachable,
 .table-map .route-map-connection.is-reachable {
-  color: light-dark(#23613d, #a4d5a6);
+  color: var(--good);
 }
 /* Outranks the table's plain button rules, which made Confirm look like Cancel. Colours as in the composer. */
 .adventure-table .tactical-map-confirm button.primary {
-  color: light-dark(#fffdf7, #17241a);
+  color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 600;
@@ -282,7 +269,7 @@
   flex: none;
   padding: 10px max(28px, calc((100% - 760px) / 2)) 14px;
   border-top: 1px solid var(--border);
-  background: var(--surface);
+  background: light-dark(var(--surface), var(--paper));
   max-height: 60dvh;
   overflow: auto;
 }
@@ -300,7 +287,7 @@
   margin: 0;
 }
 .table-action-status strong {
-  color: light-dark(#2f6f55, #8fcfae);
+  color: var(--good);
   font-weight: 700;
 }
 .adventure-table .table-action-status button {
@@ -442,7 +429,7 @@
   overflow: auto;
 }
 .table-dialog::backdrop {
-  background: #081a15a6;
+  background: var(--backdrop);
   backdrop-filter: blur(4px);
 }
 .table-dialog > header {
@@ -508,7 +495,7 @@
 }
 .adventure-overlays .sheet-context-footer .primary {
   background: var(--accent);
-  color: light-dark(#fff, #17241a);
+  color: var(--on-accent);
 }
 /* Its button stands in the status line, what it opens below that line. */
 .adventure-table .situation-actions {
@@ -727,20 +714,6 @@
     animation: none !important;
     transition: none !important;
   }
-}
-:root[data-theme="contrast"] :is(.adventure-table, .adventure-overlays) {
-  --bg: #000;
-  --surface: #080808;
-  --surface-2: #141414;
-  --table-paper: #080808;
-  --text: #fff;
-  --muted: #eee;
-  --border: #aaa;
-  --control-border: #fff;
-  --accent: #deecae;
-  --eyebrow: #deecae;
-  --table-gold: #ffe194;
-  --focus: #ffe194;
 }
 @media (forced-colors: active) {
   .table-view-tabs button[aria-selected="true"],

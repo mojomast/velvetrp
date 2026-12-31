@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import "./conversationText.css";
 
 // Stable across reloads, independent of transcript order. The speaker's name
-// remains the primary cue; the table chooses the matching light/dark palette.
+// remains the primary cue; the theme gives the lightness.
 
 function identityHue(identity: string): number {
   let hash = 0;
@@ -22,21 +22,13 @@ export function speakerHue(identity: string): number {
     ? hue
     : (NARRATOR_HUE + NARRATOR_GAP + Math.round((hue * (360 - 2 * NARRATOR_GAP)) / 360)) % 360;
 }
-/** The same lightness for every hue, so that each is readable on the paper of its theme. */
-export const hueColor = (hue: number, light = false): string => `hsl(${hue} ${light ? "45% 28%" : "75% 78%"})`;
-export const speakerColor = (identity: string, light = false): string => hueColor(speakerHue(identity), light);
+/** One colour turned to a hue of its own. The lightness stays, so each hue is readable in every theme. */
+export const hueColor = (hue: number): string => `oklch(from var(--speaker) l c ${hue})`;
+export const speakerColor = (identity: string): string => hueColor(speakerHue(identity));
 
 export function SpeakerName({ identity, name }: { identity: string; name: string }) {
   return (
-    <strong
-      className="conversation-speaker"
-      style={
-        {
-          "--speaker-color": speakerColor(identity),
-          "--speaker-color-light": speakerColor(identity, true),
-        } as CSSProperties
-      }
-    >
+    <strong className="conversation-speaker" style={{ "--speaker-color": speakerColor(identity) } as CSSProperties}>
       {name}
     </strong>
   );

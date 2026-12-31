@@ -1,18 +1,10 @@
 .living-atlas {
-  --atlas-ink: #0e2029;
-  --atlas-deep: #091820;
-  --atlas-paper: #eee6d5;
-  --atlas-brass: #d3b478;
-  --atlas-muted: #b6c2bf;
-  --atlas-line: #42545a;
-  --bg: var(--atlas-deep);
-  --surface: #122731;
-  --surface-2: #1b3038;
-  --text: var(--atlas-paper);
-  --muted: var(--atlas-muted);
-  --border: var(--atlas-line);
-  --accent: var(--atlas-brass);
-  --control-border: var(--atlas-line);
+  --atlas-ink: var(--surface-1);
+  --atlas-deep: var(--surface-0);
+  --atlas-paper: var(--text);
+  --atlas-brass: var(--gold);
+  --atlas-muted: var(--muted);
+  --atlas-line: var(--line-strong);
   height: 100vh;
   height: 100dvh;
   min-height: 540px;
@@ -21,7 +13,6 @@
   overflow: hidden;
   background: var(--atlas-deep);
   color: var(--atlas-paper);
-  color-scheme: dark;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   font-family: "Avenir Next", "Segoe UI", sans-serif;
 }
@@ -48,11 +39,11 @@
 }
 .living-atlas button:hover:not(:disabled) {
   border-color: var(--atlas-brass);
-  background: #233b42;
+  background: var(--surface-3);
 }
 .living-atlas .primary {
   background: var(--atlas-brass);
-  color: #152029;
+  color: light-dark(var(--on-status), var(--on-accent));
   border-color: var(--atlas-brass);
 }
 .living-atlas :focus-visible {
@@ -89,16 +80,16 @@
 .atlas-kicker {
   display: block;
   color: var(--atlas-brass);
-  font-size: 0.65rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.07em;
   line-height: 1.5;
 }
 .atlas-session {
   text-align: right;
   display: grid;
   gap: 0.2rem;
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   color: var(--atlas-muted);
 }
 .atlas-session strong {
@@ -119,7 +110,7 @@
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .atlas-tools button[aria-expanded="true"] {
   border-bottom-color: var(--atlas-brass);
@@ -137,7 +128,7 @@
   isolation: isolate;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  background: radial-gradient(ellipse at 35% 30%, #203c45, transparent 70%), var(--atlas-ink);
+  background: radial-gradient(ellipse at 35% 30%, var(--surface-2), transparent 70%), var(--atlas-ink);
 }
 .atlas-map-region {
   min-width: 0;
@@ -151,7 +142,7 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem 1.5rem;
-  border-bottom: 1px solid #d3b47830;
+  border-bottom: 1px solid var(--line);
 }
 .atlas-scene-heading h2 {
   margin: 0.2rem 0 0;
@@ -163,7 +154,7 @@
 .atlas-actor {
   display: grid;
   gap: 0.25rem;
-  font-size: 0.7rem;
+  font-size: 0.8125rem;
   color: var(--atlas-muted);
   max-width: 45%;
 }
@@ -183,10 +174,10 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.65rem 1.5rem;
-  border-top: 1px solid #d3b47830;
+  border-top: 1px solid var(--line);
   color: var(--atlas-muted);
   font:
-    italic 0.75rem Georgia,
+    italic 0.8125rem Georgia,
     serif;
 }
 .atlas-map-scroll .campaign-map-workspace {
@@ -230,10 +221,10 @@
 }
 .atlas-map-scroll .route-map-location.is-reachable,
 .atlas-map-scroll .route-map-connection.is-reachable {
-  color: #a7c7b9;
+  color: var(--good);
 }
 .atlas-map-scroll .campaign-map-workspace p {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 .atlas-map-scroll .button-row {
@@ -303,8 +294,8 @@
 }
 .living-atlas .campaign-conversation .eyebrow {
   color: var(--atlas-brass);
-  font-size: 0.6rem;
-  letter-spacing: 0.12em;
+  font-size: 0.8125rem;
+  letter-spacing: 0.07em;
 }
 .living-atlas .campaign-conversation-log {
   flex: 1 1 0;
@@ -341,7 +332,7 @@
 }
 .living-atlas .conversation-exchange strong {
   color: var(--atlas-brass);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .living-atlas .conversation-exchange.dm p {
   font-family: Georgia, serif;
@@ -352,7 +343,7 @@
   max-height: 32%;
   overflow: auto;
   overscroll-behavior: contain;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .atlas-activity:empty {
   display: none;
@@ -375,7 +366,7 @@
   padding: 0.4rem 1rem;
 }
 .atlas-turn-tools button {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .atlas-composer {
   flex-shrink: 0;
@@ -397,7 +388,7 @@
   display: grid;
   gap: 0.3rem;
   min-width: 0;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .living-atlas .adventure-composer > label:first-child {
   grid-column: 1 / -1;
@@ -424,7 +415,7 @@
 .living-atlas .adventure-composer-status {
   grid-column: 1 / -1;
   margin: 0;
-  font-size: 0.65rem;
+  font-size: 0.8125rem;
   line-height: 1.35;
   height: 4.05em;
   overflow: auto;
@@ -435,7 +426,7 @@
   width: min(570px, 100%);
   z-index: 5;
   min-height: 0;
-  box-shadow: -16px 0 45px #0005;
+  box-shadow: -16px 0 45px var(--shadow);
 }
 .atlas-drawer,
 .living-atlas .atlas-drawer-slot > .gameplay-sheet-drawer {
@@ -635,7 +626,7 @@
     serif;
 }
 .atlas-domain-heading .eyebrow {
-  font-size: 0.6rem;
+  font-size: 0.8125rem;
   color: var(--atlas-brass);
 }
 .atlas-actor-sections,
@@ -727,14 +718,14 @@
     gap: 0.6rem;
   }
   .atlas-kicker {
-    font-size: 0.55rem;
+    font-size: 0.8125rem;
   }
   .atlas-title h1 {
     font-size: 1.15rem;
   }
   .atlas-session {
     max-width: 7rem;
-    font-size: 0.6rem;
+    font-size: 0.8125rem;
   }
   .atlas-exit {
     font-size: 0.7rem !important;
@@ -743,7 +734,7 @@
     padding-inline: 0.4rem;
   }
   .atlas-tools button {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
   .atlas-table {
     grid-template-columns: minmax(0, 1fr);
@@ -763,13 +754,13 @@
   }
   .atlas-map-scroll summary {
     padding: 0.25rem 0;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
   .atlas-map-scroll .campaign-route-map-header h2 {
     font-size: 1rem;
   }
   .atlas-map-scroll .campaign-map-workspace .route-map-note {
-    font-size: 0.65rem;
+    font-size: 0.8125rem;
   }
   .atlas-map-scroll .route-map-canvas {
     max-height: 190px;
@@ -799,7 +790,7 @@
     max-height: 70px;
   }
   .living-atlas .adventure-composer > label:first-child {
-    font-size: 0.65rem;
+    font-size: 0.8125rem;
   }
   .atlas-drawer-heading {
     padding: 0.5rem 0.75rem;

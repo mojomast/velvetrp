@@ -1,8 +1,8 @@
 .story-log {
   /* Fight, law and wound are the only things in a warning colour; the words beside them say the same. */
-  --story-good: light-dark(#2f6f55, #8fcfae);
-  --story-cost: light-dark(#805208, #e0b96a);
-  --story-bad: light-dark(#a13d2b, #f0a08f);
+  --story-good: var(--good);
+  --story-cost: var(--warn);
+  --story-bad: var(--bad);
   --story-inset: max(28px, calc((100% - 760px) / 2));
   position: relative;
   display: flex;
@@ -46,6 +46,9 @@
   text-align: center;
 }
 
+.story-reply {
+  color: var(--text-story);
+}
 .story-hero {
   color: var(--hero);
 }
@@ -112,15 +115,12 @@
   gap: 12px;
   margin: 12px 0 !important;
   --roll: var(--story-good);
-  --roll-fill: #2f6f55;
 }
 .story-roll[data-outcome="partial"] {
   --roll: var(--story-cost);
-  --roll-fill: #805208;
 }
 .story-roll[data-outcome="failure"] {
   --roll: var(--story-bad);
-  --roll-fill: #a13d2b;
 }
 .story-roll svg {
   flex: none;
@@ -128,12 +128,12 @@
   height: 42px;
 }
 .story-roll path {
-  fill: var(--roll-fill);
-  stroke: light-dark(transparent, #ffffff52);
-  stroke-width: 1.5;
+  fill: light-dark(var(--roll), color-mix(in oklab, var(--surface-1), var(--roll) 24%));
+  stroke: light-dark(transparent, var(--roll));
+  stroke-width: 2;
 }
 .story-roll text {
-  fill: #fff;
+  fill: light-dark(var(--on-status), var(--text));
   font:
     400 25px Georgia,
     serif;
@@ -326,7 +326,7 @@
   border-color: var(--control-border);
   border-radius: 50%;
   background: var(--surface);
-  box-shadow: 0 2px 10px #0c231233;
+  box-shadow: 0 2px 10px var(--shadow);
 }
 .conversation-jump svg {
   width: 20px;

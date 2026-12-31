@@ -1,7 +1,7 @@
 .guided-generation,
 .campaign-brief-review,
 .campaign-coverage {
-  border: 1px solid var(--border, #675a48);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: clamp(1rem, 3vw, 1.5rem);
   margin-block: 1rem;
@@ -14,7 +14,7 @@
   align-items: center;
 }
 .guided-generation button[aria-pressed="true"] {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .campaign-brief-review pre {
