@@ -25,7 +25,11 @@ function Table({ onTool, mounted }: { onTool: () => void; mounted: boolean }) {
       onTool={onTool}
       onBack={vi.fn()}
       exitDisabled={false}
-      sheet={mounted ? { content: <p>Strength 14</p>, open, onOpen: setOpen } : undefined}
+      sheet={
+        mounted
+          ? { content: (close) => <button onClick={close}>Close the sheet</button>, open, onOpen: setOpen }
+          : undefined
+      }
       story={<p>Story</p>}
       map={null}
       composer={<textarea aria-label="Words" defaultValue="My draft" />}
@@ -59,17 +63,31 @@ it("opens the character drawer from the header until a sheet is mounted beside t
   expect(onTool).not.toHaveBeenCalled();
 });
 
-it("covers the story with the sheet on a phone and brings the player back to it", () => {
+it("opens and closes the sheet with C, but not while somebody writes", () => {
+  render(<Table onTool={vi.fn()} mounted />);
+  const sheet = () => screen.queryByRole("region", { name: "Character sheet" });
+  fireEvent.keyDown(screen.getByLabelText("Words"), { key: "c" });
+  fireEvent.keyDown(document.body, { key: "c", ctrlKey: true });
+  expect(sheet()).toBeNull();
+  fireEvent.keyDown(document.body, { key: "c" });
+  expect(sheet()).not.toBeNull();
+  fireEvent.keyDown(sheet()!, { key: "c" });
+  expect(sheet()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Character" }));
+});
+
+it("covers the story with the sheet where there is little room, but never the input", () => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
-    matches: media === "(max-width: 860px)",
+    matches: media === "(max-width: 1199px)",
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
   render(<Table onTool={vi.fn()} mounted />);
   fireEvent.click(screen.getByRole("button", { name: "Character" }));
-  expect(screen.getByLabelText("Words").closest("[inert]")).not.toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Back to the story" }));
+  expect(screen.getByText("Story", { selector: "p" }).closest("[inert]")).not.toBeNull();
   expect(screen.getByLabelText("Words").closest("[inert]")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close the sheet" }));
+  expect(screen.getByText("Story", { selector: "p" }).closest("[inert]")).toBeNull();
   expect((screen.getByLabelText("Words") as HTMLTextAreaElement).value).toBe("My draft");
 });

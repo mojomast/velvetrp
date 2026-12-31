@@ -516,18 +516,57 @@
   background: var(--table-paper);
   font-size: 14px;
 }
-/* Beside an open sheet the story keeps its width, and the companion gives way. */
-@media (max-width: 1171px) {
+/*
+ * With less room than this the sheet lies over the story instead of beside it. The parts of the stage then join the
+ * grid themselves, so that the sheet takes the place of the story alone and the input below stays in reach.
+ */
+@media (max-width: 1199px) {
   .adventure-table[data-sheet="true"] .table-layout {
-    grid-template-columns: 380px minmax(0, 1fr);
+    grid-template:
+      "notice companion" auto
+      "main companion" minmax(0, 1fr)
+      "action companion" auto / minmax(0, 1fr) 312px;
+    background: var(--table-paper);
+  }
+  .adventure-table[data-sheet="true"] .table-stage {
+    display: contents;
+  }
+  .adventure-table[data-sheet="true"] .table-notice-slot {
+    grid-area: notice;
+  }
+  .adventure-table[data-sheet="true"] :is(.table-story, .table-map, .table-sheet, .table-sheet-shade) {
+    grid-area: main;
+  }
+  .adventure-table[data-sheet="true"] .table-map {
+    overflow: hidden;
+  }
+  .adventure-table[data-sheet="true"] .table-action {
+    grid-area: action;
+    min-width: 0;
   }
   .adventure-table[data-sheet="true"] .table-companion {
-    display: none;
+    grid-area: companion;
+    background: var(--bg);
+  }
+  .table-sheet-shade {
+    background: color-mix(in srgb, var(--backdrop) 55%, transparent);
+  }
+  .table-sheet {
+    position: relative;
+    z-index: 0;
+    width: min(420px, 100%);
+    box-shadow: 8px 0 30px var(--shadow);
   }
 }
 @media (max-width: 900px) {
   .table-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .adventure-table[data-sheet="true"] .table-layout {
+    grid-template:
+      "notice" auto
+      "main" minmax(0, 1fr)
+      "action" auto / minmax(0, 1fr);
   }
   .table-companion {
     display: none;
@@ -535,27 +574,6 @@
   .table-phone-strip {
     display: block;
     flex: none;
-  }
-}
-@media (max-width: 860px) {
-  .adventure-table[data-sheet="true"] .table-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .table-sheet {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    border: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .adventure-table .table-sheet-close {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    width: 100%;
-    border-width: 0 0 1px;
-    border-radius: 0;
-    font-size: 15px;
   }
 }
 @media (max-width: 760px) {
@@ -629,6 +647,24 @@
   .adventure-table[data-view="map"] .table-action {
     max-height: none;
     overflow: visible;
+  }
+  /* The sheet is the whole screen above the input; of the picture only the part behind the title bar is left. */
+  .adventure-table[data-sheet="true"] {
+    height: 100dvh;
+    min-height: 0;
+  }
+  .adventure-table[data-sheet="true"] .scene-strip {
+    --scene-open: 0px;
+    --scene-fade: 0px;
+    margin-bottom: 0;
+  }
+  .adventure-table[data-sheet="true"] :is(.scene-strip-words, .scene-strip-fold, .scene-heroes, .table-phone-strip) {
+    display: none;
+  }
+  .table-sheet {
+    width: 100%;
+    border: 0;
+    box-shadow: none;
   }
 }
 /* The smallest screens: seven targets of 44px are all that fits. */
