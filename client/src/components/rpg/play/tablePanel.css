@@ -1,4 +1,4 @@
-/* The living side panel and the phone's strip. Colours are the play screen's own. */
+/* The living side panel and the phone's strip. Colours are named in theme/tokens.css. */
 .table-panel {
   display: flex;
   flex-direction: column;
@@ -40,8 +40,10 @@
 .panel-fight {
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--accent);
-  color: var(--table-paper);
+  /* A solid card by day; after dark a quiet one, so that only the pips are lit. */
+  border: 1px solid light-dark(var(--accent), var(--line));
+  background: light-dark(var(--accent), var(--surface-2));
+  color: light-dark(var(--on-accent), var(--text));
 }
 .panel-fight b {
   display: block;
@@ -62,6 +64,10 @@
 }
 .panel-pips i[data-done="true"] {
   background: currentcolor;
+}
+.panel-fight .panel-pips i[data-done="true"] {
+  border-color: light-dark(var(--on-accent), var(--accent));
+  background: light-dark(var(--on-accent), var(--accent));
 }
 
 .panel-person {
@@ -91,9 +97,10 @@
   flex: none;
   width: 34px;
   height: 34px;
+  border: 1.5px solid var(--hero, var(--muted));
   border-radius: 50%;
-  background: var(--hero, var(--muted));
-  color: var(--table-paper);
+  background: color-mix(in oklab, var(--surface-1), var(--hero, var(--muted)) 24%);
+  color: var(--hero, var(--muted));
   font:
     400 17px/1 Georgia,
     serif;
@@ -118,11 +125,13 @@
   font-size: 13px;
   font-style: normal;
   font-weight: 700;
-  color: var(--table-gold);
+  color: var(--gold);
 }
 .panel-leaving {
   padding: 1px 8px;
-  border: 1px solid var(--table-gold);
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
   border-radius: 6px;
 }
 .panel-person[data-fresh] .panel-row {
@@ -130,7 +139,7 @@
 }
 @keyframes panel-fresh {
   from {
-    background: color-mix(in srgb, var(--table-gold) 35%, transparent);
+    background: var(--warn-soft);
   }
 }
 /* Its own line under the words, tall enough to point at; the line itself stays thin. */
@@ -144,7 +153,7 @@
   height: 5px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--border);
+  background: var(--line);
 }
 .panel-health i {
   display: block;
@@ -191,15 +200,15 @@ p.panel-aim {
 .panel-clock .panel-pips {
   grid-column: 1 / -1;
   margin-top: 4px;
-  color: var(--table-gold);
+  color: var(--warn);
 }
 .panel-wanted {
   display: grid;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--table-gold);
+  border: 1px solid var(--bad-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--table-gold) 12%, var(--surface));
+  background: var(--bad-soft);
   font-size: 14px;
 }
 
@@ -258,7 +267,7 @@ p.panel-aim {
   max-width: 80vw;
   padding: 3px 14px;
   border-radius: 22px;
-  background: var(--table-paper);
+  background: var(--paper);
   font-size: 14px;
   white-space: nowrap;
 }
@@ -270,7 +279,8 @@ p.panel-aim {
   padding-left: 7px;
 }
 .adventure-table .panel-pills button[data-tone="urgent"] {
-  border-color: var(--table-gold);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
 }
 .panel-pills .panel-token {
   width: 28px;
@@ -285,14 +295,14 @@ p.panel-aim {
   margin: auto 0 0;
   padding: 0;
   border: 0;
-  border-top: 1px solid var(--control-border);
+  border-top: 1px solid var(--line-strong);
   border-radius: 16px 16px 0 0;
-  background: var(--bg);
+  background: var(--surface-1);
   color: var(--text);
   overflow: hidden;
 }
 .panel-sheet::backdrop {
-  background: color-mix(in srgb, #000 55%, transparent);
+  background: var(--backdrop);
 }
 .panel-sheet[open] {
   display: flex;
@@ -315,7 +325,7 @@ p.panel-aim {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   touch-action: none;
 }
 .panel-sheet-body h2 {

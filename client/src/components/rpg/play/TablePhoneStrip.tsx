@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { TableView } from "@velvet/contracts";
 import { useHeroStyle } from "./heroColors";
-import { Token } from "./PanelPeople";
+import { HOSTILE, Token } from "./PanelPeople";
 import { fightWords, peopleHere } from "./panelWords";
 import { callName } from "./playWords";
 import { freshWords, useFreshPeople, type Fresh } from "./useFreshPeople";
@@ -14,6 +14,8 @@ interface Pill {
   id: string;
   words: ReactNode;
   token?: string;
+  /** Sets the token's colour: the same one the person has in the panel. */
+  style?: CSSProperties;
   tone?: "urgent";
 }
 
@@ -31,6 +33,7 @@ function pills(view: TableView, marks: ReadonlyMap<string, Fresh>): Pill[] {
     found.push({
       id: `person:${person.name}`,
       token: person.name,
+      style: person.attitude === "hostile" ? HOSTILE : undefined,
       words: `${callName(person.name)}, ${
         person.attitude === "hostile" ? "hostile" : marks.get(person.name) === "arrived" ? "just arrived" : "changed"
       }`,
@@ -115,6 +118,7 @@ export function TablePhoneStrip({ view, panel }: { view: TableView; panel: (clos
           {
             id: "health",
             token: me.name,
+            style: meStyle,
             words: (
               <>
                 <span className="sr-only">Your health </span>
@@ -139,7 +143,7 @@ export function TablePhoneStrip({ view, panel }: { view: TableView; panel: (clos
               type="button"
               aria-haspopup="dialog"
               data-tone={pill.tone}
-              style={pill.id === "health" ? meStyle : undefined}
+              style={pill.style}
               onClick={(event) => show(event.currentTarget)}
             >
               {pill.token && <Token name={pill.token} />}

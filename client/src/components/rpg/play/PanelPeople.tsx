@@ -1,12 +1,11 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { TableView } from "@velvet/contracts";
-import { hueColor } from "./ConversationText";
 import { useHeroStyle } from "./heroColors";
 import { elsewhere, peopleHere, personLine, pickOf, sentence, type Member, type PanelPick } from "./panelWords";
 import type { Fresh } from "./useFreshPeople";
 
-/** A warm red that reads in both themes. The words "Hostile" say it too. */
-const HOSTILE = { "--hero": `light-dark(${hueColor(8, true)}, ${hueColor(8)})` } as CSSProperties;
+/** The word "Hostile" says it too. */
+export const HOSTILE = { "--hero": "var(--bad)" } as CSSProperties;
 
 export function Token({ name }: { name: string }) {
   return (
