@@ -14,9 +14,13 @@
   align-items: flex-end;
   gap: 6px;
   padding: 5px 5px 5px 14px;
-  border: 1.5px solid var(--control-border);
+  border: 1.5px solid light-dark(var(--control-border), color-mix(in oklab, var(--surface-1), var(--gold) 55%));
   border-radius: 12px;
-  background: light-dark(#fff, #111a16);
+  background: var(--well);
+  /* The lamp on the table: in the dark this is the one thing that glows. */
+  box-shadow:
+    0 0 0 4px light-dark(transparent, color-mix(in srgb, var(--gold) 9%, transparent)),
+    0 0 34px light-dark(transparent, color-mix(in srgb, var(--gold) 10%, transparent));
 }
 .table-composer-box:focus-within {
   border-color: var(--focus);
@@ -53,13 +57,19 @@
 }
 .adventure-table .table-composer-box .primary {
   padding: 0 18px;
-  color: light-dark(#fffdf7, #17241a);
+  color: var(--on-accent);
   background: var(--accent);
   font-size: 15px;
   font-weight: 650;
 }
 .adventure-table .table-composer-box .primary:hover:not(:disabled) {
   background: var(--accent-hover);
+}
+/* Nothing written yet: it waits for words, it is not out of order. */
+.adventure-table .table-composer-box:has(textarea:placeholder-shown) .primary:disabled {
+  opacity: 0.85;
+  color: var(--on-accent);
+  background: var(--accent);
 }
 .adventure-table .table-composer-box .table-composer-add {
   display: grid;

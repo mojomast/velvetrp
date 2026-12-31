@@ -1,5 +1,5 @@
 .session-controls {
-  border: 1px solid var(--border-color, #666);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 1rem;
   margin-block: 1rem;

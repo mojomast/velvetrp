@@ -8,15 +8,13 @@ import {
 describe("campaign workbench preferences", () => {
   afterEach(() => {
     localStorage.clear();
-    delete document.documentElement.dataset.theme;
     delete document.documentElement.dataset.density;
   });
 
-  it("validates persisted values and applies theme and density", () => {
+  it("validates persisted values and applies the density", () => {
     localStorage.setItem(
       CAMPAIGN_WORKBENCH_PREFERENCES_KEY,
       JSON.stringify({
-        theme: "contrast",
         density: "compact",
         contextWidth: 9999,
         quickToolsWidth: 100,
@@ -25,21 +23,20 @@ describe("campaign workbench preferences", () => {
     );
     const value = readCampaignWorkbenchPreferences();
     expect(value).toMatchObject({
-      theme: "contrast",
       density: "compact",
       contextWidth: 520,
       quickToolsWidth: 220,
       widgets: ["resources"],
     });
     applyCampaignWorkbenchPreferences(value);
-    expect(document.documentElement.dataset).toMatchObject({ theme: "contrast", density: "compact" });
+    expect(document.documentElement.dataset).toMatchObject({ density: "compact" });
   });
 
   it("defaults automatic mechanics narration on and migrates stored payloads", () => {
     expect(readCampaignWorkbenchPreferences()).toMatchObject({ autoNarrateMechanics: true });
     // Older v1 payloads predate the key; migration must keep provider prose enabled.
     localStorage.setItem(CAMPAIGN_WORKBENCH_PREFERENCES_KEY, JSON.stringify({ theme: "dark", density: "compact" }));
-    expect(readCampaignWorkbenchPreferences()).toMatchObject({ theme: "dark", autoNarrateMechanics: true });
+    expect(readCampaignWorkbenchPreferences()).toMatchObject({ density: "compact", autoNarrateMechanics: true });
     localStorage.setItem(CAMPAIGN_WORKBENCH_PREFERENCES_KEY, JSON.stringify({ autoNarrateMechanics: false }));
     expect(readCampaignWorkbenchPreferences()).toMatchObject({ autoNarrateMechanics: false });
     localStorage.setItem(CAMPAIGN_WORKBENCH_PREFERENCES_KEY, JSON.stringify({ autoNarrateMechanics: "no" }));

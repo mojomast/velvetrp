@@ -4,7 +4,7 @@
   max-width: 1180px;
   margin: auto;
   padding: clamp(20px, 4vw, 56px);
-  color: #eee6d7;
+  color: var(--text);
 }
 .campaign-entry header {
   max-width: 780px;
@@ -29,20 +29,20 @@
   font-size: 1.1rem;
 }
 .campaign-entry p {
-  color: #c2c0b3;
+  color: var(--muted);
   line-height: 1.65;
 }
 .campaign-entry .entry-kicker {
   text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.72rem;
-  color: #d5b67c;
+  letter-spacing: 0.07em;
+  font-size: 0.8125rem;
+  color: var(--gold);
 }
 .campaign-entry .entry-next {
   padding: clamp(20px, 3vw, 32px);
-  background: radial-gradient(ellipse at top right, #394431 0, transparent 65%), #232e26;
-  border: 1px solid #536044;
-  border-left: 3px solid #d5b67c;
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
   border-radius: 4px 16px 16px 4px;
   margin-bottom: 20px;
 }
@@ -60,13 +60,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 16px 40px;
-  border-top: 1px solid #465240;
+  border-top: 1px solid var(--line);
   padding-top: 18px;
   margin: 24px 0 0;
 }
 .campaign-entry dt {
-  color: #b9bead;
-  font-size: 0.78rem;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .campaign-entry dd {
   margin: 5px 0 0;
@@ -93,11 +93,11 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border: 1px solid #4a533f;
+  border: 1px solid var(--line);
   border-radius: 50%;
-  color: #d5b67c;
+  color: var(--gold);
   font:
-    0.78rem Georgia,
+    0.8125rem Georgia,
     serif;
 }
 .campaign-entry .entry-steps strong {
@@ -105,7 +105,7 @@
   font-weight: 500;
 }
 .campaign-entry .entry-steps p {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   margin: 5px 0 0;
 }
 .campaign-entry .entry-grid {
@@ -118,7 +118,7 @@
 }
 .campaign-entry .entry-grid > section {
   min-width: 0;
-  border-top: 1px solid #444d3e;
+  border-top: 1px solid var(--line);
   padding-top: 24px;
 }
 .campaign-entry .entry-section-heading {
@@ -146,20 +146,20 @@
 }
 .campaign-entry button {
   min-height: 44px;
-  border: 1px solid #686753;
-  background: #2c352b;
-  color: #f2e8d4;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
   padding: 11px 17px;
   border-radius: 6px;
   cursor: pointer;
   white-space: normal;
 }
 .campaign-entry button:hover:not(:disabled) {
-  background: #414635;
+  background: var(--surface-3);
 }
 .campaign-entry button:focus-visible,
 .campaign-entry h2:focus {
-  outline: 2px solid #e4c78a;
+  outline: 2px solid var(--focus);
   outline-offset: 4px;
 }
 .campaign-entry button:disabled {
@@ -174,26 +174,26 @@
   margin-top: 18px;
 }
 .campaign-entry .entry-primary {
-  background: #dec28b;
-  border-color: #dec28b;
-  color: #242a20;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
 }
 .campaign-entry .entry-primary:hover:not(:disabled) {
-  background: #efd4a1;
-  border-color: #efd4a1;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .campaign-entry .entry-secondary {
   background: transparent;
-  border-color: #58604d;
-  color: #d5d3bf;
+  border-color: var(--line-strong);
+  color: var(--text);
 }
 .campaign-entry .entry-room {
   padding: clamp(18px, 2.5vw, 26px);
   margin-bottom: 16px;
-  border: 1px solid #414d3d;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: #222b24;
+  background: var(--surface-1);
   overflow-wrap: anywhere;
 }
 .campaign-entry .entry-room h3 {
@@ -204,10 +204,10 @@
 }
 .campaign-entry .entry-room-label {
   margin: 0;
-  color: #c5b484;
-  font-size: 0.7rem;
+  color: var(--eyebrow);
+  font-size: 0.8125rem;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.07em;
 }
 .campaign-entry .entry-room-party {
   margin: 0 0 20px;
@@ -215,24 +215,24 @@
 }
 .campaign-entry .entry-readiness {
   padding-top: 16px;
-  border-top: 1px solid #404b3c;
+  border-top: 1px solid var(--line);
   font-size: 0.9rem;
 }
 .campaign-entry .entry-readiness-ready {
-  color: #c9dbad;
+  color: var(--good);
 }
 .campaign-entry .entry-blockers {
   font-size: 0.85rem;
 }
 .campaign-entry .entry-blockers li {
-  border-bottom: 1px solid #404b3c;
+  border-bottom: 1px solid var(--line);
 }
 .campaign-entry .entry-party li {
-  border-bottom: 1px solid #383f35;
+  border-bottom: 1px solid var(--line);
 }
 .campaign-entry footer {
   margin-top: 44px;
-  border-top: 1px solid #44473f;
+  border-top: 1px solid var(--line);
   padding-top: 24px;
 }
 .campaign-entry footer h2 {
@@ -243,15 +243,15 @@
   font-size: 0.86rem;
 }
 .campaign-entry .entry-note {
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   max-width: 760px;
   overflow-wrap: anywhere;
 }
 .campaign-entry .entry-preparation {
   margin: 28px 0;
   padding: clamp(16px, 3vw, 32px);
-  border: 1px solid #686753;
-  background: #202521;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
 }
 .campaign-entry .entry-preparation nav {
   display: flex;
@@ -260,8 +260,8 @@
   margin-bottom: 20px;
 }
 .campaign-entry .entry-preparation [aria-current="step"] {
-  border-color: #e4c78a;
-  background: #414635;
+  border-color: var(--accent);
+  background: var(--surface-3);
 }
 .campaign-entry .entry-preparation fieldset {
   display: grid;
@@ -269,7 +269,7 @@
   margin: 20px 0;
   padding: 20px;
   min-width: 0;
-  border: 1px solid #44473f;
+  border: 1px solid var(--line);
 }
 .campaign-entry .entry-preparation label {
   display: block;
@@ -283,9 +283,9 @@
   width: 100%;
   margin-top: 8px;
   padding: 10px;
-  background: #171c18;
-  color: #e5e0d6;
-  border: 1px solid #686753;
+  background: var(--well);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
   font: inherit;
 }
@@ -295,10 +295,10 @@
 .campaign-entry .entry-preparation summary {
   cursor: pointer;
   padding: 16px 0;
-  color: #e4c78a;
+  color: var(--accent);
 }
 .campaign-entry .entry-recovery {
-  border-left: 3px solid #e4c78a;
+  border-left: 3px solid var(--accent);
   padding: 12px 20px;
   overflow-wrap: anywhere;
 }

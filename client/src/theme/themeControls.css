@@ -1,0 +1,242 @@
+.theme-icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.theme-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.theme-button {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+}
+.theme-button:hover {
+  background: var(--surface-2);
+}
+.theme-dialog {
+  width: min(600px, calc(100% - 24px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface-1);
+  box-shadow: 0 18px 60px var(--shadow);
+}
+.theme-dialog::backdrop {
+  background: var(--backdrop);
+}
+.theme-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.theme-dialog h2 {
+  margin: 0;
+  font:
+    24px/1.2 Georgia,
+    serif;
+}
+
+/* The picker. The names of the previews' parts come from the tokens; color-scheme picks their side. */
+.theme-picker.theme-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.theme-picker legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.theme-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.theme-picker .theme-choice {
+  position: relative;
+  display: grid;
+  grid-template: none;
+  align-content: start;
+  justify-items: stretch;
+  gap: 4px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface-1);
+  font-size: 14px;
+  cursor: pointer;
+}
+.theme-picker .theme-choice:hover {
+  background: var(--surface-2);
+}
+.theme-picker .theme-choice:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.theme-picker .theme-choice:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.theme-picker .theme-choice input {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 14px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.theme-picker .theme-choice input:focus-visible {
+  outline: 0;
+}
+.theme-choice-label {
+  margin-top: 4px;
+  font-weight: 650;
+}
+.theme-picker small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.theme-preview {
+  position: relative;
+  display: block;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.theme-preview-page {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: var(--paper);
+}
+.theme-preview-page[data-light="light"] {
+  color-scheme: light;
+}
+.theme-preview-page[data-light="dark"] {
+  color-scheme: dark;
+}
+.theme-preview[data-count="2"] .theme-preview-page[data-light="light"] {
+  clip-path: polygon(0 0, 59% 0, 43% 100%, 0 100%);
+}
+.theme-preview[data-count="2"] .theme-preview-page[data-light="dark"] {
+  clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%);
+}
+.theme-preview-page > span {
+  position: absolute;
+  left: 10px;
+  height: 4px;
+  border-radius: 2px;
+}
+.theme-preview-page > .theme-preview-bar {
+  inset: 0 0 auto;
+  height: 18px;
+  border-radius: 0;
+  background: var(--bar);
+  border-bottom: 1px solid var(--bar-line);
+  color: var(--on-bar-gold);
+}
+.theme-preview-bar .theme-icon {
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  width: 14px;
+  height: 14px;
+}
+.theme-preview-page[data-light="dark"] .theme-preview-bar .theme-icon {
+  left: auto;
+  right: 34px;
+}
+.theme-preview-page > .theme-preview-name {
+  top: 29px;
+  width: 30%;
+  background: var(--hero-3);
+}
+.theme-preview-page > .theme-preview-line {
+  top: 40px;
+  width: calc(100% - 20px);
+  background: color-mix(in srgb, var(--text-story) 55%, var(--paper));
+}
+.theme-preview-line + .theme-preview-line {
+  top: 49px;
+}
+.theme-preview-page > .theme-preview-action {
+  top: auto;
+  right: 10px;
+  bottom: 8px;
+  left: auto;
+  width: 26px;
+  height: 11px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.theme-picker .theme-contrast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 14px 0 0;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+.theme-picker .theme-contrast input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+@media (max-width: 560px) {
+  .theme-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* One hour of the story fades into the next. */
+[data-theme-fade]::view-transition-old(root),
+[data-theme-fade]::view-transition-new(root) {
+  animation-duration: 0.9s;
+}
+[data-theme-fade]::view-transition {
+  pointer-events: none;
+}
+
+/* In the bar of the play screen. A phone has no room there: Table tools, Display has every choice. */
+.table-header .theme-button svg {
+  display: block;
+}
+@media (max-width: 760px) {
+  .table-header .theme-button {
+    display: none;
+  }
+}

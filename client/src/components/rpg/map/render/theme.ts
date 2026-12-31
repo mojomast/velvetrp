@@ -92,9 +92,36 @@ const DEFAULT_PALETTE: MapPalette = {
   cursorCasing: "#11151a",
 };
 
+const TERRAIN_AT_NIGHT: MapPalette["terrain"] = {
+  unknown: { base: "#191b21", shade: "#13151a", highlight: "#272a32" },
+  floor: { base: "#6b6459", shade: "#565046", highlight: "#7b7366" },
+  wall: { base: "#343842", shade: "#252830", highlight: "#4a4f5b" },
+  door: { base: "#66472f", shade: "#4a3321", highlight: "#7f5b3d" },
+  water: { base: "#24506b", shade: "#1a3d54", highlight: "#3d708b" },
+  rubble: { base: "#534d46", shade: "#3d3833", highlight: "#696259" },
+  sand: { base: "#7d6d4c", shade: "#67593c", highlight: "#8f7f5e" },
+  grass: { base: "#435a3a", shade: "#32452b", highlight: "#57704b" },
+  stone: { base: "#5b5b5c", shade: "#464647", highlight: "#6e6e6f" },
+};
+
 /** theme.test.ts holds the contrast ratios that any change to these values must keep. */
 export const MAP_PALETTES: Readonly<Record<MapTheme, MapPalette>> = {
   default: DEFAULT_PALETTE,
+  // The same map by lamplight, for a dark page: every ground lies lower, what glows is a little stronger.
+  night: {
+    ...DEFAULT_PALETTE,
+    explored: "#1f2229",
+    exploredHatch: { color: "#7d8592", alpha: 0.16 },
+    terrain: TERRAIN_AT_NIGHT,
+    wallLitEdge: { color: "#7e8593", alpha: 0.7 },
+    grid: { color: "#ffffff", alpha: 0.1 },
+    glow: { color: "#ffc877", alpha: 0.16, edgeDim: 0.12 },
+    // Fainter ground and brighter lines: on dark ground the black casing no longer helps them.
+    reachableFill: { color: "#53c987", alpha: 0.16 },
+    reachableOutline: "#6fdc9f",
+    tokenRing: { friendly: "#74c6f9", neutral: "#e6bb61", hostile: "#ff9a93" },
+    path: "#edbd72",
+  },
   contrast: {
     ...DEFAULT_PALETTE,
     background: "#000000",

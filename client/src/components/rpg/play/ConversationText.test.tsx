@@ -62,7 +62,7 @@ describe("authoritative artwork", () => {
   });
 });
 
-const hue = (identity: string) => Number(/^hsl\((\d+) /.exec(speakerColor(identity))![1]);
+const hue = (identity: string) => Number(/ (\d+)\)$/.exec(speakerColor(identity))![1]);
 
 describe("speaker colours", () => {
   it("never gives another speaker a colour close to the Dungeon Master's", () => {
