@@ -111,12 +111,11 @@
   stroke-linejoin: round;
 }
 .scene-strip[data-folded="true"] {
-  --scene-fade: 0px;
-  height: calc(var(--table-bar, 0px) + 44px);
+  --scene-fade: 12px;
+  height: calc(var(--table-bar, 0px) + 44px + var(--scene-fade));
 }
 .scene-strip[data-folded="true"] .scene-strip-picture {
-  -webkit-mask-image: none;
-  mask-image: none;
+  --melt: linear-gradient(#000 calc(100% - var(--scene-fade) - 4px), transparent);
 }
 /* The skyline and what stands on it, rather than the clouds. */
 .scene-strip[data-folded="true"] .scene-picture {
@@ -126,11 +125,12 @@
   background: linear-gradient(#0a0c14b8, #0a0c1494 45%, #0a0c14b8 62%, #0a0c14c4);
 }
 .scene-strip[data-folded="true"] .scene-strip-words {
+  inset: var(--table-bar, 0px) 0 auto;
   flex-direction: row;
   align-items: baseline;
   justify-content: flex-start;
   gap: 12px;
-  padding: 9px 64px 0 24px;
+  padding-block: 8px 0;
   white-space: nowrap;
 }
 .scene-strip[data-folded="true"] h2 {
@@ -142,7 +142,7 @@
   font-size: 14px;
 }
 .scene-strip[data-folded="true"] .scene-strip-fold {
-  bottom: 0;
+  bottom: var(--scene-fade);
   background: transparent;
 }
 @media (max-width: 760px) {

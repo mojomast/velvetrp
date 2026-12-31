@@ -67,7 +67,7 @@ export function* flood(stage: Stage, shore: number, more: () => void): Generator
       target[i + 2] = b;
       target[i + 3] = 255;
     }
-    if (row % 24 === 23) yield;
+    if (row % 8 === 7) yield;
   }
   pen.putImageData(to, 0, edge);
   // A thin bright line where the water meets the shore.

@@ -68,7 +68,7 @@
 @media (max-width: 760px) {
   .scene-heroes {
     right: 58px;
-    bottom: calc(var(--scene-fade) - 12px);
+    bottom: calc(var(--scene-fade) - 4px);
   }
   .scene-heroes-here {
     gap: 5px;

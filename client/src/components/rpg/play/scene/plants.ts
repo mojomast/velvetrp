@@ -129,7 +129,7 @@ export function broadleaf(
     }
     pen.fill();
   }
-  const dabs = Math.round(clamp(size * density * 7, 14, 1700));
+  const dabs = Math.round(clamp(size * density * 6, 14, 1200));
   const leaf = size * clamp(0.36 / Math.sqrt(size * density), 0.011, 0.09);
   // One path for each tone: hundreds of single fills would take most of a forest's time.
   const paths: number[][] = [[], [], [], []];

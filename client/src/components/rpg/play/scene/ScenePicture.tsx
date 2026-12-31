@@ -19,7 +19,11 @@ export interface SceneView {
   image?: string | null;
 }
 
-export const lookOf = (view: Pick<SceneView, "place" | "look">): PlaceLook => view.look ?? guessLook(view.place ?? "");
+/** A hollow where the ground sank is seen from above, even where the words also speak of galleries under it. */
+export function lookOf({ place, look, description }: Pick<SceneView, "place" | "look" | "description">): PlaceLook {
+  const known = look ?? guessLook(place ?? "");
+  return known === "underground" && readDetails(place ?? "", description).dish ? "town" : known;
+}
 export const hourOf = (time: WorldTime | null): number => stepHour(time ? hourOfClock(time.clock) : NO_CLOCK);
 
 /** The sky of this hour as plain colours: there at once, and never replaced by an empty box. */
@@ -106,7 +110,8 @@ export function ScenePicture({ view, label }: { view: SceneView; label: string }
     };
   }, [key]);
 
-  const fire = look === "indoors" || look === "underground" || (look === "works" && !readDetails(place, view.description).mine);
+  const fire =
+    look === "indoors" || look === "underground" || (look === "works" && !readDetails(place, view.description).mine);
   return (
     <div
       ref={box}

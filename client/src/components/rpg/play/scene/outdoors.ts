@@ -260,7 +260,7 @@ function* compose(
       things[next]!.draw();
       next += 1;
       drawn += 1;
-      if (drawn % 5 === 0) yield;
+      if (drawn % 2 === 0) yield;
     }
     yield;
   }
@@ -559,8 +559,7 @@ export function* mountain(stage: Stage): Steps {
     } else if (z < 620) {
       // Broken rock that falls steeply towards the way.
       const rock = bump(x, z, cragAt, 372, 58, 62);
-      if (rock > 0.02)
-        height += Math.max(0, rock ** 0.62 - 0.09) * (32 + noise.ridged(x / 34 + 3, z / 60, 4) * 28);
+      if (rock > 0.02) height += Math.max(0, rock ** 0.62 - 0.09) * (32 + noise.ridged(x / 34 + 3, z / 60, 4) * 28);
     }
     return height + 26 * bump(x, z, -300, 520, 190, 130) + 12 * bump(x, z, 330, 560, 140, 120);
   };

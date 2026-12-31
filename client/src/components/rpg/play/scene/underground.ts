@@ -303,7 +303,7 @@ function* rock(
       data[i + 2] = (lerp(color[2], vein[2], seam) / 255) * dim * lb;
       data[i + 3] = 255;
     }
-    if (r % 12 === 11) yield;
+    if (r % 4 === 3) yield;
   }
   own.putImageData(image, 0, 0);
   pen.drawImage(canvas, 0, 0, width, height);

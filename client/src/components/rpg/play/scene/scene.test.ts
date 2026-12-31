@@ -5,6 +5,7 @@ import { hourOfClock, sceneTint, stepHour } from "./hours";
 import { paintScene } from "./paint";
 import { moonAge } from "./sky";
 import type { Canvas } from "./stage";
+import { lookOf } from "./ScenePicture";
 import { guessLook, readDetails } from "./words";
 
 const LOOKS: PlaceLook[] = [
@@ -58,9 +59,9 @@ function ledger() {
   return { make, result: () => ({ sum, broken }) };
 }
 
-function paint(place: string, look: PlaceLook, hour: number, width = 360) {
+function paint(place: string, look: PlaceLook, hour: number, width = 360, description?: string) {
   const book = ledger();
-  const order = orderFor({ place, look, hour, day: 3, width, height: 168, density: 1 });
+  const order = orderFor({ place, look, hour, day: 3, width, height: 168, density: 1, description });
   for (const _ of paintScene(book.make(1, 1), order, book.make));
   return book.result();
 }
@@ -104,6 +105,47 @@ it("reads snow only where the words say that it is cold", () => {
   expect(readDetails("Harbour", "Sand and gravel are sold here.").dry).toBe(false);
 });
 
+const SLAKE =
+  "A stone apron rings a wide subsidence dish where the first galleries were opened; the ground here has shifted " +
+  "enough that doorframes no longer sit true and the bell-post leans on a fresh brace.";
+
+it("takes from a description only what it says is here now", () => {
+  expect(readDetails("Slake-Head", SLAKE)).toMatchObject({
+    dish: true,
+    post: true,
+    bell: true,
+    aslant: true,
+    tower: false,
+  });
+  expect(readDetails("Slake", "A stone bridge crosses the river, and a tower guards it.")).toMatchObject({
+    bridge: true,
+    tower: true,
+  });
+  for (const words of [
+    "The tower burned down and is gone.",
+    "The road leads to a castle, a day away.",
+    "People say a lighthouse stood here once.",
+    "A village without a well, a market or a gatehouse.",
+    "Shafts of light fall between the houses.",
+    "Quiet lanes, as well as gardens.",
+  ])
+    expect(
+      Object.entries(readDetails("Slake", words)).filter(([, there]) => there),
+      words,
+    ).toEqual([]);
+});
+
+it("paints the place its description tells of, on a wide screen and on a phone", () => {
+  for (const width of [390, 1000]) {
+    const told = paint("Slake-Head", "town", 20, width, SLAKE);
+    expect(told.broken).toBe(0);
+    expect(told).not.toEqual(paint("Slake-Head", "town", 20, width));
+  }
+  // Galleries under a hollow do not take the picture below ground; galleries alone do.
+  expect(lookOf({ place: "Slake-Head", look: "underground", description: SLAKE })).toBe("town");
+  expect(lookOf({ place: "Slake-Head", look: "underground", description: "A gallery." })).toBe("underground");
+});
+
 it("guesses a look from a name, and a town from nothing", () => {
   expect(guessLook("Rolling Furnace")).toBe("works");
   expect(guessLook("Drowned Gallery")).toBe("underground");
@@ -121,6 +163,7 @@ it("changes in steps of twenty minutes, and with the moon only at night", () => 
   expect(key({ day: 2 })).toBe(key({}));
   expect(key({ hour: 23, day: 2 })).not.toBe(key({ hour: 23 }));
   expect(key({ description: "A quiet lane." })).toBe(key({}));
+  expect(key({ description: "A tower stands here." })).not.toBe(key({}));
   expect(orderFor({ ...wish, hour: 12, width: 5000, density: 3 })).toMatchObject({ width: 2560, density: 2 });
   expect(moonAge(1)).toBeLessThan(0.5);
   expect(moonAge(29)).toBe(moonAge(1));
