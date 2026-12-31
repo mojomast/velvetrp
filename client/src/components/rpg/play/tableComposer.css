@@ -67,7 +67,7 @@
 }
 /* Nothing written yet: it waits for words, it is not out of order. */
 .adventure-table .table-composer-box:has(textarea:placeholder-shown) .primary:disabled {
-  opacity: 0.85;
+  opacity: 1;
   color: var(--on-accent);
   background: var(--accent);
 }
