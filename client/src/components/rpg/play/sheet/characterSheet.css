@@ -1,0 +1,583 @@
+/* The hero as a sheet of good paper: large numbers, one edge for the eye, lines instead of boxes. */
+.character-sheet {
+  --edge: 20px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.35;
+}
+.character-sheet :is(p, ul, dl, dd, h2, h3) {
+  margin: 0;
+  padding: 0;
+}
+.character-sheet ul {
+  list-style: none;
+}
+.adventure-table .character-sheet button {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  text-align: start;
+  font-weight: 400;
+}
+.character-sheet :focus-visible {
+  outline-offset: -2px;
+  border-radius: 9px;
+}
+.character-sheet svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px 10px 12px var(--edge);
+}
+.sheet-head > :is(div, h2) {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-head h2 {
+  font:
+    400 25px/1.15 Georgia,
+    serif;
+}
+.sheet-head p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.sheet-token {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border: 2px solid var(--hero);
+  border-radius: 50%;
+  color: light-dark(var(--on-accent), var(--hero));
+  background: light-dark(var(--hero), color-mix(in oklab, var(--surface-1), var(--hero) 24%));
+  font:
+    400 27px/1 Georgia,
+    serif;
+}
+.adventure-table .character-sheet .sheet-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  color: var(--muted);
+}
+
+/* Four numbers between two lines. */
+.sheet-vitals {
+  border-block: 1px solid var(--line);
+}
+.sheet-numbers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sheet-numbers[data-health="true"] {
+  grid-template-columns: minmax(0, 1.75fr) repeat(3, minmax(0, 1fr));
+}
+.adventure-table .sheet-numbers button {
+  display: grid;
+  align-content: start;
+  min-height: 74px;
+  padding: 10px 6px 10px 13px;
+  border-radius: 0;
+}
+.sheet-numbers button + button {
+  box-shadow: -1px 0 var(--line);
+}
+.adventure-table .sheet-numbers button:first-child {
+  padding-inline: var(--edge) 14px;
+}
+.sheet-numbers b {
+  font:
+    400 24px/1.15 Georgia,
+    serif;
+  white-space: nowrap;
+}
+.sheet-numbers b span {
+  color: var(--muted);
+  font-size: 17px;
+}
+.sheet-numbers small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.sheet-numbers [data-low="true"] :is(b, small) {
+  color: var(--bad);
+}
+.sheet-numbers [data-low="true"] {
+  --hero: var(--bad);
+}
+.sheet-bar {
+  display: flex;
+  height: 6px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.sheet-bar i {
+  flex: none;
+  background: var(--hero);
+}
+.sheet-bar i[data-extra="true"] {
+  background: repeating-linear-gradient(135deg, var(--info) 0 3px, transparent 3px 5px);
+}
+.sheet-answer {
+  padding: 2px var(--edge) 12px !important;
+  color: var(--text);
+  font-size: 14.5px;
+}
+
+.sheet-troubles {
+  padding: 4px var(--edge);
+  border-bottom: 1px solid var(--line);
+  background: var(--warn-soft);
+}
+.sheet-troubles b {
+  color: var(--warn);
+}
+.character-sheet .sheet-troubles small {
+  color: var(--text);
+}
+
+.sheet-abilities {
+  padding: 14px var(--edge) 4px;
+}
+.sheet-abilities > [role="group"][data-across] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+.adventure-table .sheet-abilities [data-ability] button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  width: 100%;
+  min-height: 58px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.adventure-table .sheet-abilities [data-ability] button:hover {
+  background: var(--surface-3);
+}
+.adventure-table .sheet-abilities [data-ability] button[aria-expanded="true"] {
+  background: color-mix(in oklab, var(--surface-1), var(--hero) 17%);
+  box-shadow: inset 0 0 0 1.5px var(--hero);
+}
+.sheet-abilities [data-ability] b {
+  font:
+    400 22px/1.15 Georgia,
+    serif;
+}
+.sheet-abilities [data-ability] small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.sheet-abilities [data-hampered="true"] :is(b, small) {
+  color: var(--warn);
+}
+.sheet-abilities [data-hampered="true"] small {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.sheet-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  margin-top: 8px;
+  padding-inline: calc(var(--edge) - 10px);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+.adventure-table .sheet-tabs button {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 46px;
+  padding: 0 11px;
+  border-radius: 0;
+  color: var(--muted);
+}
+.adventure-table .sheet-tabs button[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 650;
+  box-shadow: inset 0 -3px var(--hero);
+}
+.sheet-dot {
+  position: absolute;
+  top: 10px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.sheet-page {
+  flex: 1;
+  padding: 2px var(--edge) 12px;
+}
+.sheet-hint {
+  padding: 12px 0 0 !important;
+  color: var(--muted);
+  font-size: 14px;
+}
+.sheet-section {
+  padding-top: 16px;
+}
+.sheet-section h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 3px;
+  color: var(--text);
+  font:
+    400 18px/1.3 Georgia,
+    serif;
+}
+
+.adventure-table .character-sheet .sheet-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 20px);
+  min-height: 48px;
+  margin-inline: -10px;
+  padding: 5px 10px;
+  border-radius: 9px;
+}
+.adventure-table .character-sheet .sheet-row:hover {
+  background: var(--surface-2);
+}
+.adventure-table .character-sheet .sheet-row[aria-expanded="true"] {
+  background: color-mix(in oklab, var(--surface-1), var(--hero) 17%);
+}
+.sheet-words {
+  display: grid;
+  min-width: 0;
+}
+.sheet-words b {
+  font-weight: 600;
+}
+.sheet-words small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-words small[data-tone="warn"] {
+  color: var(--warn);
+}
+.sheet-row[aria-expanded="true"] small,
+.sheet-troubles small,
+.sheet-ties small,
+.sheet-row[data-quiet="true"] small {
+  white-space: normal;
+}
+.sheet-row[data-quiet="true"] :is(b, .sheet-number, .sheet-note) {
+  color: var(--muted);
+  font-weight: 400;
+}
+.sheet-number {
+  min-width: 28px;
+  text-align: end;
+  font:
+    400 19px/1.2 Georgia,
+    serif;
+}
+.sheet-note {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: end;
+  white-space: nowrap;
+}
+[data-columns="damage"] .sheet-note {
+  min-width: 58px;
+}
+.sheet-star {
+  color: var(--gold);
+}
+.character-sheet .sheet-star svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+  stroke-linejoin: round;
+}
+
+/* What is open: a few words on it, then what to do with it. */
+.sheet-open {
+  padding: 2px 0 12px;
+  scroll-margin: 56px 0 8px;
+}
+.sheet-details {
+  display: grid;
+  gap: 5px;
+  padding: 7px 0 9px;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.adventure-table .character-sheet .sheet-more {
+  min-height: 44px;
+  margin: -13px 0;
+  padding: 0 6px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sheet-intents {
+  display: grid;
+  padding: 6px;
+  border: 1px solid light-dark(var(--accent), var(--line));
+  border-radius: 12px;
+  color: light-dark(var(--on-accent), var(--text));
+  background: light-dark(var(--accent), var(--surface-2));
+}
+.adventure-table .character-sheet .sheet-intents button {
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+.adventure-table .character-sheet .sheet-intents button:first-child {
+  background: light-dark(color-mix(in srgb, var(--on-accent) 15%, transparent), var(--accent-soft));
+}
+.adventure-table .character-sheet .sheet-intents button:is(:hover, :focus-visible) {
+  background: light-dark(var(--accent-hover), var(--surface-3));
+}
+.sheet-intents :focus-visible {
+  outline-color: light-dark(var(--on-accent), var(--focus));
+}
+.sheet-intents button[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: default;
+}
+.sheet-intents small {
+  font-size: 14px;
+  opacity: 0.85;
+}
+.sheet-wait {
+  padding: 4px 0 8px !important;
+  color: var(--muted);
+  font-size: 14px;
+}
+.adventure-table .character-sheet :is(.sheet-all, .sheet-foot button) {
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.adventure-table .character-sheet :is(.sheet-all, .sheet-foot button):hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sheet-plain {
+  padding: 14px 0 !important;
+  color: var(--muted);
+  font:
+    400 16px/1.5 Georgia,
+    serif;
+}
+.character-sheet:has(> .sheet-plain) > :not(header) {
+  margin-inline: var(--edge) !important;
+}
+.sheet-lead {
+  padding: 14px 0 0 !important;
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.sheet-lead b {
+  color: var(--text);
+  font:
+    400 18px/1 Georgia,
+    serif;
+}
+
+.sheet-slots,
+.sheet-slots > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sheet-slots {
+  gap: 9px;
+  padding: 2px 6px;
+  margin-right: -6px;
+  border-radius: 8px;
+  color: var(--muted);
+  font:
+    14px/1.3 system-ui,
+    sans-serif;
+}
+.sheet-slots i {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--hero);
+  border-radius: 50%;
+}
+.sheet-slots i[data-left="true"] {
+  background: var(--hero);
+}
+
+.sheet-money {
+  padding-top: 8px !important;
+}
+.sheet-search {
+  padding-top: 8px !important;
+}
+.adventure-table .sheet-search input {
+  width: 100%;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--well);
+  font-size: 15px;
+}
+
+.sheet-steps {
+  display: grid;
+  gap: 4px;
+  padding: 0 0 8px !important;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.sheet-steps li {
+  position: relative;
+  padding-left: 20px;
+}
+.sheet-steps li::before {
+  content: "";
+  position: absolute;
+  top: 0.35em;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+}
+.sheet-steps li[data-done="true"]::before {
+  border-color: var(--good);
+  background: var(--good);
+}
+/* In a tie the words are the thing, and what kind it is stands above them. */
+.sheet-ties b {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.character-sheet .sheet-ties small {
+  color: var(--text);
+  font:
+    400 16.5px/1.45 Georgia,
+    serif;
+}
+.sheet-known {
+  display: grid;
+  gap: 8px;
+  padding: 4px 0 !important;
+  font:
+    400 16px/1.45 Georgia,
+    serif;
+}
+.sheet-known [data-tone="bad"] {
+  color: var(--bad);
+}
+.sheet-who {
+  display: grid;
+  gap: 8px;
+  padding: 5px 0 !important;
+}
+.sheet-who > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: baseline;
+}
+.sheet-who dt {
+  color: var(--muted);
+  font-size: 14px;
+}
+.sheet-who small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.sheet-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 8px var(--edge) 0;
+  padding: 6px 0 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* A change is said in a word beside it, and seen for a moment behind it. */
+.sheet-mark {
+  margin-left: 7px;
+  color: var(--gold);
+  font:
+    700 13px/1 system-ui,
+    sans-serif;
+}
+.character-sheet [data-fresh="true"] {
+  animation: sheet-fresh 1.8s ease-out 1;
+}
+@keyframes sheet-fresh {
+  from {
+    background-color: color-mix(in oklab, var(--surface-1), var(--gold) 34%);
+  }
+}
+@media (max-width: 380px) {
+  .character-sheet {
+    --edge: 16px;
+  }
+  .adventure-table .sheet-tabs button {
+    padding-inline: 9px;
+  }
+  .adventure-table .sheet-numbers button {
+    padding-inline: 9px 4px;
+  }
+  .sheet-numbers b {
+    font-size: 21px;
+  }
+}
+@media (forced-colors: active) {
+  .sheet-tabs button[aria-selected="true"] {
+    border-bottom: 3px solid Highlight !important;
+  }
+  .character-sheet .sheet-row[aria-expanded="true"],
+  .sheet-abilities [data-ability] button {
+    border: 1px solid ButtonText !important;
+  }
+  .sheet-bar i,
+  .sheet-slots i[data-left="true"] {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

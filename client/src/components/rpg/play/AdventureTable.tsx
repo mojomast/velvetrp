@@ -34,10 +34,11 @@ type Props = {
   /** At most one notice; see TableNotice. */
   notice?: ReactNode;
   /**
-   * Stands to the left of the story: about 380px beside it, and the whole screen on a phone. While something is
-   * mounted here, Character in the header opens and closes it; without it, Character opens its drawer.
+   * Stands to the left of the story: about 380px beside it, over it where there is less room, and always above the
+   * input. While something is mounted here, Character in the header opens and closes it; without it, Character opens
+   * its drawer.
    */
-  sheet?: { content: ReactNode; open: boolean; onOpen: (open: boolean) => void };
+  sheet?: { content: (close: () => void) => ReactNode; open: boolean; onOpen: (open: boolean) => void };
   story: ReactNode;
   map: ReactNode;
   composer: ReactNode;
@@ -50,7 +51,7 @@ type Props = {
 };
 
 /** Below this the sheet and a readable story no longer fit side by side. The stylesheet has the same number. */
-const SHEET_COVERS = "(max-width: 860px)";
+const SHEET_COVERS = "(max-width: 1199px)";
 
 function useMedia(query: string): boolean {
   const read = () => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
@@ -161,6 +162,11 @@ export function AdventureTable({
         event.preventDefault();
         onTool("help");
       }
+      if (event.key === "c" && sheet && !editing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        if (sheetOpen) closeSheet();
+        else sheet.onOpen(true);
+      }
       if (event.key !== "F6") return;
       const panes = [
         sheetRef.current,
@@ -183,7 +189,7 @@ export function AdventureTable({
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [activeTool, onTool, view]);
+  }, [activeTool, onTool, view, sheet, sheetOpen]);
 
   return (
     <main
@@ -311,15 +317,11 @@ export function AdventureTable({
               closeSheet();
             }}
           >
-            {covered && (
-              <button type="button" className="table-sheet-close" onClick={closeSheet}>
-                Back to the story
-              </button>
-            )}
-            {sheet.content}
+            {sheet.content(closeSheet)}
           </section>
         )}
-        <section className="table-stage" aria-label="Adventure room" {...(covered ? { inert: "" } : {})}>
+        {covered && <div className="table-sheet-shade" aria-hidden="true" onClick={closeSheet} />}
+        <section className="table-stage" aria-label="Adventure room">
           <div className="table-notice-slot">{notice}</div>
           <section
             ref={storyRef}
@@ -329,6 +331,7 @@ export function AdventureTable({
             aria-labelledby="table-story-tab"
             tabIndex={0}
             hidden={view !== "story"}
+            {...(covered ? { inert: "" } : {})}
           >
             {story}
           </section>
@@ -340,6 +343,7 @@ export function AdventureTable({
             aria-labelledby="table-map-tab"
             tabIndex={0}
             hidden={view !== "map"}
+            {...(covered ? { inert: "" } : {})}
           >
             {map}
           </section>
@@ -391,7 +395,7 @@ export function AdventureTable({
         </div>
         <p className="table-keyboard-hint">
           <kbd>Ctrl</kbd> <kbd>Enter</kbd> sends your words. <kbd>F6</kbd> moves between the parts of the screen.{" "}
-          <kbd>?</kbd> opens the player’s guide.
+          <kbd>C</kbd> opens your character. <kbd>?</kbd> opens the player’s guide.
         </p>
       </dialog>
       <WorkbenchPreferencesDialog

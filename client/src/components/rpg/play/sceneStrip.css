@@ -92,7 +92,7 @@
   -webkit-mask-image: linear-gradient(transparent 14px, #000 42px);
   mask-image: linear-gradient(transparent 14px, #000 42px);
 }
-@media (min-width: 861px) {
+@media (min-width: 761px) {
   .scene-strip:not([data-folded="true"]) ~ .table-layout .table-sheet {
     padding-top: 44px;
     scroll-padding-top: 44px;

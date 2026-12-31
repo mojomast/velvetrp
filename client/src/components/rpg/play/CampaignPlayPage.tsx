@@ -85,6 +85,7 @@ import { useSceneImage } from "./scene/useSceneImage";
 import { useTableView, type TableViewApi } from "./useTableView";
 import { IntentProvider } from "./intent/IntentProvider";
 import { usePlaySheet, type GetPlaySheet } from "./intent/usePlaySheet";
+import { CharacterSheet } from "./sheet/CharacterSheet";
 import { useSentenceBuilder } from "./intent/useSentenceBuilder";
 import { SceneIllustration, SceneImageDmPanel } from "./SceneImagePanel";
 import type { SceneImageApi } from "../../../api";
@@ -448,6 +449,7 @@ export function CampaignPlayPage({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const headingFocusedRef = useRef(false);
   const [sheetState, setSheetState] = useState<GameplaySheetState>({ kind: "closed" });
+  const [besideOpen, setBesideOpen] = useState(false);
   const sheetRequestRef = useRef(0);
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
   const drawerOverlayRef = useRef<HTMLDivElement>(null);
@@ -2646,7 +2648,8 @@ export function CampaignPlayPage({
                 canReference: referenceReady,
                 onOpenSheet: () => {
                   leave();
-                  openTool("character");
+                  if (api.getPlaySheet) setBesideOpen(true);
+                  else openTool("character");
                 },
               }
             : null
@@ -2703,6 +2706,23 @@ export function CampaignPlayPage({
           exitDisabled={blockedByReview}
           fight={combatBarNode}
           notice={<TableNotice items={notices} />}
+          sheet={
+            api.getPlaySheet && selectedActorId
+              ? {
+                  open: besideOpen,
+                  onOpen: setBesideOpen,
+                  content: (close) => (
+                    <CharacterSheet
+                      sheet={playSheet}
+                      view={tableData}
+                      open={besideOpen}
+                      onClose={close}
+                      onFull={() => openTool("character")}
+                    />
+                  ),
+                }
+              : undefined
+          }
           story={conversationNode}
           map={contextNode}
           composer={
