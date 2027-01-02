@@ -76,7 +76,7 @@ describe("CampaignReplay", () => {
 
   it("maps the transcript's declaration plus director narration into the replay log", () => {
     renderReplay();
-    const log = screen.getByRole("log", { name: "Replayed session" });
+    const log = screen.getByRole("log", { name: "The story so far" });
     expect(log.textContent).toContain("I draw my blade.");
     expect(log.textContent).toContain("The blade hums.");
     expect(log.textContent).toContain("The ember crown awakens.");
@@ -125,6 +125,6 @@ describe("CampaignReplay", () => {
         onExit={() => undefined}
       />,
     );
-    expect(screen.getByText(/No replayable history yet/)).toBeTruthy();
+    expect(screen.getByText(/Nothing to replay yet/)).toBeTruthy();
   });
 });

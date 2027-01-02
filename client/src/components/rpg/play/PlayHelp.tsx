@@ -40,7 +40,7 @@ const topics = [
   {
     title: "Character, inventory, and powers",
     tags: "sheet equipment item stats hp spells resources gift consume drop shop trade attachments context",
-    text: "Press a person, a thing or a spell on the screen and choose what you want to do with it: the beginning of a sentence appears in your action, with gaps for what is still open. In your action, type @ for people and places or / for what your hero has. Backspace takes a piece out like a letter. Open Character to search or jump to a section, then select any entry: identity, ancestry, background, class, attribute, statistic, progression, skill, save, feature, resource, item, spell, effect, or calculation. You can attach up to 16 references, including unavailable spells you want to ask about. Each selection shows its value and an Added state; select it again to remove it. Back to draft returns to your words, which stay unchanged. Send action sends your words and exact selectors together; the server resolves current sheet facts for the DM and preserves them in the transcript. Drafts and references are saved separately for each character and room in this tab until the original turn is durably acknowledged. Refresh sheet updates values and removes entries no longer available. For actual equipment, wallet, shop, rest, and trade commands, choose Inventory & equipment and use its review controls. Combat powers and consumables remain in Combat & rewards. Selecting context never spends, casts, rolls, or changes the character.",
+    text: "Press a person, a thing or a spell on the screen and choose what you want to do with it: the beginning of a sentence appears in your action, with gaps for what is still open. In your action, type @ for people and places or / for what your hero has. Backspace takes a piece out like a letter. Open Character to search or jump to a section, then select any entry: identity, ancestry, background, class, attribute, statistic, progression, skill, save, feature, resource, item, spell, effect, or calculation. You can attach up to 16 references, including unavailable spells you want to ask about. Each selection shows its value and an Added state; select it again to remove it. Back to draft returns to your words, which stay unchanged. Send action sends your words and exact selectors together; the server resolves current sheet facts for the DM and preserves them in the transcript. Drafts and references are saved separately for each character and room in this tab until the original turn is durably acknowledged. Refresh sheet updates values and removes entries no longer available. For actual equipment, wallet, shop, rest, and trade commands, choose Belongings and use its review controls. Combat powers and consumables remain in Combat & rewards. Selecting context never spends, casts, rolls, or changes the character.",
   },
   {
     title: "Advancement without leaving the table",
@@ -65,7 +65,7 @@ const topics = [
   {
     title: "Rest and recovery",
     tags: "camp short long heal health resources",
-    text: "GMs can review short or long rest for controlled characters in GM tools. A controlled actor's Inventory & equipment panel also exposes Review rest when resource state is available. Confirm the exact rest intent; the server decides eligibility and what recovers, and can reject rest during combat. This does not automatically rest the entire party, advance time, create a camp, or generate narration. Describing a rest in prose is not evidence of committed recovery.",
+    text: "GMs can review short or long rest for controlled characters in GM tools. A controlled actor's Belongings panel also exposes Review rest when resource state is available. Confirm the exact rest intent; the server decides eligibility and what recovers, and can reject rest during combat. This does not automatically rest the entire party, advance time, create a camp, or generate narration. Describing a rest in prose is not evidence of committed recovery.",
   },
   {
     title: "Rewards and receipts",
@@ -111,13 +111,13 @@ export function PlayHelp() {
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Try movement, rest, recovery..."
+          placeholder="Try moving, resting, travel…"
         />
       </label>
       <p role="status">
         {matches.length} {matches.length === 1 ? "topic" : "topics"}
       </p>
-      {matches.length === 0 && <p>No matching topics. Try a shorter phrase or a gameplay term.</p>}
+      {matches.length === 0 && <p>Nothing matches. Try fewer or simpler words.</p>}
       {matches.map((topic) => (
         <article key={topic.title}>
           <h3>{topic.title}</h3>

@@ -261,7 +261,7 @@ export function CombatCommandBar({
       setClockRefresh((value) => value + 1);
       onChanged();
     } catch {
-      setNotice("Play could not be resumed. Refresh combat state before retrying.");
+      setNotice("Play could not be resumed. Reload the page and try again.");
     } finally {
       setPending(null);
     }

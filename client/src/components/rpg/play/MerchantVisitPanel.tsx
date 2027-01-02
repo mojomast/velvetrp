@@ -54,12 +54,10 @@ type Notice = { kind: "status" | "error"; text: string };
 const economyKey = (kind: string) => `ui-merchant-${kind}-${createClientId()}`;
 
 const declineText: Record<FreeformShopNoneReason, string> = {
-  "no-merchant": "That present character is not a known merchant in this campaign. No shop was created.",
-  "merchant-not-public": "That merchant has no public identity, so no public shop can be stocked. No shop was created.",
-  "shop-already-exists":
-    "A closed shop already exists for that merchant. There is no new stock to materialize; nothing was changed.",
-  "no-compatible-item":
-    "The campaign's pinned catalog offers no publicly reachable, priceable item for that merchant. No shop was created.",
+  "no-merchant": "That person is not a merchant, so there is no shop to visit.",
+  "merchant-not-public": "That merchant cannot trade with you yet, so there is no shop to visit.",
+  "shop-already-exists": "That merchant already has a shop, and there is nothing new in it.",
+  "no-compatible-item": "That merchant has nothing they can sell you.",
 };
 
 function failureNotice(error: unknown, operation: "visit" | "quote" | "purchase"): Notice {
@@ -67,22 +65,21 @@ function failureNotice(error: unknown, operation: "visit" | "quote" | "purchase"
     if (error.status >= 500)
       return {
         kind: "error",
-        text: `The ${operation} outcome may be unknown. It will not be retried; reconcile authoritative state before continuing.`,
+        text: `It is not clear whether the ${operation} went through. It was not tried again: reload the page before you go on.`,
       };
     if (error.status === 409)
       return {
         kind: "error",
-        text: `The ${operation} conflicts with current campaign state (stock, funds, revision, or expiry). Nothing was retried; refresh before trying again.`,
+        text: `Something changed first, such as the stock, your money or the time. Nothing was tried again: reload and try once more.`,
       };
-    if (error.status === 400)
-      return { kind: "error", text: `The ${operation} was rejected before dispatch. Nothing was changed.` };
+    if (error.status === 400) return { kind: "error", text: `The ${operation} was not accepted. Nothing was changed.` };
     if (error.status === 403 || error.status === 404)
       return {
         kind: "error",
-        text: `The ${operation} is unavailable with your current access or exact identifiers. Nothing was changed.`,
+        text: `You cannot make this ${operation}. Nothing was changed.`,
       };
   }
-  return { kind: "error", text: `The ${operation} could not be completed. Nothing was retried.` };
+  return { kind: "error", text: `The ${operation} could not be finished. It was not tried again.` };
 }
 
 /**
@@ -138,7 +135,7 @@ export function MerchantVisitPanel({
         setPhase("ready");
         setNotice({
           kind: "status",
-          text: `${nextShop.shop.name} is already stocked for ${existing.vendorLabel}. Reopened the existing shop; prices and quantities are authoritative.`,
+          text: `${nextShop.shop.name} is already open for ${existing.vendorLabel}. Here is what they have.`,
         });
         return;
       }
@@ -164,7 +161,7 @@ export function MerchantVisitPanel({
       setPhase("ready");
       setNotice({
         kind: "status",
-        text: `${nextShop.shop.name} stocked from the server. Prices and quantities are authoritative; request a server quote before purchasing.`,
+        text: `${nextShop.shop.name} is open. Ask for a price before you buy.`,
       });
     } catch (error) {
       setPhase("declined");
@@ -189,7 +186,7 @@ export function MerchantVisitPanel({
       });
       if (response.type !== "request_purchase_quote") throw new Error("Unexpected economy response");
       setQuote(response.quote);
-      setNotice({ kind: "status", text: "Server quote received. Confirm the exact total to purchase it once." });
+      setNotice({ kind: "status", text: "Here is the price. Confirm the total to buy it." });
       // A quote advances the actor revision; refresh it before a follow-up purchase.
       try {
         setWallet(await api.getWallet(campaignId, actorId));
@@ -218,7 +215,7 @@ export function MerchantVisitPanel({
       setQuote(null);
       setNotice({
         kind: "status",
-        text: "Purchase confirmed by the server. Authoritative stock and wallet are refreshing.",
+        text: "Bought. Your purse and the shop are being brought up to date.",
       });
       try {
         const [nextWallet, nextShop] = await Promise.all([
@@ -243,10 +240,7 @@ export function MerchantVisitPanel({
       <div className="actor-section-heading">
         <h2 id="merchant-visit-heading">Visit a merchant</h2>
       </div>
-      <p className="actor-help">
-        Choose a present merchant. The server decides whether that character is a public merchant and owns the closed
-        stock, quantities, and prices.
-      </p>
+      <p className="actor-help">Choose a merchant who is here. What they sell, and for how much, is up to the game.</p>
       <label className="field">
         Merchant to visit
         <select
@@ -271,9 +265,9 @@ export function MerchantVisitPanel({
         disabled={blocked || !hasMerchants || !selected}
         onClick={() => void visit()}
       >
-        {phase === "visiting" ? "Visiting merchant..." : "Visit merchant"}
+        {phase === "visiting" ? "Visiting…" : "Visit merchant"}
       </button>
-      {!hasMerchants && <p className="actor-help">No present characters are available to visit.</p>}
+      {!hasMerchants && <p className="actor-help">There is nobody here to visit.</p>}
       {notice && <p role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</p>}
       {phase === "ready" && wallet && shop && (
         <ShopBrowser

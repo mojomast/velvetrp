@@ -1638,7 +1638,7 @@ describe("persistence and multi-character frontend", () => {
     await openAdvancedCampaign();
     fireEvent.click(await screen.findByRole("button", { name: "Open attached room 1 of 1" }));
     await screen.findByRole("heading", { name: campaignAccess.name });
-    expect(screen.getByRole("heading", { name: "Read-only pre-campaign history" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Before this adventure" })).toBeTruthy();
     expect(screen.getByText("Campaign room history")).toBeTruthy();
     expect(screen.queryByLabelText(/Message for/)).toBeNull();
     expect(screen.getByLabelText("What do you do?")).toBeTruthy();

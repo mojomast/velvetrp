@@ -6,9 +6,9 @@ export function SentSheetContext({ entries }: { entries?: readonly SheetContextE
   return (
     <details className="sent-sheet-context">
       <summary>
-        Character context · {entries.length} {entries.length === 1 ? "reference" : "references"}
+        From your sheet · {entries.length} {entries.length === 1 ? "thing" : "things"}
       </summary>
-      <p>At declaration time</p>
+      <p>As it was when you wrote this</p>
       <ul>
         {entries.map((entry) => (
           <li key={sheetReferenceKey(entry.reference)}>

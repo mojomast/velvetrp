@@ -710,9 +710,7 @@ export function CampaignPlayPage({
       if (!activeRef.current || aborted) return;
       // A transient read failure keeps the recovery locator so the user can reconnect or check what happened.
       if ((failure instanceof ApiError && failure.status >= 500) || failure instanceof TypeError) {
-        setBootstrapError(
-          "Couldn't reach the adventure room. Your place and any unresolved action are preserved; retry when the connection returns.",
-        );
+        setBootstrapError("The game couldn't be reached. Nothing is lost: try again when you are back online.");
         return;
       }
       clearAdventureState();
@@ -1370,21 +1368,21 @@ export function CampaignPlayPage({
   if (!bootstrap)
     return (
       <main className="living-atlas atlas-loading">
-        <p className="atlas-kicker">VELVET / ADVENTURE TABLE</p>
+        <p className="atlas-kicker">Velvet</p>
         {bootstrapError ? (
           <>
             <p role="alert">{bootstrapError}</p>
             <div className="button-row">
               <button type="button" onClick={() => void loadBootstrap()}>
-                Retry connection
+                Try again
               </button>
               <button type="button" onClick={onBack}>
-                Leave room
+                Leave
               </button>
             </div>
           </>
         ) : (
-          <p role="status">Opening campaign play...</p>
+          <p role="status">Opening the game…</p>
         )}
       </main>
     );
@@ -1545,7 +1543,7 @@ export function CampaignPlayPage({
           : current,
     );
     setContextNotice(
-      `${entry.label} ${sheetContext.some((item) => sheetReferenceKey(item.reference) === key) ? "removed from" : "added to"} your action context.`,
+      `${entry.label} ${sheetContext.some((item) => sheetReferenceKey(item.reference) === key) ? "removed from" : "added to"} your ${surface === "story" ? "message" : "action context"}.`,
     );
   }
   function backToDraft() {
@@ -1764,7 +1762,7 @@ export function CampaignPlayPage({
       onOpenSheet={() => openTool("character")}
     />
   ) : (
-    <p className="quick-panel-note">Character services are unavailable in this room.</p>
+    <p className="quick-panel-note">Heroes cannot be shown in this game.</p>
   );
   const declaringNotice = bootstrap.declaring?.find((actor) => actor.actorId !== selectedActorId)?.name ?? null;
   const noticesNode = (
@@ -1872,7 +1870,7 @@ export function CampaignPlayPage({
     </>
   );
   const replayToggleNode = (
-    <div className="atlas-turn-tools" aria-label="Session replay">
+    <div className="atlas-turn-tools" aria-label="Replay">
       <button
         type="button"
         className="ghost"
@@ -1884,7 +1882,7 @@ export function CampaignPlayPage({
           requestAnimationFrame(() => document.getElementById("table-story")?.focus());
         }}
       >
-        {replayOpen ? "Close replay" : "Replay this session"}
+        {replayOpen ? "Close replay" : "Replay the story so far"}
       </button>
     </div>
   );
@@ -2152,7 +2150,7 @@ export function CampaignPlayPage({
   const characterActions = (
     <nav className="atlas-character-actions" aria-label="Character mechanics">
       <button type="button" onClick={() => openTool("inventory")}>
-        Inventory & equipment
+        Belongings
       </button>
       <button type="button" onClick={() => openTool("advancement")}>
         Advancement
@@ -2241,13 +2239,13 @@ export function CampaignPlayPage({
             </header>
             {characterActions}
             {sheetState.kind === "loading" ? (
-              <p role="status">Loading authoritative character details...</p>
+              <p role="status">Opening your hero…</p>
             ) : (
               <>
                 <p role="status">
                   {sheetState.kind === "error"
                     ? sheetState.message
-                    : "Character references are available only for a controlled actor while play is ready and unambiguous."}
+                    : "Your hero's sheet opens once you have a hero and the table is ready."}
                 </p>
                 <button type="button" disabled={!referenceReady} onClick={() => void openSheet()}>
                   Open character sheet
@@ -2283,7 +2281,7 @@ export function CampaignPlayPage({
               onOpenCombat={() => openTool("combat")}
             />
           ) : (
-            <p>Inventory mechanics require an authorized controlled actor and character services.</p>
+            <p>Your belongings show here once you have a hero in this game.</p>
           ))}
       </AtlasDrawer>
       <AtlasDrawer
@@ -2304,7 +2302,7 @@ export function CampaignPlayPage({
               onStateChange={refreshAfterTool}
             />
           ) : (
-            <p>Advancement requires an active room, an authorized character, and progression services.</p>
+            <p>Levels can be gained here once you have a hero in an open game.</p>
           ))}
       </AtlasDrawer>
       <AtlasDrawer
@@ -2385,10 +2383,10 @@ export function CampaignPlayPage({
             </p>
             <div className="atlas-character-actions">
               <button type="button" onClick={() => openTool("travel")}>
-                Plan party travel
+                Plan a journey
               </button>
               <button type="button" onClick={() => openTool("inventory")}>
-                Manage possessions
+                Your belongings
               </button>
             </div>
             <CampaignContextDrawer
@@ -2434,10 +2432,7 @@ export function CampaignPlayPage({
               onBack={closeTool}
             />
           ) : (
-            <p>
-              Combat commands are unavailable in this room. You can inspect encounter context in Field journal; no
-              action or route change has been issued.
-            </p>
+            <p>Fights cannot be run in this game. The Journal still shows what is going on, and nothing was changed.</p>
           ))}
       </AtlasDrawer>
       {audience === "gm" && authorizationCanAct && (
@@ -2702,7 +2697,7 @@ export function CampaignPlayPage({
         ),
       });
     const openReview: [boolean, string, AtlasTool, string][] = [
-      [sessionLocked, "A decision about this session is still open.", "gm", "Open GM tools"],
+      [sessionLocked, "A decision about this game is still open.", "gm", "Open GM tools"],
       [travelLocked, "A journey is waiting for your decision.", "travel", "Open Travel"],
       [inventoryLocked, "Something in your belongings is waiting for your decision.", "inventory", "Open belongings"],
       [advancementLocked, "Your hero's next level is waiting for your decision.", "advancement", "Open Advancement"],

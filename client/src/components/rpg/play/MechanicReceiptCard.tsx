@@ -913,6 +913,17 @@ function combatOutcomeLine(outcome: CombatReceipt["outcome"]): string {
 }
 
 /** One dense, factual line per committed mechanic for compact surfaces such as the replay. */
+/** The same line for a player: the few rule words a newcomer would not know, said plainly. */
+const plainNumbers = (line: string): string =>
+  line
+    .replace(/^Committed mechanic$/u, "Something in the game changed.")
+    .replace(/^Campaign administration metadata\.$/u, "The game's setup changed.")
+    .replace(/\btemp HP\b/gu, "extra health")
+    .replace(/\bHP\b/gu, "health")
+    .replace(/ \+(\d+) prof\b/gu, " +$1 training")
+    .replace(/\bvs DC (\d+)/gu, "needing $1")
+    .replace(/\bDC (\d+)/gu, "needs $1");
+
 function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
   if ((receipt as { kind?: unknown }).kind === "attempt" && !isAttemptReceipt(receipt)) return "Attempt unavailable.";
   if (isAttemptReceipt(receipt))
@@ -1044,12 +1055,16 @@ export function MechanicReceiptCard({
           return (
             <p className="mechanic-receipt-line" key={`${link.commandId}:${link.proposalId}`}>
               {!load || load.state === "loading"
-                ? "Resolving…"
+                ? plain
+                  ? "Loading…"
+                  : "Resolving…"
                 : load.state === "error"
                   ? plain
                     ? "These numbers could not be loaded."
                     : "Committed mechanic unavailable."
-                  : compactReceiptLine(load.receipt)}
+                  : plain
+                    ? plainNumbers(compactReceiptLine(load.receipt))
+                    : compactReceiptLine(load.receipt)}
             </p>
           );
         })}

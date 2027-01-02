@@ -97,7 +97,7 @@ export function CampaignRouteMap({
     <section className="campaign-route-map" aria-labelledby={headingId}>
       <header className="campaign-route-map-header">
         <div>
-          <p className="eyebrow">ROUTE MAP</p>
+          <p className="eyebrow">Route map</p>
           <h2 id={headingId}>Known routes</h2>
         </div>
         <button type="button" className="ghost" onClick={onOpenWorld}>
@@ -105,7 +105,7 @@ export function CampaignRouteMap({
         </button>
       </header>
       <p id={descriptionId} className="route-map-note">
-        Topological route map, not to scale. Arrows show only server-visible directed connections.
+        Not to scale. Arrows show the ways you know from one place to another.
       </p>
       {positioned.length === 0 ? (
         <p className="quick-empty">No known locations.</p>
@@ -213,7 +213,7 @@ export function CampaignRouteMap({
                     disabled={!canPrefill}
                     onClick={() => onPrefillDeclaration(`Travel to ${destination.name}.`)}
                   >
-                    Prefill travel to <bdi dir="auto">{destination.name}</bdi>
+                    Travel to <bdi dir="auto">{destination.name}</bdi>
                   </button>{" "}
                   <small>
                     {legs} {legs === 1 ? "leg" : "legs"}
@@ -223,13 +223,12 @@ export function CampaignRouteMap({
             })}
           </ul>
         ) : (
-          <p className="quick-empty">No server-visible reachable destinations for the selected actor.</p>
+          <p className="quick-empty">Your hero knows no place to travel to from here.</p>
         )}
       </section>
       <p className="route-map-note">
-        A visible path does not guarantee legal travel. Travel buttons only prepare a declaration. The server follows an
-        available path to your destination; events may interrupt the journey before arrival. Submit it in play, or open
-        World for authoritative travel controls.
+        A path on the map may still be closed. A travel button only writes the words for you to send, and something may
+        happen on the road before you arrive. To set off straight away, open World.
       </p>
     </section>
   );

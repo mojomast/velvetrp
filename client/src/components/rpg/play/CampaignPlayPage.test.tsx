@@ -981,15 +981,15 @@ describe("CampaignPlayPage", () => {
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Character" }));
-    fireEvent.click(screen.getByRole("button", { name: "Inventory & equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Belongings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Review equip" }));
     expect(actorToolsApi.getInventory).toHaveBeenCalledWith("campaign", "actor");
     const composer = screen.getByLabelText("What do you do?") as HTMLTextAreaElement;
     expect(composer.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Close Inventory & equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Belongings" }));
     expect(composer.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Character" }));
-    fireEvent.click(screen.getByRole("button", { name: "Inventory & equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Belongings" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(composer.disabled).toBe(false));
     expect(actorToolsApi.getSheet).not.toHaveBeenCalled();
@@ -1014,7 +1014,7 @@ describe("CampaignPlayPage", () => {
     expect(screen.getByLabelText("Acting character")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Exploration grid" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Combat grid" }));
-    expect(screen.getByText(/No active combat in this room/)).toBeTruthy();
+    expect(screen.getByText(/There is no fight here right now/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Character" }));
     await screen.findByRole("dialog", { name: "Aria's character sheet" });
     expect(screen.getByRole("region", { name: "Campaign maps" })).toBe(map);
@@ -1040,7 +1040,7 @@ describe("CampaignPlayPage", () => {
     );
     await screen.findByRole("heading", { name: "Adventure room" });
     expect(screen.getByText("Spectator access from server")).toBeTruthy();
-    expect(screen.getByText(/Spectator \/ read-only access/)).toBeTruthy();
+    expect(screen.getByText(/You can look around the map, but not move anyone/)).toBeTruthy();
     expect(screen.queryByText(/Acting as/)).toBeNull();
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
   });
@@ -2016,7 +2016,7 @@ describe("CampaignPlayPage", () => {
     await screen.findByText("Player access from server");
     expect(screen.queryByRole("heading", { name: "Run this scene" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Dice" }));
-    expect(screen.getByText(/Table dice are not authorized/)).toBeTruthy();
+    expect(screen.getByText(/You cannot roll dice here/)).toBeTruthy();
     expect(player.getCampaignDiceHistory).not.toHaveBeenCalled();
     expect(player.rollCampaignDice).not.toHaveBeenCalled();
     first.unmount();

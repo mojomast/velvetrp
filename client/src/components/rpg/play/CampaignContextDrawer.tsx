@@ -123,12 +123,12 @@ export interface CampaignContextDrawerProps {
 }
 
 function status<T>(load: Load<T>, empty: boolean, label: string) {
-  if (load.state === "loading" && !load.stale) return <p role="status">Loading {label}...</p>;
-  if (load.state === "error" && !load.stale) return <p role="alert">{label} could not be loaded.</p>;
+  if (load.state === "loading" && !load.stale) return <p role="status">Loading the {label}…</p>;
+  if (load.state === "error" && !load.stale) return <p role="alert">The {label} could not be loaded.</p>;
   if (load.state === "loading" && load.stale)
-    return <p role="status">Refreshing {label}; showing stale server data.</p>;
+    return <p role="status">Updating the {label}; this may be out of date.</p>;
   if (load.state === "error" && load.stale)
-    return <p role="alert">{label} refresh failed; showing stale server data.</p>;
+    return <p role="alert">The {label} could not be updated; this may be out of date.</p>;
   if (empty) return <p>No {label} available.</p>;
   return null;
 }
@@ -608,8 +608,8 @@ function BoundCampaignContextDrawer({
         <summary>Maps and movement</summary>
         <p>
           {readOnly
-            ? "Spectator / read-only access. Explore the known world without issuing commands."
-            : "Your acting character selects the controlled token. Choose an actor in the action composer to change it."}
+            ? "You can look around the map, but not move anyone."
+            : "Your hero is the marker you move. To move another hero, choose them where you write."}
         </p>
       </details>
       <details open={!mapsOnly || !tacticalActorId || !tacticalApi}>
@@ -640,7 +640,7 @@ function BoundCampaignContextDrawer({
             <p>
               {encounterValue?.activeCombat
                 ? `Round ${encounterValue.activeCombat.round}; current combatant: ${encounterValue.activeCombat.currentCombatant ?? "not assigned"}. Server previews enforce turn and movement limits.`
-                : "No active combat in this room. Start an encounter using combat controls."}
+                : "There is no fight here right now."}
             </p>
           )}
           {mapMode === "combat" && (
@@ -670,13 +670,13 @@ function BoundCampaignContextDrawer({
       )}
       {tacticalApi && tacticalActorId ? (
         worldValue === undefined && world.state === "loading" ? (
-          <p role="status">Loading the authoritative world viewpoint; the tactical map will load once it arrives.</p>
+          <p role="status">Loading the map…</p>
         ) : (
           <>
             {worldValue === undefined && (
               <p role="status">
-                The authoritative world viewpoint is unavailable. The tactical map loads independently;
-                location-grounded generation stays unavailable until it refreshes.
+                Without the world map, the map of this place still works, but a new one cannot be drawn until the world
+                map is back.
               </p>
             )}
             <TacticalMapPanel
@@ -716,8 +716,8 @@ function BoundCampaignContextDrawer({
       ) : (
         <p>
           {!tacticalActorId
-            ? "No controlled actor is available for a tactical viewpoint. Known world routes remain available above; no token movement can be issued."
-            : "Tactical map services are unavailable in this view."}
+            ? "You have no hero here, so there is no map of this place to move on. The world routes above still show."
+            : "The map of this place is not available here."}
         </p>
       )}
     </section>
@@ -726,26 +726,26 @@ function BoundCampaignContextDrawer({
   const widgetContent: Record<CampaignContextWidget, ReactNode> = {
     location: (
       <section>
-        <h2>Current location</h2>
-        {status(world, !location, "visible location")}
+        <h2>Where you are</h2>
+        {status(world, !location, "place")}
         {location && (
           <>
             <p>
               <strong>{location.name}</strong>
             </p>
             <p>{location.description}</p>
-            <h3>Visible exits from this location</h3>
+            <h3>Ways on from here</h3>
             {exits.length ? (
               <ul>
                 {exits.map((exit) => (
                   <li key={exit.connectionId}>
                     {worldValue?.visibleLocations.find((entry) => entry.locationId === exit.toLocationId)?.name ??
-                      "Visible destination"}
+                      "Somewhere you know"}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p>No server-visible exits from this origin.</p>
+              <p>You know no way on from here.</p>
             )}
           </>
         )}
@@ -755,17 +755,15 @@ function BoundCampaignContextDrawer({
       <section className="campaign-cast-management">
         <h2>
           {castValue?.state === "stopped"
-            ? "Present at stop/history"
+            ? "Who was here"
             : castValue?.state === "running"
-              ? "NPCs present now"
-              : "NPC presence"}
+              ? "People here now"
+              : "People here"}
         </h2>
-        {cast.state === "loading" && !cast.stale && <p role="status">Loading present cast...</p>}
-        {cast.state === "error" && !cast.stale && <p role="alert">Present cast could not be loaded.</p>}
-        {castValue?.state === "running" && castValue.members.length === 0 && <p>No NPCs marked present.</p>}
-        {castValue?.state === "stopped" && castValue.members.length === 0 && (
-          <p>No NPCs were present at stop/history.</p>
-        )}
+        {cast.state === "loading" && !cast.stale && <p role="status">Loading who is here…</p>}
+        {cast.state === "error" && !cast.stale && <p role="alert">Who is here could not be loaded.</p>}
+        {castValue?.state === "running" && castValue.members.length === 0 && <p>Nobody else is here.</p>}
+        {castValue?.state === "stopped" && castValue.members.length === 0 && <p>Nobody else was here.</p>}
         {castValue?.members.length ? (
           <ul>
             {castValue.members.map((npc) => (
@@ -892,8 +890,8 @@ function BoundCampaignContextDrawer({
     ),
     objectives: (
       <section>
-        <h2>Active objectives</h2>
-        {status(objectives, !objectiveValue?.length, "active objectives")}
+        <h2>Your aims</h2>
+        {status(objectives, !objectiveValue?.length, "aims")}
         {objectiveValue?.length ? (
           <ul>
             {objectiveValue.map((objective) => (
@@ -911,8 +909,8 @@ function BoundCampaignContextDrawer({
     ),
     resources: (
       <section>
-        <h2>Selected character’s resources</h2>
-        {status(resources, !resourceValue?.resources.length, "character resources")}
+        <h2>What your hero has left</h2>
+        {status(resources, !resourceValue?.resources.length, "uses left")}
         {resourceValue?.resources.length ? (
           <ul>
             {resourceValue.resources.map((resource) => (
@@ -926,8 +924,8 @@ function BoundCampaignContextDrawer({
     ),
     encounter: (
       <section>
-        <h2>Encounter status</h2>
-        {status(encounters, !encounterValue?.encounters.length, "encounters")}
+        <h2>Fights</h2>
+        {status(encounters, !encounterValue?.encounters.length, "fights")}
         {encounterValue?.encounters.length ? (
           <ul>
             {encounterValue.encounters.map((entry) => (
@@ -939,8 +937,8 @@ function BoundCampaignContextDrawer({
         ) : null}
         {encounterValue?.activeCombat && (
           <p>
-            Active combat: round {encounterValue.activeCombat.round}; current combatant{" "}
-            {encounterValue.activeCombat.currentCombatant ?? "not assigned"}.
+            A fight is on: round {encounterValue.activeCombat.round}, turn of{" "}
+            {encounterValue.activeCombat.currentCombatant ?? "nobody yet"}.
             {encounterValue.activeCombat.goal && ` At stake: ${encounterValue.activeCombat.goal}.`}
           </p>
         )}
@@ -948,9 +946,9 @@ function BoundCampaignContextDrawer({
     ),
   };
   return (
-    <aside id="campaign-journal-panel" className="campaign-context-drawer" aria-label="Campaign context" tabIndex={-1}>
+    <aside id="campaign-journal-panel" className="campaign-context-drawer" aria-label="What is going on" tabIndex={-1}>
       <details open>
-        <summary>Campaign context</summary>
+        <summary>What is going on</summary>
         {audience === "gm" && (notice || lock) && (
           <div ref={statusRef} tabIndex={-1} role="alert">
             <p>
@@ -969,8 +967,8 @@ function BoundCampaignContextDrawer({
         ))}
         {!hideMaps && maps}
         <section>
-          <h2>Delivered materials</h2>
-          {status(materials, !materialValue?.materials.length, "delivered materials")}
+          <h2>Handouts</h2>
+          {status(materials, !materialValue?.materials.length, "handouts")}
           {materialValue?.materials.length ? (
             <ul>
               {materialValue.materials.map((item) => (

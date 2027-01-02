@@ -2545,8 +2545,8 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   await page.getByText("Movement allowance and map revisions", { exact: true }).click();
   await expect(page.getByText(/token revision 1/)).toBeVisible();
   await page.getByRole("button", { name: "Field journal", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "NPCs present now" })).toBeVisible();
-  await expect(page.getByText("No NPCs marked present.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People here now" })).toBeVisible();
+  await expect(page.getByText("Nobody else is here.")).toBeVisible();
 
   const presencePath = `/api/rpg/v1/campaigns/${campaignId}/rooms/${encodeURIComponent(room.id)}/npcs/${encodeURIComponent(npc.npc.npcId)}/presence-commands`;
   const castPath = `/api/rpg/v1/campaigns/${campaignId}/rooms/${encodeURIComponent(room.id)}/present-cast`;
@@ -2594,7 +2594,7 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   const confirmRemove = page.getByRole("button", { name: "Confirm remove" });
   await expect(confirmRemove).toBeFocused();
   await confirmRemove.click();
-  await expect(page.getByText("No NPCs marked present.")).toBeVisible();
+  await expect(page.getByText("Nobody else is here.")).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "NPC presence updated" })).toBeFocused();
   expect(presenceRequests).toEqual([
     "POST",
@@ -2688,7 +2688,7 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   expect(stoppedAfter).toEqual(stoppedBefore);
   await page.reload();
   await page.getByRole("button", { name: "Field journal", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Present at stop/history" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who was here" })).toBeVisible();
   await expect(page.getByText(`${npcName} - ${locationName}`, { exact: true })).toBeVisible();
   await expect(page.getByText(/This game is paused/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^(?:Place|Move|Remove|Confirm remove)/ })).toHaveCount(0);
@@ -3072,7 +3072,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await page.getByRole("tab", { name: "Map", exact: true }).click();
   await page.getByText("World routes and travel", { exact: true }).click();
   await expect(page.getByRole("img", { name: /Known routes/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Prefill travel to ${destinationName}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Travel to ${destinationName}` })).toBeVisible();
   await audit("map-desktop", ".adventure-table");
   await page.getByRole("tab", { name: "Story", exact: true }).click();
   await audit("play-desktop", ".adventure-table");
@@ -3195,7 +3195,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await page.getByRole("tab", { name: "Story", exact: true }).click();
   await expect(page.getByText(declaration, { exact: true })).toBeVisible();
   await expect(page.getByText(deterministicAdventureNarration, { exact: true })).toBeVisible();
-  await page.getByText("Character context · 3 references", { exact: true }).click();
+  await page.getByText("From your sheet · 3 things", { exact: true }).click();
   await expect(page.locator(".sent-sheet-context").getByText("Waylamp", { exact: true })).toBeVisible();
   const visibleText = await page.locator("body").innerText();
   for (const privateId of [...Object.values(privateIds), ...privateSheetIds])

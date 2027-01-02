@@ -35,7 +35,7 @@ describe("PlayHelp", () => {
     expect(screen.getByRole("heading", { name: "Local movement: preview, then confirm" })).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nonexistent-feature" } });
     expect(screen.getByText("0 topics")).toBeTruthy();
-    expect(screen.getByText(/No matching topics/)).toBeTruthy();
+    expect(screen.getByText(/Nothing matches/)).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
     expect(screen.getAllByRole("article")).toHaveLength(18);
   });

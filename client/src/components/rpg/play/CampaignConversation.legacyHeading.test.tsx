@@ -51,7 +51,7 @@ describe("CampaignConversation legacy heading", () => {
       ),
       message("m2", "character", "Those readings disagree. Orra, keep the street clear.", "hero"),
     ]);
-    expect(screen.queryByText("Read-only pre-campaign history")).toBeNull();
+    expect(screen.queryByText("Before this adventure")).toBeNull();
     expect(screen.queryByText(/legacy room messages are historical context only/i)).toBeNull();
     // The opening itself still renders.
     expect(screen.getByText(/The campaign opens at Slake-Head/)).toBeTruthy();
@@ -64,12 +64,12 @@ describe("CampaignConversation legacy heading", () => {
       message("m2", "user", "I order a drink."),
       message("m3", "character", "The barkeep slides it over.", "hero"),
     ]);
-    expect(screen.getByText("Read-only pre-campaign history")).toBeTruthy();
+    expect(screen.getByText("Before this adventure")).toBeTruthy();
     expect(screen.getByText(/I order a drink/)).toBeTruthy();
   });
 
   it("keeps the read-only banner for legacy room history that is not an authored opening", () => {
     renderWith([message("m1", "character", "Campaign room history", "hero")]);
-    expect(screen.getByText("Read-only pre-campaign history")).toBeTruthy();
+    expect(screen.getByText("Before this adventure")).toBeTruthy();
   });
 });

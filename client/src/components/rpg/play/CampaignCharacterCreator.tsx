@@ -45,7 +45,7 @@ export function CampaignCharacterCreator({
       .catch(() => {
         if (active) {
           setPersonas([]);
-          setError("Personas could not be loaded. Close and reopen this tool.");
+          setError("Your saved characters could not be loaded. Close this and open it again.");
         }
       });
     return () => {
@@ -91,7 +91,7 @@ export function CampaignCharacterCreator({
   if (!personas)
     return (
       <div className="campaign-character-creator">
-        {error ? <p role="alert">{error}</p> : <p role="status">Loading personas…</p>}
+        {error ? <p role="alert">{error}</p> : <p role="status">Loading your saved characters…</p>}
       </div>
     );
   return (
@@ -107,7 +107,7 @@ export function CampaignCharacterCreator({
         onUnavailable={onExit}
         onReviewCampaignRoster={onExit}
         onEditPersona={() =>
-          setError("Persona editing stays in the campaign workspace; this draft keeps the selected persona.")
+          setError("Saved characters are changed outside the game. This hero keeps the one you chose.")
         }
         onOpenCharacter={(campaignCharacterId) => onOpenCharacter?.(campaignCharacterId)}
       />

@@ -92,7 +92,7 @@ export function CampaignDicePanel({
       return;
     const parsed = campaignDiceRollRequestSchema.safeParse({ character, expression });
     if (!parsed.success) {
-      setMessage("Use canonical notation such as 1d20, 2d6+3, 4d6kh3, 1d20adv, or 1d20dis.");
+      setMessage("Write the dice like 1d20, 2d6+3, 4d6kh3, 1d20adv or 1d20dis.");
       return;
     }
     writeLock.current = true;
@@ -104,7 +104,7 @@ export function CampaignDicePanel({
       writeConfirmed = true;
       setMessage("Roll confirmed; refreshing results…");
     } catch {
-      setMessage("Roll outcome unknown; checking history…");
+      setMessage("Checking whether your roll went through…");
     }
     const readConfirmed = await refresh(false);
     if (mounted.current) {
@@ -114,8 +114,8 @@ export function CampaignDicePanel({
             ? "Roll confirmed; results refreshed."
             : "Roll confirmed, but results could not be refreshed."
           : readConfirmed
-            ? "History loaded; this roll could not be identified conclusively. No roll was repeated."
-            : "Roll outcome unknown and history could not be loaded. No roll was repeated.",
+            ? "It is not clear whether your roll went through. It was not rolled again."
+            : "It is not clear whether your roll went through, and the rolls could not be loaded. It was not rolled again.",
       );
       setBusy(false);
     }
@@ -126,10 +126,7 @@ export function CampaignDicePanel({
     return (
       <section className="table-dice table-dice-receipts-only" aria-labelledby="table-dice-heading">
         <h2 id="table-dice-heading">Dice & results</h2>
-        <p>
-          Table dice are not authorized for this role. Dice resolved by the adventure remain visible in committed
-          mechanic receipts.
-        </p>
+        <p>You cannot roll dice here. Rolls made by the story still show under each turn&apos;s Details.</p>
       </section>
     );
 
@@ -138,7 +135,7 @@ export function CampaignDicePanel({
     <section className="table-dice" aria-labelledby="table-dice-heading" aria-busy={busy || load.state === "loading"}>
       <header>
         <div>
-          <p className="eyebrow">SERVER-ROLLED</p>
+          <p className="eyebrow">Rolled by the game</p>
           <h2 id="table-dice-heading">Dice & results</h2>
         </div>
         <button
@@ -153,13 +150,13 @@ export function CampaignDicePanel({
       {canRoll && api.rollCampaignDice && (
         <form className="table-dice-form" onSubmit={(event) => void roll(event)}>
           <label>
-            Named actor
+            Who rolls
             <select
               value={position ?? ""}
               disabled={busy || characters.length === 0}
               onChange={(event) => setPosition(Number(event.target.value))}
             >
-              {characters.length === 0 && <option value="">No authorized actor</option>}
+              {characters.length === 0 && <option value="">No hero to roll for</option>}
               {characters.map((character) => (
                 <option key={character.position} value={character.position}>
                   {character.name}
@@ -168,7 +165,7 @@ export function CampaignDicePanel({
             </select>
           </label>
           <label>
-            Dice expression
+            Dice to roll
             <input
               value={expression}
               maxLength={24}
@@ -177,16 +174,14 @@ export function CampaignDicePanel({
             />
           </label>
           <button type="submit" className="primary" disabled={busy || characters.length === 0}>
-            {busy ? "Rolling once..." : "Roll dice"}
+            {busy ? "Rolling…" : "Roll dice"}
           </button>
         </form>
       )}
-      {!canRoll && <p className="table-dice-permission">Results are visible, but this role cannot roll table dice.</p>}
+      {!canRoll && <p className="table-dice-permission">You can see the rolls, but you cannot roll here.</p>}
       {message && <p role={message.startsWith("Roll confirmed") ? "status" : "alert"}>{message}</p>}
-      {load.state === "loading" && !load.history && <p role="status">Loading roll history...</p>}
-      {load.state === "error" && (
-        <p role="alert">Roll history could not be refreshed. Existing results are unchanged.</p>
-      )}
+      {load.state === "loading" && !load.history && <p role="status">Loading the rolls…</p>}
+      {load.state === "error" && <p role="alert">The rolls could not be loaded again. Those shown are unchanged.</p>}
       {load.history && (
         <div className="table-dice-history">
           <h3>Recent rolls</h3>
@@ -204,13 +199,13 @@ export function CampaignDicePanel({
                   </div>
                   <dl>
                     <div>
-                      <dt>Expression</dt>
+                      <dt>Roll</dt>
                       <dd>
                         <code>{roll.result.expression}</code>
                       </dd>
                     </div>
                     <div>
-                      <dt>Physical dice</dt>
+                      <dt>Dice</dt>
                       <dd>
                         {roll.result.terms.map((term, termIndex) => (
                           <span className={term.kept ? "kept-term" : "discarded-term"} key={termIndex}>
@@ -220,7 +215,7 @@ export function CampaignDicePanel({
                       </dd>
                     </div>
                     <div>
-                      <dt>Modifier</dt>
+                      <dt>Bonus</dt>
                       <dd>
                         {roll.result.modifier >= 0 ? "+" : ""}
                         {roll.result.modifier}

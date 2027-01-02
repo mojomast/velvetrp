@@ -1095,7 +1095,7 @@ export function RpgCharacterSheetPage({
                 : `CHARACTER SHEET // ${sheet ? `${sheet.rulesetId} @ ${sheet.rulesetVersion}` : "SERVER STATE"}`}
             </p>
             <Heading ref={headingRef} tabIndex={-1} className={embedded ? undefined : "title"} id="actor-sheet-heading">
-              <bdi dir="auto">{embedded ? "Inventory & equipment" : (sheet?.sheet.name ?? "Character sheet")}</bdi>
+              <bdi dir="auto">{embedded ? "Belongings" : (sheet?.sheet.name ?? "Character sheet")}</bdi>
             </Heading>
           </div>
           {phase === "ready" && (

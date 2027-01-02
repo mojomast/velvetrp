@@ -61,7 +61,7 @@ export function GameplaySheetDrawer({
     const selected = selectedKeys.has(sheetReferenceKey(entry.reference));
     if (!canReference || (!selected && atLimit)) return;
     onReference(entry);
-    setAnnouncement(`${entry.label} ${selected ? "removed from" : "added to"} your action context.`);
+    setAnnouncement(`${entry.label} ${selected ? "removed from" : "added to"} your message.`);
   }
   function cards(section: SheetReferenceSection) {
     const items = matches.filter((entry) => entry.reference.section === section);
@@ -129,12 +129,10 @@ export function GameplaySheetDrawer({
           draft.
         </p>
         <p className="sheet-context-note">
-          References are shared with your declaration. Selecting one never rolls, casts, or spends anything—even an
-          unavailable spell can be discussed.
+          What you pick goes with your message. Picking never rolls, casts or spends anything, so you can even ask about
+          a spell you cannot cast.
         </p>
-        {!canReference && (
-          <p role="status">References are available when play is ready and your character is selected.</p>
-        )}
+        {!canReference && <p role="status">You can pick things once the table is ready and you have chosen a hero.</p>}
       </div>
       <div className="sheet-context-filters">
         <label htmlFor={`${id}-search`}>Find in character sheet</label>
@@ -185,7 +183,7 @@ export function GameplaySheetDrawer({
           </select>
         </label>
         <p className="sheet-context-note" role="status">
-          {query ? `${matches.length} matching entries` : `${entries.length} referenceable entries`}
+          {query ? `${matches.length} found` : `${entries.length} things you can pick`}
         </p>
       </div>
       <div className="sheet-context-sections">

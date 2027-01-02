@@ -32,7 +32,7 @@ export const atlasDrawerSideLabels: Record<AtlasDrawerSide, string> = {
 const atlasDrawerSideGlyphs: Record<AtlasDrawerSide, string> = { top: "↑", right: "→", bottom: "↓", left: "←" };
 export const atlasToolLabels: Record<AtlasTool, string> = {
   character: "Character",
-  inventory: "Inventory & equipment",
+  inventory: "Belongings",
   advancement: "Advancement",
   travel: "Travel",
   dice: "Dice",

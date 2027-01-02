@@ -156,7 +156,7 @@ describe("CampaignContextDrawer NPC presence", () => {
     await screen.findByRole("button", { name: "Generate tactical map" }, { timeout: 5000 });
     expect(client.getTacticalMap).toHaveBeenCalled();
     expect(screen.queryByText(/Waiting for the authoritative world viewpoint/)).toBeNull();
-    expect(screen.getByText(/authoritative world viewpoint is unavailable/)).toBeTruthy();
+    expect(screen.getByText(/Without the world map, the map of this place still works/)).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Generate tactical map" }) as HTMLButtonElement).closest("fieldset")
         ?.disabled,
@@ -464,7 +464,7 @@ describe("CampaignContextDrawer NPC presence", () => {
         onOpenWorld={openWorld}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Prefill travel to Road/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Travel to Road/ }));
     expect(prefill).toHaveBeenCalledWith("Travel to Road.");
     fireEvent.click(screen.getByRole("button", { name: "Open World" }));
     expect(openWorld).toHaveBeenCalledTimes(1);
@@ -483,7 +483,7 @@ describe("CampaignContextDrawer NPC presence", () => {
         }),
     });
     const { rerender } = render(<CampaignContextDrawer {...props} audience="player" api={client} />);
-    await screen.findByText("No NPCs marked present.");
+    await screen.findByText("Nobody else is here.");
     rerender(
       <CampaignContextDrawer
         {...props}
@@ -493,7 +493,7 @@ describe("CampaignContextDrawer NPC presence", () => {
         api={client}
       />,
     );
-    await screen.findByRole("heading", { name: "Present at stop/history" });
+    await screen.findByRole("heading", { name: "Who was here" });
     expect(screen.getByText(/At Stop - Road/)).toBeTruthy();
     expect(screen.queryByText(/present now/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /Move|Remove|Place/ })).toBeNull();
@@ -776,7 +776,7 @@ describe("CampaignContextDrawer NPC presence", () => {
     rerender(<CampaignContextDrawer {...props} audience="player" authorizationGeneration={2} api={client} />);
     await waitFor(() => expect(screen.queryAllByText(/GM projection/)).toHaveLength(0));
     resolvePlayer(running("player", 5, []));
-    await screen.findByText("No NPCs marked present.");
+    await screen.findByText("Nobody else is here.");
     expect(client.listCampaignNpcs).toHaveBeenCalledTimes(1);
   });
 
@@ -800,7 +800,7 @@ describe("CampaignContextDrawer NPC presence", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Move Mira" }));
     await screen.findByText(/Submitting one NPC presence command/);
     rerender(<CampaignContextDrawer {...props} audience="player" authorizationGeneration={2} api={client} />);
-    await screen.findByText("No NPCs marked present.");
+    await screen.findByText("Nobody else is here.");
     resolveCommand({ receipt: { kind: "move", revisionBefore: 5, revisionAfter: 6, occurredAt: at } });
     await Promise.resolve();
     await Promise.resolve();

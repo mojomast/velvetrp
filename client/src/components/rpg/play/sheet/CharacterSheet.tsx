@@ -75,7 +75,7 @@ function Vitals({ sheet, open, marks }: { sheet: PlaySheet; open: string | null;
           </button>
         )}
         <Vital id="vital:armour" value={String(armour ?? "?")} label="Armour" words={words.armour} />
-        <Vital id="vital:initiative" value={signed(initiative)} label="Initiative" words={words.initiative} />
+        <Vital id="vital:initiative" value={signed(initiative)} label="Quickness" words={words.initiative} />
         <Vital id="vital:speed" value={String(speed)} label="Feet" words={words.speed} />
       </div>
       {asked && <p className="sheet-answer">{asked}</p>}

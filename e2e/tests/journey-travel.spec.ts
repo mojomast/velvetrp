@@ -188,7 +188,7 @@ async function assertIndirectOffer(page: Page, finalName: string) {
   await page.getByText("World routes and travel", { exact: true }).click();
   await expect(page.getByRole("img", { name: /Known routes/ })).toBeVisible();
   const destinations = page.getByRole("region", { name: "Reachable destinations" });
-  await expect(destinations.getByRole("button", { name: `Prefill travel to ${finalName}` })).toBeVisible();
+  await expect(destinations.getByRole("button", { name: `Travel to ${finalName}` })).toBeVisible();
   await expect(destinations.getByText("2 legs")).toBeVisible();
   await page.getByRole("tab", { name: "Story", exact: true }).click();
 }

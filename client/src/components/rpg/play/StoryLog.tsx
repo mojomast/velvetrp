@@ -285,7 +285,7 @@ export function StoryLog({
         {legacyMessages.length > 0 && (
           <section className="story-opening" aria-labelledby="legacy-campaign-history-heading">
             <h3 id="legacy-campaign-history-heading" className={authoredOpening ? "sr-only" : undefined}>
-              {authoredOpening ? "Opening" : "Read-only pre-campaign history"}
+              {authoredOpening ? "Opening" : "Before this adventure"}
             </h3>
             <PressableNames stops={entries.length === 0}>
               {legacyMessages.map((message) => {

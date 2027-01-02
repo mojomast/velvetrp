@@ -70,7 +70,7 @@ export function ConversationText({
                     {words(part.slice(1, -1))}
                   </em>
                 ) : /^\d*d\d+(?:\s*[+-]\s*\d+)?$/u.test(part) ? (
-                  <code className="conversation-roll" title="Dice notation (text, not a new roll)" key={partIndex}>
+                  <code className="conversation-roll" title="Dice named in the story, not a new roll" key={partIndex}>
                     {part}
                   </code>
                 ) : (
