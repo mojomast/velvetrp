@@ -14,8 +14,8 @@ type BuilderProps = {
   };
 };
 const builderProps = vi.hoisted(() => ({ current: null as BuilderProps | null }));
-vi.mock("../character/CharacterBuilderPage", () => ({
-  CharacterBuilderPage: (props: BuilderProps) => {
+vi.mock("../character/studio/StudioContainer", () => ({
+  StudioContainer: (props: BuilderProps) => {
     builderProps.current = props;
     return <div data-testid="builder" />;
   },

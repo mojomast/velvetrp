@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  characterBuilderAllocationChangeSchema,
   characterBuilderAllocationRequestSchema,
   characterBuilderSelectionPatchSchema,
   characterBuilderAllocationSchema,
@@ -64,13 +65,19 @@ export const createCharacterDraftHttpInputSchema = z
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
+/** PATCH body: selections, a new allocation (never server-roll; use reroll), or both. */
 export const updateCharacterDraftHttpInputSchema = z
   .object({
     expectedRevision: expectedRevisionSchema,
     idempotencyKey: idempotencyKeySchema,
-    selections: characterBuilderSelectionPatchSchema,
+    selections: characterBuilderSelectionPatchSchema.optional(),
+    allocation: characterBuilderAllocationChangeSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => value.selections !== undefined || value.allocation !== undefined,
+    "an update needs selections or an allocation",
+  );
 export const rerollCharacterDraftHttpInputSchema = z
   .object({
     expectedRevision: expectedRevisionSchema,

@@ -6,6 +6,7 @@ import {
   characterDraftPinSchema,
   characterDraftViewSchema,
   type CatalogDefinition,
+  type CharacterBuilderAllocation,
   type CharacterDraftPin,
   type CharacterDraftView,
   type CharacterStartingGrant,
@@ -68,23 +69,38 @@ export interface CharacterBuilderViewMappers {
   grantsFor(background: BackgroundCatalogDefinition, choice: "kit" | "currency"): CharacterStartingGrant[];
 }
 
-/** Reads a draft's raw database projection by identifier. */
+/**
+ * The newest immutable allocation row for a draft: a server reroll (v49) or a player reallocation
+ * (character_draft_allocations_v1). Revisions are unique per draft, so the two never tie.
+ */
+const NEWEST_ALLOCATION_SQL = `SELECT latest.allocation_json FROM (
+    SELECT reroll.revision,reroll.allocation_json FROM character_draft_rerolls_v49 reroll WHERE reroll.draft_id=draft.id
+    UNION ALL
+    SELECT change.revision,change.allocation_json FROM character_draft_allocations_v1 change WHERE change.draft_id=draft.id
+  ) latest ORDER BY latest.revision DESC LIMIT 1`;
+
+/** Reads a draft's raw database projection by identifier, with its effective allocation. */
 export function rowFor(db: DatabaseDriver.Database, draftId: string): DraftRow | undefined {
   return db
     .prepare(
-      `SELECT draft.*,COALESCE((SELECT reroll.allocation_json FROM character_draft_rerolls_v49 reroll
-    WHERE reroll.draft_id=draft.id ORDER BY reroll.revision DESC LIMIT 1),draft.allocation_json) allocation_json
+      `SELECT draft.*,COALESCE((${NEWEST_ALLOCATION_SQL}),draft.allocation_json) allocation_json
     FROM character_drafts_v19 draft WHERE draft.id=?`,
     )
     .get(draftId) as DraftRow | undefined;
 }
 
-/** Resolves the latest immutable reroll, falling back to the creation allocation. */
+/** Resolves the newest of creation, reroll and reallocation for a draft. */
 export function allocationFor(db: DatabaseDriver.Database, row: DraftRow) {
-  const reroll = db
-    .prepare("SELECT allocation_json FROM character_draft_rerolls_v49 WHERE draft_id=? ORDER BY revision DESC LIMIT 1")
-    .get(row.id) as { allocation_json: string } | undefined;
-  return characterBuilderAllocationSchema.parse(JSON.parse(reroll?.allocation_json ?? row.allocation_json));
+  const latest = db
+    .prepare(`SELECT (${NEWEST_ALLOCATION_SQL}) allocation_json FROM character_drafts_v19 draft WHERE draft.id=?`)
+    .get(row.id) as { allocation_json: string | null } | undefined;
+  return characterBuilderAllocationSchema.parse(JSON.parse(latest?.allocation_json ?? row.allocation_json));
+}
+
+/** In-memory replacements used to preview a change without writing it. */
+export interface CharacterBuilderViewOverrides {
+  allocation?: CharacterBuilderAllocation;
+  selections?: ReturnType<typeof characterBuilderSelectionsSchema.parse>;
 }
 
 /** Reads and validates the ordered content-publication pins stored for a draft. */
@@ -111,10 +127,11 @@ export function buildView(
   role: CharacterBuilderRole,
   now: string,
   mappers: CharacterBuilderViewMappers,
+  overrides: CharacterBuilderViewOverrides = {},
 ): CharacterDraftView {
   const pins = pinsFor(db, row.id);
-  const allocation = allocationFor(db, row);
-  const selections = characterBuilderSelectionsSchema.parse(JSON.parse(row.selections_json));
+  const allocation = overrides.allocation ?? allocationFor(db, row);
+  const selections = overrides.selections ?? characterBuilderSelectionsSchema.parse(JSON.parse(row.selections_json));
   const definitions = mappers.catalogForPins(db, row.rules_profile_id, pins);
   const effectiveExpiry = row.expires_at !== null && row.expires_at <= now;
   let pinChanged = false;

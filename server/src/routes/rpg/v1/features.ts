@@ -92,6 +92,8 @@ import {
 } from "../../../content/originalStarterManifest.js";
 import { MECHANICS_STARTER_IDENTITY } from "@velvet/contracts";
 import { characterBuilderHttpRoutes } from "./characterBuilder.js";
+import { characterAssistantRoutes } from "./characterAssistant.js";
+import type { CharacterAssistantDependencies } from "../../../characterAssistant/service.js";
 import { characterProgressionRoutes } from "./characterProgression.js";
 import { characterSheetHttpRoutes } from "./characterSheet.js";
 import { actorGameplaySheetHttpRoutes } from "./actorGameplaySheet.js";
@@ -202,7 +204,13 @@ export interface CampaignListRepository
     Partial<
       Pick<
         CharacterBuilderRepository,
-        "createCharacterDraft" | "getCharacterDraft" | "updateCharacterDraft" | "finalizeCharacterDraft"
+        | "createCharacterDraft"
+        | "getCharacterDraft"
+        | "updateCharacterDraft"
+        | "finalizeCharacterDraft"
+        | "listCharacterDrafts"
+        | "previewCharacterDraft"
+        | "getCharacterDraftPresets"
       >
     >,
     Partial<
@@ -403,6 +411,7 @@ interface RpgV1RoutesOptions {
   campaignRepositoryFactory: () => CampaignListRepository;
   diceCommandIds: IdGenerator;
   adventureAgentDependencies?: AdventureAgentDependencies;
+  characterAssistantDependencies?: CharacterAssistantDependencies;
   encounterGeneration?: GenerationDraftsHttpOptions["generateEncounter"];
   campaignContentGeneration?: CampaignContentGenerationOptions["generateCampaignContent"];
   sceneImages?: SceneImagesLaneOptions;
@@ -434,6 +443,9 @@ type CharacterBuilderLaneRepository = Pick<
   | "updateCharacterDraft"
   | "rerollCharacterDraft"
   | "finalizeCharacterDraft"
+  | "listCharacterDrafts"
+  | "previewCharacterDraft"
+  | "getCharacterDraftPresets"
 > &
   Required<Pick<CampaignListRepository, "getCampaignCharacter" | "listActorResources">>;
 type CharacterProgressionLaneRepository = Pick<
@@ -613,6 +625,9 @@ function assertCharacterBuilderRepository(
     typeof repository.getCharacterDraft !== "function" ||
     typeof repository.updateCharacterDraft !== "function" ||
     typeof repository.finalizeCharacterDraft !== "function" ||
+    typeof repository.listCharacterDrafts !== "function" ||
+    typeof repository.previewCharacterDraft !== "function" ||
+    typeof repository.getCharacterDraftPresets !== "function" ||
     typeof repository.getCampaignCharacter !== "function" ||
     typeof repository.listActorResources !== "function"
   ) {
@@ -1391,6 +1406,10 @@ export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, o
   };
   await app.register(characterBuilderHttpRoutes, {
     characterBuilderRepositoryAccessor,
+  });
+  await app.register(characterAssistantRoutes, {
+    repositoryAccessor: characterBuilderRepositoryAccessor,
+    ...(options.characterAssistantDependencies ? { dependencies: options.characterAssistantDependencies } : {}),
   });
   await app.register(characterProgressionRoutes, {
     characterProgressionRepositoryAccessor,

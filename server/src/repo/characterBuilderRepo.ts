@@ -14,8 +14,10 @@ import {
   CharacterBuilderIncompleteError,
   CharacterBuilderStaleError,
   CharacterBuilderUnavailableError,
+  createCharacterBuilderPreviewRepository,
   createCharacterBuilderReadRepository,
   createCharacterBuilderWriteRepository,
+  type CharacterBuilderPreviewRepository,
   type CharacterBuilderWriteRepository,
 } from "./characterBuilder/index.js";
 
@@ -56,7 +58,7 @@ export function rollCharacterBuilderAttributes(
 }
 
 /** Public character-builder repository, composed from independent read and write factories. */
-export interface CharacterBuilderRepository extends CharacterBuilderWriteRepository {
+export interface CharacterBuilderRepository extends CharacterBuilderWriteRepository, CharacterBuilderPreviewRepository {
   getCharacterDraft(actorPrincipalId: string, draftId: string): CharacterDraftView | null;
   getCharacterDraftReceipt(
     actorPrincipalId: string,
@@ -73,8 +75,12 @@ export function createCharacterBuilderRepository(
 ): CharacterBuilderRepository {
   const reads = createCharacterBuilderReadRepository(db, dependencies);
   const writes = createCharacterBuilderWriteRepository(db, { ...dependencies, reads, assertFactoryMutation });
+  const previews = createCharacterBuilderPreviewRepository(db, { clock: dependencies.clock, reads });
   return {
     ...writes,
+    listCharacterDrafts: previews.listCharacterDrafts,
+    previewCharacterDraft: previews.previewCharacterDraft,
+    getCharacterDraftPresets: previews.getCharacterDraftPresets,
     getCharacterDraft: reads.getCharacterDraft,
     getCharacterDraftReceipt: reads.getCharacterDraftReceipt,
   };

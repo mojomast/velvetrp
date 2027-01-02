@@ -28,6 +28,56 @@ function currentIntent(messages) {
   return content?.slice(marker.length).trim() ?? "";
 }
 
+const BUILD_ADVICE_TOOL = "submit_build_advice";
+const buildAdviceAnswer = "A sturdy build suits you. Ask me about any option, or for help tweaking your hero.";
+const tougherAnswer = "For more staying power, try a dwarf: tough, steady and hard to knock down.";
+let buildAdviceResponses = 0;
+
+function lastUserText(messages) {
+  const content = [...(messages ?? [])].reverse().find((message) => message?.role === "user")?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((part) => (typeof part?.text === "string" ? part.text : "")).join(" ");
+  return "";
+}
+
+/** Path of property names from `schema` down to a `race` property that lists string ids in an enum. */
+function racePath(schema, depth = 0) {
+  if (!schema || typeof schema !== "object" || depth > 6) return null;
+  for (const [name, child] of Object.entries(schema.properties ?? {})) {
+    const values = child?.enum ?? child?.items?.enum;
+    if (name === "race" && Array.isArray(values) && values.every((value) => typeof value === "string"))
+      return { path: [name], values };
+    const nested = racePath(child, depth + 1);
+    if (nested) return { path: [name, ...nested.path], values: nested.values };
+  }
+  for (const branch of [...(schema.anyOf ?? []), ...(schema.oneOf ?? [])]) {
+    const nested = racePath(branch, depth + 1);
+    if (nested) return nested;
+  }
+  return null;
+}
+
+/**
+ * Build-assistant advice. "tougher" → one proposal setting the race (prefers an id containing
+ * "dwarf"), found by walking the proposal item schema; anything else → a fixed answer, no proposals.
+ */
+function buildAdviceArguments(tool, messages) {
+  const parameters = tool.function?.parameters;
+  if (parameters?.additionalProperties !== false) return null;
+  if (!/tougher/i.test(lastUserText(messages))) return { answer: buildAdviceAnswer, proposals: [] };
+  const item = parameters.properties?.proposals?.items;
+  const found = racePath(item);
+  if (!found || found.values.length === 0) return null;
+  const race = found.values.find((value) => /dwarf/i.test(value)) ?? found.values[0];
+  const proposal = { title: "Become a dwarf", why: "Dwarves are hardy, so your hero can take more hits." };
+  let cursor = proposal;
+  found.path.forEach((name, index) => {
+    if (index === found.path.length - 1) cursor[name] = race;
+    else cursor = cursor[name] ??= {};
+  });
+  return { answer: tougherAnswer, proposals: [proposal] };
+}
+
 function hasToolResult(messages, name) {
   const calls = (messages ?? []).flatMap((message) => message?.tool_calls ?? []);
   const ids = new Set(calls.filter((call) => call?.function?.name === name).map((call) => call.id));
@@ -90,6 +140,36 @@ const server = createServer((request, response) => {
     const streamsNarration =
       streaming && (parsed.tools ?? []).some((tool) => tool?.function?.name === "submit_adventure_narration");
     if (!streaming || streamsNarration) {
+      const buildAdviceTool = parsed.tools?.find((tool) => tool?.function?.name === BUILD_ADVICE_TOOL) ?? null;
+      if (buildAdviceTool) {
+        // Answered before the shared 200 header so a bad request can still get a real 400.
+        const strict = (parsed.tools ?? []).some((tool) =>
+          Object.prototype.hasOwnProperty.call(tool?.function ?? {}, "strict"),
+        );
+        const args =
+          !strict && parsed.tool_choice?.function?.name === BUILD_ADVICE_TOOL
+            ? buildAdviceArguments(buildAdviceTool, parsed.messages)
+            : null;
+        if (!args) {
+          response.writeHead(400).end();
+          return;
+        }
+        buildAdviceResponses += 1;
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(
+          completion({
+            content: null,
+            tool_calls: [
+              {
+                id: `e2e-build-advice-${buildAdviceResponses}`,
+                type: "function",
+                function: { name: BUILD_ADVICE_TOOL, arguments: JSON.stringify(args) },
+              },
+            ],
+          }),
+        );
+        return;
+      }
       if (!streamsNarration) response.writeHead(200, { "Content-Type": "application/json" });
       if ((parsed.tools ?? []).some((tool) => Object.prototype.hasOwnProperty.call(tool?.function ?? {}, "strict"))) {
         response.writeHead(400).end();

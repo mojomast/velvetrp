@@ -1,0 +1,44 @@
+/* Around the studio: the way back, and trouble opening a hero. Colours by name from theme/tokens.css only. */
+.studio-container {
+  display: grid;
+  min-block-size: 100%;
+  background: var(--surface-0);
+  color: var(--text);
+}
+.studio-exit {
+  justify-self: start;
+  min-block-size: 44px;
+  margin: 0.5rem 1rem 0;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.studio-exit:hover {
+  color: var(--text);
+  border-color: var(--line);
+}
+.studio-exit:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.studio-container > [role="status"],
+.studio-container__trouble {
+  margin: 0.5rem 1rem 0;
+}
+.studio-container__trouble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--bad-line);
+  border-radius: 10px;
+  background: var(--bad-soft);
+}
+.studio-container__trouble p {
+  margin: 0;
+}

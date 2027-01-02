@@ -22,6 +22,7 @@ export * from "./character-progression.js";
 export * from "./mechanics-starter.js";
 export * from "./srd-starter.js";
 export * from "./character-builder-http.js";
+export * from "./character-build-studio-http.js";
 export * from "./character-progression-http.js";
 export * from "./character-sheet-http.js";
 export * from "./gameplay-sheet-http.js";

@@ -195,7 +195,8 @@ import { CampaignDetailPage, setCampaignStudioRolloutAvailable } from "./rolepla
 import { CampaignCharacterWorkspacePage } from "./roleplay/CampaignCharacterWorkspacePage";
 import { CampaignAdministrationPage } from "./components/rpg/campaign/CampaignAdministrationPage";
 import { ContentPackLibraryPage, type ContentPackLibraryApi } from "./components/rpg/content/ContentPackLibraryPage";
-import { CharacterBuilderPage, type CharacterBuilderApi } from "./components/rpg/character/CharacterBuilderPage";
+import { StudioContainer } from "./components/rpg/character/studio/StudioContainer";
+import { studioExtras, type StudioApi } from "./components/rpg/character/studio/studioApi";
 import { RpgCharacterSheetPage, type RpgCharacterSheetApi } from "./components/rpg/actor/RpgCharacterSheetPage";
 import { CombatTrackerPage, type CombatTrackerApi } from "./components/rpg/combat/CombatTrackerPage";
 import { WorldExplorerPage, type WorldExplorerApi } from "./components/rpg/world/WorldExplorerPage";
@@ -241,13 +242,14 @@ const contentPackLibraryApi: ContentPackLibraryApi = {
   validate: validateContentPackDraft,
   publish: publishContentPack,
 };
-const characterBuilderApi: CharacterBuilderApi = {
+const characterBuilderApi: StudioApi = {
   create: createCharacterDraft,
   get: getCharacterDraft,
   update: updateCharacterDraft,
   reroll: rerollCharacterDraft,
   finalize: finalizeCharacterDraft,
   getSheet: getCharacterSheet,
+  ...studioExtras,
 };
 const rpgCharacterSheetApi: RpgCharacterSheetApi = {
   getSheet: getCharacterSheet,
@@ -582,6 +584,8 @@ export default function App() {
   const campaignAdministrationEntryRef = useRef(0);
   const contentStudioEntryRef = useRef(0);
   const characterBuilderEntryRef = useRef(0);
+  /** The hero the character studio just finished, opened from its finished screen. */
+  const studioFinishedCharacterRef = useRef<string | null>(null);
   const characterSheetEntryRef = useRef(stored.view === "campaign-character-sheet" ? 1 : 0);
   const combatEntryRef = useRef(stored.view === "campaign-combat" ? 1 : 0);
   const studioEntryRef = useRef(
@@ -2191,34 +2195,38 @@ export default function App() {
           else delete next[activeCampaignId];
           return next;
         });
+      const openCharacter = (campaignCharacterId: string) => {
+        cancelRoomOpenForNavigation();
+        setActiveCampaignCharacterId(campaignCharacterId);
+        currentNavigationRef.current = {
+          view: "campaign-character",
+          campaignId: activeCampaignId,
+          chatReturnCampaignId: "",
+        };
+        setView("campaign-character");
+      };
       return (
-        <CharacterBuilderPage
-          campaignId={activeCampaignId}
-          personas={characters.map((character) => ({ id: character.id, name: character.name }))}
-          initialDraftId={characterDraftIds[activeCampaignId]}
-          api={characterBuilderApi}
-          focusHeadingRequest={characterBuilderEntryRef.current || undefined}
-          onDraftIdentity={setDraftIdentity}
-          onBack={returnToCampaign}
-          onReviewCampaignRoster={returnToCampaign}
-          onUnavailable={returnToCampaign}
-          onEditPersona={(personaId) => {
-            cancelRoomOpenForNavigation();
-            setActiveCharacterId(personaId);
-            setError(null);
-            setView("edit");
-          }}
-          onOpenCharacter={(campaignCharacterId) => {
-            cancelRoomOpenForNavigation();
-            setActiveCampaignCharacterId(campaignCharacterId);
-            currentNavigationRef.current = {
-              view: "campaign-character",
-              campaignId: activeCampaignId,
-              chatReturnCampaignId: "",
-            };
-            setView("campaign-character");
-          }}
-        />
+        <main className="character-studio-page">
+          <StudioContainer
+            key={activeCampaignId}
+            campaignId={activeCampaignId}
+            personas={characters.map((character) => ({ id: character.id, name: character.name }))}
+            initialDraftId={characterDraftIds[activeCampaignId]}
+            api={characterBuilderApi}
+            onDraftIdentity={setDraftIdentity}
+            onExit={returnToCampaign}
+            exitLabel="← Back to campaign"
+            onFinished={(result) => {
+              studioFinishedCharacterRef.current = result.character.id;
+            }}
+            onDone={() => {
+              const finished = studioFinishedCharacterRef.current;
+              studioFinishedCharacterRef.current = null;
+              if (finished) openCharacter(finished);
+              else returnToCampaign();
+            }}
+          />
+        </main>
       );
     }
     if (

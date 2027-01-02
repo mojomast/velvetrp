@@ -203,7 +203,9 @@ const currentSchemaSql =
   "\n" +
   readFileSync(new URL("./autonomySchema.sql", import.meta.url), "utf8") +
   "\n" +
-  readFileSync(new URL("./rewindSchema.sql", import.meta.url), "utf8");
+  readFileSync(new URL("./rewindSchema.sql", import.meta.url), "utf8") +
+  "\n" +
+  readFileSync(new URL("./characterDraftAllocationSchema.sql", import.meta.url), "utf8");
 
 interface SchemaObject {
   type: string;

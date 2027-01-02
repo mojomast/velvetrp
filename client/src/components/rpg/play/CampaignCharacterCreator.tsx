@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { ApiError, listCharacters } from "../../../api";
 import { createClientId } from "../../../utils/clientId";
-import { CharacterBuilderPage, type CharacterBuilderApi } from "../character/CharacterBuilderPage";
+import type { CharacterBuilderApi } from "../character/CharacterBuilderPage";
+import { StudioContainer } from "../character/studio/StudioContainer";
+import { withStudioExtras, type StudioExtras } from "../character/studio/studioApi";
 import { addCampaignRoomParticipant } from "../overview/activationApi";
 
 export interface CampaignCharacterCreatorProps {
   campaignId: string;
   sessionId: string;
-  builderApi: CharacterBuilderApi;
+  /** The builder's calls; the studio's own (resume list, preview, presets, guide) default to the real ones. */
+  builderApi: CharacterBuilderApi & Partial<StudioExtras>;
   /** Reads the current campaign administration revision that guards the join. */
   expectedRevision: () => Promise<number>;
   onJoined?: (actorId: string) => void | Promise<void>;
+  /** Kept for callers; the studio's finished screen goes back to the game instead. */
   onOpenCharacter?: (campaignCharacterId: string) => void;
   onExit: () => void;
   /** Optional: how a player who just joined brings the finished hero into the room, instead of the GM's roster join. */
@@ -28,7 +32,6 @@ export function CampaignCharacterCreator({
   builderApi,
   expectedRevision,
   onJoined,
-  onOpenCharacter,
   onExit,
   join,
 }: CampaignCharacterCreatorProps) {
@@ -61,7 +64,7 @@ export function CampaignCharacterCreator({
     };
   }, [joining]);
 
-  const api: CharacterBuilderApi = {
+  const api = withStudioExtras({
     ...builderApi,
     finalize: async (id, draftId, input) => {
       const result = await builderApi.finalize(id, draftId, input);
@@ -94,7 +97,7 @@ export function CampaignCharacterCreator({
       }
       return result;
     },
-  };
+  });
 
   if (notOpen)
     return (
@@ -118,18 +121,13 @@ export function CampaignCharacterCreator({
     <div className="campaign-character-creator">
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
-      <CharacterBuilderPage
+      <StudioContainer
         campaignId={campaignId}
         personas={personas}
         api={api}
-        embedded
-        onBack={onExit}
-        onUnavailable={onExit}
-        onReviewCampaignRoster={onExit}
-        onEditPersona={() =>
-          setError("Saved characters are changed outside the game. This hero keeps the one you chose.")
-        }
-        onOpenCharacter={(campaignCharacterId) => onOpenCharacter?.(campaignCharacterId)}
+        onExit={onExit}
+        exitLabel="Back to the game"
+        onDone={onExit}
       />
     </div>
   );

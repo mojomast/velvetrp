@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openRepositoryDatabase } from "../src/repo/db/connection.js";
+import { SCHEMA_VERSION } from "../src/repo/db/migrations/index.js";
 import { downgradeToPreVersionedSchema, downgradeToSchemaV2 } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -38,7 +39,7 @@ describe("schema v2 migration", () => {
     const dir = v1Store(version);
     const db = openRepositoryDatabase(dir);
     try {
-      expect(db.pragma("user_version", { simple: true })).toBe(3);
+      expect(db.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
       for (const table of V2_TABLES)
         expect(db.prepare(`SELECT count(*) count FROM ${table}`).get()).toEqual({ count: 0 });
       expect(db.prepare("SELECT display_name name FROM principals WHERE id='kept'").get()).toEqual({ name: "Kept" });
@@ -75,7 +76,7 @@ describe("schema v3 migration", () => {
     old.close();
     const db = openRepositoryDatabase(dir);
     try {
-      expect(db.pragma("user_version", { simple: true })).toBe(3);
+      expect(db.pragma("user_version", { simple: true })).toBe(SCHEMA_VERSION);
       for (const table of V3_TABLES)
         expect(db.prepare(`SELECT count(*) count FROM ${table}`).get()).toEqual({ count: 0 });
       expect(db.prepare("SELECT name,sql FROM sqlite_master ORDER BY name").all()).toEqual(current);

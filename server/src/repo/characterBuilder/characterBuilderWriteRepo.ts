@@ -32,6 +32,7 @@ import { canonicalCatalogJson } from "../contentCatalog/index.js";
 import { initializeCharacterProgressionV24 } from "../characterProgressionRepo.js";
 import { materializeStarterGrantsV51, placeFinalizedActorAtCampaignStartV51 } from "../grantSettlementRepo.js";
 import { allocationFor, buildView, pinsFor, rowFor } from "./characterBuilderRowTypes.js";
+import { checkAllocationChange, insertDraftAllocation } from "./characterBuilderAllocation.js";
 import {
   CharacterBuilderAuthorizationError,
   CharacterBuilderConflictError,
@@ -61,7 +62,7 @@ export interface CharacterBuilderWriteRepository {
     campaignId: string,
     input: CreateCharacterDraftInput,
   ): CharacterDraftMutationResult;
-  /** Changes an active draft's selections at the expected revision. */
+  /** Changes an active draft's selections, allocation, or both at the expected revision. */
   updateCharacterDraft(
     actorPrincipalId: string,
     draftId: string,
@@ -774,16 +775,17 @@ export function createCharacterBuilderWriteRepository(
           eventId = resourceIdSchema.parse(dependencies.ids.nextId());
         if (type === "update") {
           const update = normalized as UpdateCharacterDraftInput,
+            patch = update.selections ?? {},
             definitions = reads.catalogForPins(row.rules_profile_id, pinsFor(db, id)),
             valid = new Set(
               definitions
                 .filter((value) => ["race", "background", "class"].includes(value.reference.kind))
                 .map((value) => reads.refKey(value.reference)),
             );
-          for (const reference of [update.selections.race, update.selections.background, update.selections.class])
+          for (const reference of [patch.race, patch.background, patch.class])
             if (reference && !valid.has(reads.refKey(reference)))
               throw new CharacterBuilderUnavailableError("selection is not in the draft's exact pins");
-          for (const reference of update.selections.preparedSpells ?? [])
+          for (const reference of patch.preparedSpells ?? [])
             if (
               !definitions.some(
                 (value) =>
@@ -791,13 +793,21 @@ export function createCharacterBuilderWriteRepository(
               )
             )
               throw new CharacterBuilderUnavailableError("prepared spell is not in the draft's exact pins");
-          const selections = characterBuilderSelectionsSchema.parse({
-            ...characterBuilderSelectionsSchema.parse(JSON.parse(row.selections_json)),
-            ...update.selections,
-          });
-          db.prepare(
-            "UPDATE character_drafts_v19 SET selections_json=?,revision=revision+1,updated_at=? WHERE id=?",
-          ).run(canonicalCatalogJson(selections), now, id);
+          let allocation: ReturnType<typeof checkAllocationChange> | null = null;
+          if (update.allocation !== undefined) {
+            allocation = checkAllocationChange(row.rules_profile_id, update.allocation);
+            if (!allocation.ok) throw new CharacterBuilderUnavailableError(allocation.message);
+          }
+          if (update.selections !== undefined) {
+            const selections = characterBuilderSelectionsSchema.parse({
+              ...characterBuilderSelectionsSchema.parse(JSON.parse(row.selections_json)),
+              ...patch,
+            });
+            db.prepare(
+              "UPDATE character_drafts_v19 SET selections_json=?,revision=revision+1,updated_at=? WHERE id=?",
+            ).run(canonicalCatalogJson(selections), now, id);
+          } else db.prepare("UPDATE character_drafts_v19 SET revision=revision+1,updated_at=? WHERE id=?").run(now, id);
+          if (allocation?.ok) insertDraftAllocation(db, id, row.revision + 1, allocation.allocation, now);
         } else
           db.prepare(
             "UPDATE character_drafts_v19 SET status='abandoned',revision=revision+1,updated_at=? WHERE id=?",

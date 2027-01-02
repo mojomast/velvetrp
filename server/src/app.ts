@@ -772,6 +772,8 @@ export function buildApp(
     loggerStream?: Writable;
     diceCommandIds?: { nextId(): string };
     adventureAgentDependencies?: AdventureAgentDependencies;
+    /** Test seam for the character build assistant's model calls. */
+    characterAssistantDependencies?: import("./characterAssistant/service.js").CharacterAssistantDependencies;
     encounterGeneration?: GenerationDraftsHttpOptions["generateEncounter"];
     campaignContentGeneration?: import("./routes/rpg/v1/campaignContentGeneration.js").CampaignContentGenerationOptions["generateCampaignContent"];
     /** Test seam: an already-configured scene-image sidecar (real or fake). */
@@ -1396,6 +1398,9 @@ export function buildApp(
     campaignRepositoryFactory: options.campaignRepositoryFactory ?? (() => createRepository()),
     diceCommandIds: options.diceCommandIds ?? { nextId: () => randomUUID() },
     ...(options.adventureAgentDependencies ? { adventureAgentDependencies: options.adventureAgentDependencies } : {}),
+    ...(options.characterAssistantDependencies
+      ? { characterAssistantDependencies: options.characterAssistantDependencies }
+      : {}),
     ...(options.encounterGeneration ? { encounterGeneration: options.encounterGeneration } : {}),
     ...(options.campaignContentGeneration ? { campaignContentGeneration: options.campaignContentGeneration } : {}),
     sceneImages,

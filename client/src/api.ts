@@ -769,6 +769,12 @@ import {
   finalizeCharacterDraftHttpInputSchema,
   rerollCharacterDraftHttpInputSchema,
   updateCharacterDraftHttpInputSchema,
+  characterBuildAssistantRequestSchema,
+  characterBuildAssistantResponseSchema,
+  characterDraftListHttpResponseSchema,
+  characterDraftPresetsHttpResponseSchema,
+  characterDraftPreviewHttpInputSchema,
+  characterDraftPreviewHttpResponseSchema,
 } from "@velvet/contracts";
 import type {
   CharacterDraftHttpFinalizationResult,
@@ -784,6 +790,12 @@ import type {
   CharacterSheetHttpResponse,
   CreateCharacterDraftHttpInput,
   UpdateCharacterDraftHttpInput,
+  CharacterBuildAssistantRequest,
+  CharacterBuildAssistantResponse,
+  CharacterDraftListHttpResponse,
+  CharacterDraftPresetsHttpResponse,
+  CharacterDraftPreviewHttpInput,
+  CharacterDraftPreviewHttpResponse,
 } from "@velvet/contracts";
 import {
   contentCatalogHttpCampaignContentGetResponseSchema,
@@ -924,6 +936,8 @@ export class ApiError extends Error {
   problem: ApiProblem | null;
   code: string | null;
   requestId: string | null;
+  /** Seconds to wait before asking again, from a 429's Retry-After header; null when not given. */
+  retryAfterSeconds: number | null;
 
   constructor(
     status: number,
@@ -932,6 +946,7 @@ export class ApiError extends Error {
     sessionStopped = false,
     problem: ApiProblem | null = null,
     requestId: string | null = null,
+    retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -941,7 +956,17 @@ export class ApiError extends Error {
     this.problem = problem;
     this.code = problem?.code ?? null;
     this.requestId = problem?.requestId ?? requestId;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+/** Reads a Retry-After header as whole seconds (delta-seconds or an HTTP date); null when absent or unreadable. */
+export function retryAfterSecondsFrom(value: string | null, now = Date.now()): number | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const when = Date.parse(raw);
+  return Number.isNaN(when) ? null : Math.max(0, Math.ceil((when - now) / 1000));
 }
 
 /** A request was rejected by the local wire contract before network I/O. */
@@ -1010,7 +1035,15 @@ export async function errorFromResponse(res: Response): Promise<ApiError> {
   } catch {
     // keep default message
   }
-  return new ApiError(res.status, message, violations, sessionStopped, problem, res.headers.get("x-request-id"));
+  return new ApiError(
+    res.status,
+    message,
+    violations,
+    sessionStopped,
+    problem,
+    res.headers.get("x-request-id"),
+    res.status === 429 ? retryAfterSecondsFrom(res.headers.get("retry-after")) : null,
+  );
 }
 
 async function requestResponse<T>(
@@ -2375,7 +2408,7 @@ export async function getCharacterDraft(campaignId: string, draftId: string): Pr
   return response;
 }
 
-/** Autosaves one selection intent exactly once; this wrapper never retries a PATCH. */
+/** Autosaves one change (selections, a new allocation, or both) exactly once; this wrapper never retries a PATCH. */
 export async function updateCharacterDraft(
   campaignId: string,
   draftId: string,
@@ -6396,4 +6429,77 @@ export function sceneImageAssetUrl(campaignId: string, assetId: string): string 
   const campaign = parseApiInput(() => resourceIdSchema.parse(campaignId));
   const asset = parseApiInput(() => resourceIdSchema.parse(assetId));
   return `/api/rpg/v1/campaigns/${encodeURIComponent(campaign)}/scene-images/assets/${encodeURIComponent(asset)}`;
+}
+
+/* Character studio: resume list, live preview, ready-made heroes and the build guide. */
+
+/** Lists this player's active drafts in a campaign, newest first, for "pick up where you left off". */
+export async function listCharacterDrafts(campaignId: string): Promise<CharacterDraftListHttpResponse> {
+  const target = characterDraftPath(campaignId);
+  const success = await requestResponse<unknown>(target.path, { cache: "no-store" });
+  requireStatus(success, 200, "Character draft list");
+  return characterDraftListHttpResponseSchema.parse(success.body);
+}
+
+/**
+ * Asks the server what the draft would look like as it is and with each candidate change. It writes nothing, so the
+ * caller may abort it with `signal` whenever a newer question replaces it.
+ */
+export async function previewCharacterDraft(
+  campaignId: string,
+  draftId: string,
+  input: CharacterDraftPreviewHttpInput,
+  options: { signal?: AbortSignal } = {},
+): Promise<CharacterDraftPreviewHttpResponse> {
+  const target = characterDraftPath(campaignId, draftId);
+  const body = parseApiInput(() => characterDraftPreviewHttpInputSchema.parse(input));
+  const success = await requestResponse<unknown>(`${target.path}/preview`, {
+    method: "POST",
+    cache: "no-store",
+    body: JSON.stringify(body),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  requireStatus(success, 200, "Character draft preview");
+  const response = characterDraftPreviewHttpResponseSchema.parse(success.body);
+  const asked = new Set(body.candidates.map((candidate) => candidate.key));
+  if (
+    response.basedOnRevision !== body.basedOnRevision ||
+    response.candidates.some((candidate) => !asked.delete(candidate.key))
+  )
+    throw new Error("Character draft preview response did not match the request");
+  return response;
+}
+
+/** Reads the ready-made heroes that fit this draft; every one is complete. */
+export async function getCharacterDraftPresets(
+  campaignId: string,
+  draftId: string,
+): Promise<CharacterDraftPresetsHttpResponse> {
+  const target = characterDraftPath(campaignId, draftId);
+  const success = await requestResponse<unknown>(`${target.path}/presets`, { cache: "no-store" });
+  requireStatus(success, 200, "Character draft presets");
+  return characterDraftPresetsHttpResponseSchema.parse(success.body);
+}
+
+/**
+ * Sends one question to the build guide. It applies nothing; a 429 rejects with an ApiError whose retryAfterSeconds
+ * comes from the Retry-After header. This wrapper never retries.
+ */
+export async function askCharacterBuildAssistant(
+  campaignId: string,
+  draftId: string,
+  input: CharacterBuildAssistantRequest,
+): Promise<CharacterBuildAssistantResponse> {
+  const target = characterDraftPath(campaignId, draftId);
+  const body = parseApiInput(() => characterBuildAssistantRequestSchema.parse(input));
+  const success = await requestResponse<unknown>(`${target.path}/assistant-messages`, {
+    method: "POST",
+    cache: "no-store",
+    body: JSON.stringify(body),
+  });
+  requireStatus(success, 200, "Character build assistant");
+  const response = characterBuildAssistantResponseSchema.parse(success.body);
+  if (response.basedOnRevision !== body.basedOnRevision)
+    throw new Error("Character build assistant response did not match the request");
+  return response;
 }

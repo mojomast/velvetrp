@@ -347,6 +347,14 @@ describe("character builder repository", () => {
       }),
     ).toThrow("stale");
     expect(() =>
+      repo.updateCharacterDraft("local-owner", created.draft.id, {
+        expectedRevision: 1,
+        idempotencyKey: "allocation-change",
+        allocation: { method: "manual", scores },
+      }),
+    ).toThrow("stale");
+    expect(repo.getCharacterDraft("local-owner", created.draft.id)?.revision).toBe(0);
+    expect(() =>
       repo.createCharacterDraft("local-owner", campaign.id, {
         personaId: persona.id,
         controllerPrincipalId: "local-owner",

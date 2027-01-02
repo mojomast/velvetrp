@@ -42,6 +42,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "campaign rewind",
     up: (db) => db.exec(readFileSync(new URL("../rewindSchema.sql", import.meta.url), "utf8")),
   },
+  {
+    version: 4,
+    name: "character draft reallocation",
+    up: (db) => db.exec(readFileSync(new URL("../characterDraftAllocationSchema.sql", import.meta.url), "utf8")),
+  },
 ];
 
 /** The schema version a fully migrated database reports. */

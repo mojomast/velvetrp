@@ -186,6 +186,9 @@ function safeProblemInstance(requestTarget: string): string {
   if (/^\/character-drafts\/[^/]+\/finalize$/.test(suffix)) {
     return `${campaignPrefix}:campaignId/character-drafts/:draftId/finalize`;
   }
+  if (/^\/character-drafts\/[^/]+\/(?:reroll|preview|presets|assistant-messages)$/.test(suffix)) {
+    return `${campaignPrefix}:campaignId/character-drafts/:draftId${suffix.slice(suffix.lastIndexOf("/"))}`;
+  }
   if (/^\/characters\/[^/]+\/progression$/.test(suffix)) {
     return `${campaignPrefix}:campaignId/characters/:campaignCharacterId/progression`;
   }

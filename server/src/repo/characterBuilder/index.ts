@@ -22,3 +22,8 @@ export {
   type CharacterBuilderWriteDependencies,
   type CharacterBuilderWriteRepository,
 } from "./characterBuilderWriteRepo.js";
+export {
+  createCharacterBuilderPreviewRepository,
+  type CharacterBuilderPreviewDependencies,
+  type CharacterBuilderPreviewRepository,
+} from "./characterBuilderPreview.js";

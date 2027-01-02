@@ -129,6 +129,15 @@ export const characterBuilderAllocationRequestSchema = z.discriminatedUnion("met
   manualAllocationSchema,
   serverRollRequestSchema,
 ]);
+/**
+ * Allocation a draft update may set directly. A server roll is never a change:
+ * callers use the reroll command for that, so the roll stays server output.
+ */
+export const characterBuilderAllocationChangeSchema = z.discriminatedUnion("method", [
+  standardArrayAllocationSchema,
+  pointBuyAllocationSchema,
+  manualAllocationSchema,
+]);
 
 export const characterBuilderRollTermSchema = z
   .object({
@@ -406,13 +415,19 @@ export const createCharacterDraftInputSchema = z
     idempotencyKey: idempotencyKeySchema,
   })
   .strict();
+/** An update sets selections, a new allocation, or both; the receipt type stays "update". */
 export const updateCharacterDraftInputSchema = z
   .object({
     expectedRevision: expectedRevisionSchema,
     idempotencyKey: idempotencyKeySchema,
-    selections: characterBuilderSelectionPatchSchema,
+    selections: characterBuilderSelectionPatchSchema.optional(),
+    allocation: characterBuilderAllocationChangeSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => value.selections !== undefined || value.allocation !== undefined,
+    "an update needs selections or an allocation",
+  );
 export const rerollCharacterDraftInputSchema = z
   .object({
     expectedRevision: expectedRevisionSchema,
@@ -476,6 +491,8 @@ export const characterDraftFinalizationResultSchema = z
 
 export type CharacterBuilderAttributeScores = z.infer<typeof characterBuilderAttributeScoresSchema>;
 export type CharacterBuilderAllocationRequest = z.infer<typeof characterBuilderAllocationRequestSchema>;
+export type CharacterBuilderAllocationChange = z.infer<typeof characterBuilderAllocationChangeSchema>;
+export type CharacterBuilderSelectionPatch = z.infer<typeof characterBuilderSelectionPatchSchema>;
 export type CharacterBuilderAllocation = z.infer<typeof characterBuilderAllocationSchema>;
 export type CharacterDerivedCalculatorInput = z.infer<typeof characterDerivedCalculatorInputSchema>;
 export type CharacterDerivedStats = z.infer<typeof characterDerivedStatsSchema>;

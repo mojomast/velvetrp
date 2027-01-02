@@ -4191,7 +4191,7 @@ describe("character builder and advancement safety flows", () => {
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("draft-two"))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "← Back to campaign" }));
     fireEvent.click(await screen.findByRole("button", { name: "Build playable character" }));
-    expect(await screen.findByRole("heading", { name: "Who is your hero?" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Who are you playing?" })).toBeTruthy();
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem("velvet.navigation.v1") ?? "{}").characterDraftIds).toEqual({
         "campaign-two": "draft-two",

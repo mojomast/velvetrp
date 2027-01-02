@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { characterBuilderHttpRoutes } from "../src/routes/rpg/v1/characterBuilder.js";
+import { CharacterBuilderAuthorizationError, CharacterBuilderStaleError } from "../src/repo/characterBuilderRepo.js";
 
 process.env.NODE_ENV = "test";
 const draft = {
@@ -209,6 +210,45 @@ function repository() {
     listActorResources: vi.fn(() => [
       { campaignId: "campaign-1", actorId: "actor-final", name: "health", current: 10, max: 10 },
     ]),
+    listCharacterDrafts: vi.fn(() => ({
+      drafts: [
+        {
+          id: "draft-1",
+          personaId: "persona-1",
+          status: "active",
+          revision: 0,
+          updatedAt: draft.updatedAt,
+          complete: false,
+          raceName: "Human",
+          className: null,
+        },
+      ],
+    })),
+    previewCharacterDraft: vi.fn(() => {
+      const entry = {
+        valid: true,
+        issues: [],
+        finalScores: draft.allocation.scores,
+        derived: null,
+        completion: draft.completion,
+      };
+      return {
+        basedOnRevision: 0,
+        current: { ...entry, normalizedChange: null },
+        candidates: [{ key: "human", ...entry, normalizedChange: { selections: { race } } }],
+      };
+    }),
+    getCharacterDraftPresets: vi.fn(() => ({
+      presets: [
+        {
+          id: "preset.class-1",
+          name: "Human Fighter",
+          pitch: "Might comes first.",
+          change: { selections: { race, background, class: characterClass, starterGrant: "kit" } },
+          derived,
+        },
+      ],
+    })),
   };
 }
 async function appFor(repo = repository()) {
@@ -346,6 +386,146 @@ describe("isolated character draft HTTP lane", () => {
       "draft-1",
       expect.objectContaining({ selections: { preparedSpells } }),
     );
+    await app.close();
+  });
+  it("passes allocation changes to the repository and rejects rolls and empty updates", async () => {
+    const repo = repository();
+    const app = await appFor(repo);
+    const allocation = {
+      method: "standard-array",
+      scores: { might: 15, agility: 14, resolve: 13, insight: 12, presence: 10, craft: 8 },
+    };
+    for (const change of [{ allocation }, { allocation, selections: { race } }]) {
+      const response = await app.inject({
+        method: "PATCH",
+        url: "/api/rpg/v1/campaigns/campaign-1/character-drafts/draft-1",
+        payload: { expectedRevision: 0, idempotencyKey: "idem-allocation", ...change },
+        headers: { "content-type": "application/json" },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(repo.updateCharacterDraft).toHaveBeenLastCalledWith(
+        "local-owner",
+        "draft-1",
+        expect.objectContaining({ allocation }),
+      );
+    }
+    repo.updateCharacterDraft.mockClear();
+    for (const change of [
+      {},
+      { allocation: { method: "server-roll" } },
+      { allocation: { method: "manual", scores: { ...allocation.scores, might: 21 } } },
+      { allocation: { method: "point-buy", scores: { ...allocation.scores, agility: 15 } } },
+    ]) {
+      const response = await app.inject({
+        method: "PATCH",
+        url: "/api/rpg/v1/campaigns/campaign-1/character-drafts/draft-1",
+        payload: { expectedRevision: 0, idempotencyKey: "idem-allocation", ...change },
+        headers: { "content-type": "application/json" },
+      });
+      expect(response.statusCode, response.body).toBe(400);
+      expect(response.json()).toMatchObject({ code: "RPG_INVALID_REQUEST" });
+    }
+    expect(repo.updateCharacterDraft).not.toHaveBeenCalled();
+    await app.close();
+  });
+  it("lists drafts, previews candidates and offers presets through the same checks", async () => {
+    const repo = repository();
+    const app = await appFor(repo);
+    const base = "/api/rpg/v1/campaigns/campaign-1/character-drafts";
+    const list = await app.inject({ method: "GET", url: base });
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json()).toEqual({ drafts: [expect.objectContaining({ id: "draft-1", raceName: "Human" })] });
+    expect(list.headers["cache-control"]).toBe("no-store");
+    expect(repo.listCharacterDrafts).toHaveBeenCalledWith("local-owner", "campaign-1");
+    expect((await app.inject({ method: "GET", url: `${base}?all=1` })).statusCode).toBe(400);
+
+    const body = { basedOnRevision: 0, candidates: [{ key: "human", change: { selections: { race } } }] };
+    const preview = await app.inject({
+      method: "POST",
+      url: `${base}/draft-1/preview`,
+      payload: body,
+      headers: { "content-type": "application/json" },
+    });
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json()).toMatchObject({ basedOnRevision: 0, candidates: [{ key: "human", valid: true }] });
+    expect(repo.previewCharacterDraft).toHaveBeenCalledWith("local-owner", "draft-1", body);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: `${base}/draft-1/preview?x=1`,
+          payload: body,
+          headers: { "content-type": "application/json" },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: `${base}/draft-1/preview`,
+          payload: JSON.stringify(body),
+          headers: { "content-type": "text/plain" },
+        })
+      ).statusCode,
+    ).toBe(415);
+    for (const invalid of [
+      { ...body, extra: true },
+      { basedOnRevision: 0, candidates: [body.candidates[0], body.candidates[0]] },
+      { basedOnRevision: 0, candidates: [{ key: "roll", change: { allocation: { method: "server-roll" } } }] },
+    ]) {
+      const response = await app.inject({
+        method: "POST",
+        url: `${base}/draft-1/preview`,
+        payload: invalid,
+        headers: { "content-type": "application/json" },
+      });
+      expect(response.statusCode, JSON.stringify(invalid)).toBe(400);
+    }
+    expect(repo.previewCharacterDraft).toHaveBeenCalledOnce();
+
+    const presets = await app.inject({ method: "GET", url: `${base}/draft-1/presets` });
+    expect(presets.statusCode, presets.body).toBe(200);
+    expect(presets.json().presets[0]).toMatchObject({ id: "preset.class-1", name: "Human Fighter" });
+    expect((await app.inject({ method: "GET", url: `${base}/draft-1/presets?x=1` })).statusCode).toBe(400);
+    await app.close();
+  });
+  it("answers 404 for drafts the asker cannot read and 409 for a stale preview", async () => {
+    const repo = repository();
+    repo.getCharacterDraft.mockReturnValueOnce(null as never).mockReturnValueOnce(null as never);
+    const app = await appFor(repo);
+    const base = "/api/rpg/v1/campaigns/campaign-1/character-drafts";
+    const body = { basedOnRevision: 0, candidates: [] };
+    const hidden = await app.inject({
+      method: "POST",
+      url: `${base}/draft-1/preview`,
+      payload: body,
+      headers: { "content-type": "application/json" },
+    });
+    expect(hidden.statusCode).toBe(404);
+    expect(hidden.json()).toMatchObject({ code: "CHARACTER_DRAFT_NOT_FOUND" });
+    expect((await app.inject({ method: "GET", url: `${base}/draft-1/presets` })).statusCode).toBe(404);
+    expect(repo.previewCharacterDraft).not.toHaveBeenCalled();
+    expect(repo.getCharacterDraftPresets).not.toHaveBeenCalled();
+    expect(
+      (await app.inject({ method: "GET", url: "/api/rpg/v1/campaigns/other/character-drafts/draft-1/presets" }))
+        .statusCode,
+    ).toBe(404);
+    repo.previewCharacterDraft.mockImplementationOnce(() => {
+      throw new CharacterBuilderStaleError();
+    });
+    const stale = await app.inject({
+      method: "POST",
+      url: `${base}/draft-1/preview`,
+      payload: body,
+      headers: { "content-type": "application/json" },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ code: "CHARACTER_DRAFT_STALE" });
+    repo.listCharacterDrafts.mockImplementationOnce(() => {
+      throw new CharacterBuilderAuthorizationError();
+    });
+    expect((await app.inject({ method: "GET", url: base })).statusCode).toBe(404);
     await app.close();
   });
   it("binds rerolls to the exact campaign, draft revision, and idempotency key", async () => {

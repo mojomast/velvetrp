@@ -263,8 +263,15 @@ export function downgradeToPreVersionedSchema(db: import("better-sqlite3").Datab
   db.pragma("user_version = 0");
 }
 
+/** Removes the v4 character draft reallocation table (its triggers drop with it). */
+export function downgradeToSchemaV3(db: import("better-sqlite3").Database): void {
+  db.exec("DROP TABLE IF EXISTS character_draft_allocations_v1");
+  db.pragma("user_version = 3");
+}
+
 /** Removes the v3 rewind objects and puts the baseline guards it replaced back. */
 export function downgradeToSchemaV2(db: import("better-sqlite3").Database): void {
+  downgradeToSchemaV3(db);
   const sql = (name: string) => readFileSync(new URL(`../src/repo/db/${name}`, import.meta.url), "utf8");
   const baseline = new DatabaseDriver(":memory:");
   baseline.exec(sql("currentSchema.sql"));
