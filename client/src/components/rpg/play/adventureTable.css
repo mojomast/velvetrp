@@ -192,22 +192,6 @@
   color: var(--muted);
   font-size: 15px;
 }
-.table-starters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-.table-starters button {
-  border-color: var(--control-border);
-  background: var(--table-paper);
-  font-size: 15px;
-}
-.adventure-table .table-starters .table-starter-help {
-  border-color: transparent;
-  color: var(--muted);
-  text-decoration: underline;
-}
 .adventure-table[data-view="map"] .table-location-card button {
   display: none;
 }

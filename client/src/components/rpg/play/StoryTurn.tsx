@@ -117,6 +117,8 @@ export interface StoryTurnProps {
   /** This turn happened while the page was open, so its roll may settle. */
   fresh: boolean;
   tools?: ReactNode;
+  /** Where the turn was told, when that is not where the viewer's hero was; only when others play here. */
+  placeTag?: string | null;
 }
 
 /** One turn: who, what they do, the roll, the reply and what it changed. The same while it is still being told. */
@@ -133,12 +135,18 @@ export function StoryTurn({
   receipts,
   fresh,
   tools,
+  placeTag,
 }: StoryTurnProps) {
   const read = useTurnReceipts(links, receipts);
   const shownRoll = roll ?? read.roll;
   const details = read.more && receipts;
   return (
     <article className="story-turn">
+      {placeTag && (
+        <p className="story-place-tag">
+          <span className="sr-only">Elsewhere, </span>At {placeTag}
+        </p>
+      )}
       <HeroWords identity={actorId} name={name} text={words} sheetContext={sheetContext} />
       {shownRoll && <StoryRoll roll={shownRoll} fresh={fresh} />}
       {children}

@@ -34,6 +34,11 @@ export interface CampaignConversationProps {
   receipts?: { campaignId: string; api: MechanicReceiptApi };
   /** Offered under the turn the player took last. Story mode only. */
   turnTools?: ReactNode;
+  /**
+   * The viewer's hero and where the table says it is, set only when another person plays here: a turn told somewhere
+   * else then carries a small place tag. Story mode only.
+   */
+  viewer?: { actorId: string; place: string | null } | null;
 }
 
 const statusLabel = (status: string) => status.replaceAll("-", " ");

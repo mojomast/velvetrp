@@ -16,15 +16,25 @@ const away = (since: string): string => {
   return `${Math.floor(hours / 24)} days`;
 };
 
+const openedKey = (sessionId: string) => `velvet.story-opened.v1:${sessionId}`;
+
 /** Whether this device has shown this room before; from now on it has. */
 function firstTimeHere(sessionId: string): boolean {
   try {
-    const key = `velvet.story-opened.v1:${sessionId}`;
-    const known = localStorage.getItem(key) !== null;
-    localStorage.setItem(key, "1");
+    const known = localStorage.getItem(openedKey(sessionId)) !== null;
+    localStorage.setItem(openedKey(sessionId), "1");
     return !known;
   } catch {
     return false;
+  }
+}
+
+/** Another welcome has already told this device the story so far, so the recap need not come for a new device. */
+export function markStoryOpened(sessionId: string): void {
+  try {
+    localStorage.setItem(openedKey(sessionId), "1");
+  } catch {
+    /* best effort */
   }
 }
 
@@ -48,6 +58,14 @@ function remind(story: StorySoFar): string {
     .slice(-MOST_SENTENCES)
     .map((line) => (/[.!?]$/u.test(line) ? line : `${line}.`))
     .join(" ");
+}
+
+/** The story so far in one sentence, the newest; null while there is nothing to tell. */
+export function storyLine(story: StorySoFar): string | null {
+  const words = remind(story);
+  if (!words) return null;
+  const sentences = words.match(/[^.!?]+(?:[.!?]+["”’]?|$)\s*/gu) ?? [words];
+  return clipped(sentences.at(-1)!.trim());
 }
 
 /** "Orra and Tessel are at Slake-Head. Wren is at Cold Kiln." */

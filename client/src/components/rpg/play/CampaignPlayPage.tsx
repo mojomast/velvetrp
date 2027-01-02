@@ -71,19 +71,30 @@ import { CampaignReplay } from "./CampaignReplay";
 import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
 import { StoryEndingButton, type StoryReplayApi } from "./ending/StoryEnding";
-import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
+import { markStoryOpened, StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
+import { FirstMoves } from "./start/FirstMoves";
+import { firstMovesFor } from "./start/firstMoves";
+import { useWelcomeSeen } from "./start/useWelcomeSeen";
+import { WelcomeCard } from "./start/WelcomeCard";
 import { WorldStatePanel } from "./WorldStatePanel";
 import { useDayTime } from "./DayTime";
 import { TableComposer } from "./TableComposer";
 import { TablePanel } from "./TablePanel";
 import { TablePhoneStrip } from "./TablePhoneStrip";
 import { TableNotice, useLasting, type TableNoticeItem } from "./TableNotice";
+import { InvitePlayer, type InvitePlayerApi } from "./together/InvitePlayer";
+import { SeatChooser, type SeatChooserApi } from "./together/SeatChooser";
 import { heroHues } from "./heroColors";
 import { StoryLight } from "../../../theme/ThemeControls";
 import { inPlayerWords, tableStatus } from "./playWords";
 import { sharedReceipts } from "./turnReceipts";
 import { useSceneImage } from "./scene/useSceneImage";
 import { useTableView, type TableViewApi } from "./useTableView";
+import { TogetherLine } from "./together/TogetherLine";
+import { playingTogether, viewerPlace } from "./together/togetherWords";
+import { useTurnAlerts } from "./together/useTurnAlerts";
+import { useTypingSignal, type TellTyping } from "./together/useTypingSignal";
+import { tellTyping } from "../../../togetherApi";
 import { IntentProvider } from "./intent/IntentProvider";
 import { usePlaySheet, type GetPlaySheet } from "./intent/usePlaySheet";
 import { CharacterSheet } from "./sheet/CharacterSheet";
@@ -128,6 +139,8 @@ export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicRecei
   getCampaignWorldState?: (campaignId: string, sessionId: string) => Promise<WorldStateProjection>;
   /** Optional: everything the play screen shows beside the story, for one hero. */
   getTableView?: TableViewApi["getTableView"];
+  /** Optional: says that the viewer is writing, for others at the table. Defaults to the real call. */
+  tellTyping?: TellTyping;
   /** Optional: the sheet a hero is played from, with what can be done with each entry. */
   getPlaySheet?: GetPlaySheet;
   /** Optional recap for a returning player. */
@@ -161,6 +174,10 @@ export interface CampaignPlayApi extends CampaignContextDrawerApi, MechanicRecei
   seekFreeformFaction?: FreeformSeekApi["seekFaction"];
   seekFreeformQuest?: FreeformSeekApi["seekQuest"];
   seekFreeformRumor?: FreeformSeekApi["seekRumor"];
+  /** Optional: playing together. A player who just joined picks a hero; whoever runs the game invites friends. */
+  getRoomSeats?: SeatChooserApi["getRoomSeats"];
+  takeRoomSeat?: SeatChooserApi["takeRoomSeat"];
+  createPlayerInvite?: InvitePlayerApi["createPlayerInvite"];
   /** Optional coordination-only ready check; never locks the adventure composer. */
   getReadyCheck?: (campaignId: string, sessionId: string) => Promise<CampaignReadyCheckState>;
   commandReadyCheck?: (
@@ -409,6 +426,7 @@ export function CampaignPlayPage({
     surface === "story" ? api.getTableView : undefined,
     `${settledTurnKey}:${liveRefreshRevision}`,
   );
+  const [welcomeSeen, markWelcomeSeen] = useWelcomeSeen(campaignId, selectedActorId, phase === "streaming");
   const playSheet = usePlaySheet(
     campaignId,
     sessionId,
@@ -754,6 +772,23 @@ export function CampaignPlayPage({
       liveReadRef.current = false;
     };
   }, [refreshBootstrap, refreshTranscript]);
+  // Playing together: others see that the viewer writes, and the viewer hears of their turn and of others' turns.
+  const together = surface === "story" && playingTogether(tableData);
+  useTypingSignal({
+    campaignId,
+    sessionId,
+    actorId: selectedActorId,
+    draft: declaration,
+    active: together && (phase === "idle" || phase === "terminal"),
+    tell: api.tellTyping ?? tellTyping,
+  });
+  const turnAlerts = useTurnAlerts({
+    view: surface === "story" ? tableData : null,
+    turns: transcript,
+    ready: transcriptState === "ready",
+    refresh: () =>
+      void refreshTranscript(false).then(() => activeRef.current && setLiveRefreshRevision((value) => value + 1)),
+  });
   useEffect(() => {
     const read = api.getReadyCheck;
     if (!read) {
@@ -1625,6 +1660,49 @@ export function CampaignPlayPage({
     });
   };
   const activeActorName = bootstrap.playableActors.find((actor) => actor.actorId === selectedActorId)?.name ?? null;
+  // The easier start: a welcome for whoever has not played here yet, and first moves that fit the moment.
+  const firstMoves = firstMovesFor(tableData);
+  const welcomeShown =
+    surface === "story" &&
+    actionable &&
+    activeActorName !== null &&
+    !welcomeSeen &&
+    transcriptState === "ready" &&
+    (!api.getTableView || tableData !== null) &&
+    !transcript.some((entry) => entry.actorId === selectedActorId) &&
+    !tableData?.fight &&
+    !activeFight;
+  const dismissWelcome = () => {
+    markWelcomeSeen();
+    // The welcome said where the story stands, so a new device needs no recap on top.
+    markStoryOpened(sessionId);
+  };
+  const welcomeNode = welcomeShown ? (
+    <WelcomeCard
+      heroName={activeActorName}
+      campaignId={campaignId}
+      sessionId={sessionId}
+      place={tableData?.scene?.place}
+      description={tableData?.scene?.description ?? activeScene?.description}
+      getStorySoFar={api.getStorySoFar}
+      moves={firstMoves}
+      disabled={!referenceReady}
+      onPick={(text) => {
+        dismissWelcome();
+        prefill(text);
+      }}
+      onDismiss={() => {
+        dismissWelcome();
+        backToDraft();
+      }}
+      onHelp={() => openTool("help")}
+    />
+  ) : null;
+  const storyNew = transcript.length === 0 && legacyMessages.length === 0;
+  const movesNode =
+    surface === "story" && referenceReady && !welcomeShown && !storyNew && !pendingPrefill && !declaration.trim() ? (
+      <FirstMoves moves={firstMoves} onPick={prefill} compact />
+    ) : null;
   const actorSelector =
     bootstrap.principal.role !== "observer" && authorizationCanAct && bootstrap.playableActors.length > 0 ? (
       <p className="atlas-actor-readonly">
@@ -1865,8 +1943,10 @@ export function CampaignPlayPage({
         directorHistory={surface === "story" ? dmHistory : undefined}
         receipts={{ campaignId, api: receiptApi }}
         turnTools={surface === "story" ? retellNode : undefined}
+        viewer={together ? { actorId: selectedActorId, place: viewerPlace(tableData) } : null}
         recap={
-          api.getStorySoFar && (
+          api.getStorySoFar &&
+          !welcomeShown && (
             <StorySoFarCard
               key={`${campaignId}:${sessionId}`}
               campaignId={campaignId}
@@ -1881,7 +1961,7 @@ export function CampaignPlayPage({
           surface === "story" && actionable ? (
             <FirstTurnGuide
               disabled={!referenceReady}
-              ideas={tableData?.ideas}
+              moves={welcomeShown ? [] : firstMoves}
               onSuggestion={prefill}
               onHelp={() => openTool("help")}
             />
@@ -2526,6 +2606,15 @@ export function CampaignPlayPage({
     const time = tableData?.time ?? dayTime;
     const preparing = dmLocked && !dmHistory;
     const blockedByReview = sessionLocked || roomToolsLocked;
+    // A player who just joined has no hero yet: they choose one where the composer stands.
+    const seatApi: SeatChooserApi | null =
+      api.getRoomSeats && api.takeRoomSeat ? { getRoomSeats: api.getRoomSeats, takeRoomSeat: api.takeRoomSeat } : null;
+    const choosingSeat =
+      seatApi !== null &&
+      authorizationCanAct &&
+      bootstrap.principal.role === "player" &&
+      bootstrap.session.active &&
+      bootstrap.playableActors.length === 0;
     const ownLast = transcript.map((entry) => entry.actorId).lastIndexOf(selectedActorId);
     const statusWords = tableStatus({
       watching: playBlocker !== null,
@@ -2601,7 +2690,7 @@ export function CampaignPlayPage({
         onDismiss: () => setError(null),
         content: <p>{inPlayerWords(error)}</p>,
       });
-    if (playBlocker) notices.push({ id: "blocker", content: <p>{inPlayerWords(playBlocker)}</p> });
+    if (playBlocker && !choosingSeat) notices.push({ id: "blocker", content: <p>{inPlayerWords(playBlocker)}</p> });
     if (dmLocked && (dmHistory || slowStart))
       notices.push({
         id: "director",
@@ -2632,6 +2721,13 @@ export function CampaignPlayPage({
         });
     if (readyCheckNode && readyCheck?.check)
       notices.push({ id: `ready:${readyCheck.check.startedAt}`, dismissible: true, content: readyCheckNode });
+    if (turnAlerts.alert)
+      notices.push({
+        id: turnAlerts.alert.id,
+        dismissible: true,
+        onDismiss: turnAlerts.dismiss,
+        content: <p>{turnAlerts.alert.words}</p>,
+      });
     const showMap = () => {
       setTableView("map");
       requestAnimationFrame(() => document.getElementById("table-map")?.focus());
@@ -2728,21 +2824,61 @@ export function CampaignPlayPage({
           }
           story={conversationNode}
           map={contextNode}
+          welcome={welcomeNode}
+          moves={movesNode}
           composer={
-            <TableComposer
-              notice={contextNotice}
-              heroes={actionable ? bootstrap.playableActors : []}
-              heroId={selectedActorId}
-              onHero={setActor}
-              onSend={sendAction}
-              blocked={referenceReady ? null : `${statusWords.lead} ${statusWords.rest}`.trim()}
-              inputRef={composerRef}
-            />
+            <>
+              <TogetherLine view={tableData} announcement={turnAlerts.announcement} />
+              {choosingSeat && seatApi ? (
+                <SeatChooser
+                  campaignId={campaignId}
+                  sessionId={sessionId}
+                  api={seatApi}
+                  refreshKey={liveRefreshRevision}
+                  onSeated={async () => {
+                    setReconciliationRevision((value) => value + 1);
+                    await refreshBootstrap();
+                  }}
+                  creator={
+                    characterBuilderApi
+                      ? (bring, close) => (
+                          <CampaignCharacterCreator
+                            campaignId={campaignId}
+                            sessionId={sessionId}
+                            builderApi={characterBuilderApi}
+                            expectedRevision={async () => (await refreshBootstrap()).expectedRevision}
+                            join={bring}
+                            onExit={close}
+                          />
+                        )
+                      : undefined
+                  }
+                />
+              ) : (
+                <TableComposer
+                  notice={contextNotice}
+                  heroes={actionable ? bootstrap.playableActors : []}
+                  heroId={selectedActorId}
+                  onHero={setActor}
+                  onSend={sendAction}
+                  blocked={referenceReady ? null : `${statusWords.lead} ${statusWords.rest}`.trim()}
+                  inputRef={composerRef}
+                />
+              )}
+            </>
           }
           companion={panel()}
           phoneStrip={tableData ? <TablePhoneStrip view={tableData} panel={panel} /> : null}
           tableControls={
             <>
+              {audience === "gm" && authorizationCanAct && api.createPlayerInvite && (
+                <InvitePlayer
+                  campaignId={campaignId}
+                  sessionId={sessionId}
+                  api={{ createPlayerInvite: api.createPlayerInvite, getRoomSeats: api.getRoomSeats }}
+                  readRevision={async () => (await refreshBootstrap()).expectedRevision}
+                />
+              )}
               {dmNoticeNode}
               {!readyCheck?.check && readyCheckNode}
               {api.getStoryReplay && (

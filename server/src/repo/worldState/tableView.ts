@@ -338,6 +338,7 @@ export function tableView(
             aim: aims.flatMap((aim) => aim.steps.filter((step) => !step.done).map((step) => step.text))[0] ?? null,
             clue: latestClue(db, campaignId),
             ways: here ? unseenWays(db, campaignId, sessionId, here) : [],
+            place,
           }),
     at,
   };

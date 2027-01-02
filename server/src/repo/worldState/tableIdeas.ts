@@ -25,6 +25,8 @@ export interface IdeaMoment {
   clue: string | null;
   /** Places one can walk to from here that nobody of the party has seen. */
   ways: readonly string[];
+  /** Where the hero stands, by its public name. */
+  place?: string | null;
 }
 export interface FightMoment {
   round: number;
@@ -48,7 +50,9 @@ const bare = (text: string) => text.trim().replace(/[.!?]+$/u, "");
 const turning = <T>(values: readonly T[], from: number, count: number): T[] =>
   values.length <= count ? [...values] : Array.from({ length: count }, (_, at) => values[(from + at) % values.length]!);
 
-const distinct = (ideas: readonly Idea[]) => [...new Map(ideas.map((idea) => [idea.label, idea])).values()];
+/** One of each label, the first that came. */
+const distinct = (ideas: readonly Idea[]) =>
+  ideas.filter((idea, at) => ideas.findIndex((other) => other.label === idea.label) === at);
 
 export function ideasFor(moment: IdeaMoment): Idea[] {
   const { officer } = moment;
@@ -78,8 +82,21 @@ export function ideasFor(moment: IdeaMoment): Idea[] {
       label: `Talk with ${short(moment.companion)}`,
       text: `I ask ${moment.companion} what they make of this place.`,
     });
-  others.push({ label: "Look around", text: "I take a careful look around." });
-  return distinct([...urgent, ...turning(others, moment.turns, 3 - urgent.length)]);
+  const look: Idea = {
+    label: "Look around",
+    text: moment.place
+      ? `I take a careful look around ${moment.place}. What stands out?`
+      : "I take a careful look around. What stands out?",
+  };
+  others.push(look);
+  const chosen = distinct([...urgent, ...turning(others, moment.turns, 3 - urgent.length)]);
+  // A quiet moment still gets three ways in, so nobody faces one lonely button.
+  const quiet: Idea[] = [
+    look,
+    { label: "Find a lead", text: "I look for a sign of where to go next." },
+    { label: "Listen", text: "I keep still and listen. What can I hear?" },
+  ];
+  return distinct([...chosen, ...quiet]).slice(0, 3);
 }
 
 export function fightIdeasFor(moment: FightMoment): Idea[] {

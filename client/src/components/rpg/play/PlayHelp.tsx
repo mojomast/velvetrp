@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { HOW_TO_PLAY } from "./start/firstMoves";
 
 const topics = [
   {
     title: "Start here: your next move",
-    tags: "beginner first play story map journal table tools send action",
-    text: "Read the latest scene in Story. Choose your character beside What do you do?, then describe what they try. Send action submits your words once. New to the scene? Look around, Introduce myself, and Find a lead give you editable ideas. Character opens your sheet, Journal keeps the current situation close, and Map shows routes and local positioning. Table tools holds the Director, travel, combat, settings, and campaign views. Your draft stays with you.",
+    tags: "beginner first play story map journal table tools send action ideas start welcome",
+    text: `${HOW_TO_PLAY.join(" ")} Not sure what to do? Press one of the ideas near the box where you write: it puts the words there for you to change or send. Nothing goes until you press Send. Character shows your hero, Journal what is going on, and Map where you are. Tools holds the rest. Your words stay with you.`,
   },
   {
     title: "Human DM or no human DM",

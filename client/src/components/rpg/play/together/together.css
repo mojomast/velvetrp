@@ -1,0 +1,28 @@
+/* Playing together: quiet lines that only show when another person plays a hero here. */
+.together-writing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.together-writing-dots {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+  animation: together-breathe 1.6s ease-in-out infinite;
+}
+@keyframes together-breathe {
+  50% {
+    opacity: 0.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .together-writing-dots {
+    animation: none;
+  }
+}

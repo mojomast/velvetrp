@@ -342,3 +342,15 @@
     --story-inset: 16px;
   }
 }
+
+/* The small tag on a story turn told somewhere other than where the viewer's hero was. */
+.story-place-tag {
+  display: inline-block;
+  margin: 0 0 4px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}

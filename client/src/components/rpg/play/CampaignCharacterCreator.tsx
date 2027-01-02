@@ -13,6 +13,8 @@ export interface CampaignCharacterCreatorProps {
   onJoined?: (actorId: string) => void | Promise<void>;
   onOpenCharacter?: (campaignCharacterId: string) => void;
   onExit: () => void;
+  /** Optional: how a player who just joined brings the finished hero into the room, instead of the GM's roster join. */
+  join?: (campaignCharacterId: string) => Promise<{ actorId: string }>;
 }
 
 /**
@@ -28,6 +30,7 @@ export function CampaignCharacterCreator({
   onJoined,
   onOpenCharacter,
   onExit,
+  join,
 }: CampaignCharacterCreatorProps) {
   const [personas, setPersonas] = useState<Array<{ id: string; name: string }> | null>(null);
   const [notice, setNotice] = useState("");
@@ -54,6 +57,17 @@ export function CampaignCharacterCreator({
     ...builderApi,
     finalize: async (id, draftId, input) => {
       const result = await builderApi.finalize(id, draftId, input);
+      if (join) {
+        try {
+          const seat = await join(result.character.id);
+          setError("");
+          await onJoined?.(seat.actorId);
+        } catch {
+          setNotice("");
+          setError("Your hero is ready, but couldn’t join the room just now. Close this to try again.");
+        }
+        return result;
+      }
       try {
         const revision = await expectedRevision();
         const joined = await addCampaignRoomParticipant(campaignId, sessionId, {

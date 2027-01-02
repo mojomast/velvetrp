@@ -320,6 +320,123 @@ describe("CampaignPlayPage", () => {
     expect(composer.textContent).toBe("I keep watch. I take a moment to look around. What stands out?");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
   });
+  describe("the easier start", () => {
+    const story = (client: CampaignPlayApi) =>
+      render(
+        <PlayPage
+          campaignId="campaign"
+          sessionId="session"
+          authorizationGeneration={1}
+          api={client}
+          onBack={vi.fn()}
+          onUnavailable={vi.fn()}
+        />,
+      );
+    const welcome = () => screen.queryByRole("heading", { name: "You are playing Aria" });
+    const view = (over: Record<string, unknown> = {}) => ({
+      scene: { place: "Slake-Head", description: "The busiest crossing.", look: "town" as const },
+      time: null,
+      here: [],
+      followers: [],
+      party: [],
+      aims: [],
+      clocks: [],
+      wanted: [],
+      fight: null,
+      ideas: [],
+      at: "2030-01-01T00:00:00.000Z",
+      ...over,
+    });
+    beforeEach(() => localStorage.clear());
+
+    it("welcomes a new player once, with one set of first moves, and remembers Got it", async () => {
+      const client = api();
+      story(client);
+      expect(await screen.findByRole("heading", { name: "You are playing Aria" })).toBeTruthy();
+      expect(screen.getByText("Say what your hero does, in your own words.")).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "Look around" })).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+      expect(welcome()).toBeNull();
+      // The moves are still there where the story begins.
+      expect(within(screen.getByRole("group", { name: "First action ideas" })).getByText("Look around")).toBeTruthy();
+      cleanup();
+      story(api());
+      await screen.findByRole("group", { name: "First action ideas" });
+      expect(welcome()).toBeNull();
+    });
+
+    it("puts a welcome move into the composer, focused and unsent", async () => {
+      const client = api();
+      client.getTableView = vi.fn().mockResolvedValue(view());
+      story(client);
+      await screen.findByRole("heading", { name: "You are playing Aria" });
+      expect(screen.getByText("You are at Slake-Head. The busiest crossing.")).toBeTruthy();
+      const move = within(screen.getByRole("group", { name: "Ways to start" })).getByRole("button", {
+        name: "Look around",
+      });
+      await waitFor(() => expect((move as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(move);
+      const composer = screen.getByLabelText("What do you do?");
+      expect(composer.textContent).toBe("I take a moment to look around Slake-Head. What stands out?");
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+      expect(welcome()).toBeNull();
+      expect(client.streamAdventureTurn).not.toHaveBeenCalled();
+    });
+
+    it("keeps the welcome from watchers and from a fight", async () => {
+      const watching = api();
+      vi.mocked(watching.getCampaignPlayBootstrap).mockResolvedValue({
+        ...bootstrap,
+        principal: { role: "observer", control: "observer" },
+        dm: { mode: "human", revision: 0 },
+      } as never);
+      story(watching);
+      await waitFor(() => expect(watching.getAdventureTurnTranscript).toHaveBeenCalled());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(welcome()).toBeNull();
+      cleanup();
+      const fighting = api();
+      fighting.getTableView = vi.fn().mockResolvedValue(
+        view({
+          fight: { round: 1, turnOf: "Aria", yourTurn: true, goal: null },
+          ideas: [{ label: "Strike Voss", text: "I strike at Voss." }],
+        }),
+      );
+      story(fighting);
+      expect(await screen.findByRole("button", { name: "Strike Voss" })).toBeTruthy();
+      expect(welcome()).toBeNull();
+    });
+
+    it("offers the moment's moves above an empty composer once the story has begun", async () => {
+      const client = api();
+      vi.mocked(client.getAdventureTurnTranscript).mockResolvedValue({
+        campaignId: "campaign",
+        sessionId: "session",
+        turns: [
+          {
+            turnId: "earlier",
+            actorId: "actor",
+            declaration: "I knock on the door.",
+            narration: "The door creaks open.",
+            completedAt: "2030-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+      client.getTableView = vi
+        .fn()
+        .mockResolvedValue(view({ ideas: [{ label: "Talk to Jory", text: "I ask Jory Rill what happened here." }] }));
+      story(client);
+      const ideas = await screen.findByRole("group", { name: "Ideas for what to do" });
+      expect(welcome()).toBeNull();
+      fireEvent.click(within(ideas).getByRole("button", { name: "Talk to Jory" }));
+      expect(screen.getByLabelText("What do you do?").textContent).toBe("I ask Jory Rill what happened here.");
+      // With words in the composer the ideas step aside.
+      expect(screen.queryByRole("group", { name: "Ideas for what to do" })).toBeNull();
+      expect(client.streamAdventureTurn).not.toHaveBeenCalled();
+    });
+  });
   it("keeps Director narration in the main story and closes the tools menu before opening a drawer", async () => {
     const client = api();
     vi.mocked(client.dm.getCampaignDmHistory).mockResolvedValue({

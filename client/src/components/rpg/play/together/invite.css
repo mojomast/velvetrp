@@ -1,0 +1,31 @@
+.invite-player {
+  display: grid;
+  gap: 8px;
+}
+.invite-player p {
+  margin: 0;
+}
+.invite-player label {
+  font-weight: 600;
+}
+.invite-link-row {
+  display: flex;
+  gap: 8px;
+}
+.invite-link-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 14px;
+}
+.invite-link-row button {
+  flex: none;
+  width: auto;
+}
+.invite-help {
+  color: var(--muted);
+  font-size: 14px;
+}
+.invite-player [role="alert"] {
+  color: var(--bad);
+}

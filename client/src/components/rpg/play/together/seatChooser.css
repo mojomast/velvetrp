@@ -1,0 +1,61 @@
+.seat-chooser {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--accent-line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.seat-chooser h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.seat-chooser p {
+  margin: 0;
+}
+.seat-chooser [role="alert"] {
+  color: var(--bad);
+}
+.seat-chooser-heroes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.seat-chooser-heroes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-1);
+}
+.seat-chooser-heroes li div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.seat-chooser-heroes li span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.seat-chooser button {
+  width: auto;
+  min-height: 44px;
+}
+.seat-chooser .primary {
+  flex: none;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.seat-chooser-making {
+  max-height: 70vh;
+  overflow: auto;
+}
+.seat-chooser-wait {
+  margin: 0;
+  color: var(--muted);
+}

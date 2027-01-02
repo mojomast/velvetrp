@@ -5,6 +5,7 @@ import { HOSTILE, Token } from "./PanelPeople";
 import { fightWords, peopleHere } from "./panelWords";
 import { callName } from "./playWords";
 import { freshWords, useFreshPeople, type Fresh } from "./useFreshPeople";
+import { writingWords } from "./together/togetherWords";
 import "./tablePanel.css";
 
 /** Above this the panel stands beside the story. The play screen's stylesheet has the same number. */
@@ -111,8 +112,11 @@ export function TablePhoneStrip({ view, panel }: { view: TableView; panel: (clos
   }, [open]);
 
   const hurt = me?.health && me.health.current < me.health.max ? me.health : null;
+  // Only when another person plays here and is writing now.
+  const writing = writingWords(view);
   const list: Pill[] = [
     ...pills(view, marks),
+    ...(writing ? [{ id: "writing", words: writing }] : []),
     ...(me && hurt
       ? [
           {

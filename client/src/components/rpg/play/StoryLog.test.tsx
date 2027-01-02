@@ -178,3 +178,24 @@ it("gives the heroes of one party colours that differ, whatever the order", () =
     expect(next - hue).toBeGreaterThanOrEqual(40);
   });
 });
+
+it("tags a turn told somewhere other than where the viewer's hero was, only when others play", () => {
+  const names = new Map([
+    ["wren", "Wren Tallow"],
+    ["mira", "Mira Vale"],
+  ]);
+  const turns = [
+    entry({ turnId: "a", actorId: "mira", place: "Harbor Docks", completedAt: "2030-01-01T12:00:00.000Z" }),
+    entry({ turnId: "b", actorId: "wren", place: "Harbor Docks", completedAt: "2030-01-01T12:01:00.000Z" }),
+    entry({ turnId: "c", actorId: "mira", place: "Old Mill", completedAt: "2030-01-01T12:02:00.000Z" }),
+    entry({ turnId: "d", actorId: "mira", completedAt: "2030-01-01T12:03:00.000Z" }),
+  ];
+  const { container, rerender } = render(
+    story({ transcript: turns, actorNames: names, viewer: { actorId: "wren", place: "Old Mill" } }),
+  );
+  const tags = () => [...container.querySelectorAll(".story-place-tag")].map((tag) => tag.textContent);
+  // Before Wren's own turn, the table's word for where Wren is now stands in; a turn with no place gets no tag.
+  expect(tags()).toEqual(["Elsewhere, At Harbor Docks", "Elsewhere, At Old Mill"]);
+  rerender(story({ transcript: turns, actorNames: names, viewer: null }));
+  expect(tags()).toEqual([]);
+});

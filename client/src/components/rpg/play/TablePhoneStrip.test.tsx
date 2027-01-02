@@ -88,4 +88,25 @@ describe("TablePhoneStrip", () => {
     expect(route).not.toHaveBeenCalled();
     window.removeEventListener("popstate", route);
   });
+  it("shows who else is writing, only when another person plays here", () => {
+    const other = {
+      actorId: "mira",
+      name: "Mira Vale",
+      you: false,
+      playedBy: "Kim",
+      place: "Yard",
+      health: null,
+      conditions: [],
+      acting: false,
+      typing: true,
+      companion: null,
+    };
+    render(<TablePhoneStrip view={{ ...view, party: [...view.party, other] }} panel={() => null} />);
+    expect(pills()).toContain("Mira is writing…");
+    cleanup();
+    render(
+      <TablePhoneStrip view={{ ...view, party: [...view.party, { ...other, playedBy: null }] }} panel={() => null} />,
+    );
+    expect(pills().some((words) => words?.includes("writing"))).toBe(false);
+  });
 });

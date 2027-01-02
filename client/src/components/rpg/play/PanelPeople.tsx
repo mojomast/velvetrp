@@ -4,6 +4,7 @@ import { useHeroStyle } from "./heroColors";
 import { elsewhere, peopleHere, personLine, sentence, type Member } from "./panelWords";
 import { useIntent } from "./intent/useIntent";
 import type { Fresh } from "./useFreshPeople";
+import { isWriting, partyByPlace } from "./together/togetherWords";
 
 /** The word "Hostile" says it too. */
 export const HOSTILE = { "--hero": "var(--bad)" } as CSSProperties;
@@ -113,8 +114,10 @@ function PartyMember({
   const me = view.party.find((entry) => entry.you)?.playedBy;
   const doing = member.acting
     ? "Acting now"
-    : (member.companion?.principles[0] ??
-      (member.you ? "You" : member.playedBy && member.playedBy !== me ? `Played by ${member.playedBy}` : null));
+    : isWriting(member, view)
+      ? "Writing…"
+      : (member.companion?.principles[0] ??
+        (member.you ? "You" : member.playedBy && member.playedBy !== me ? `Played by ${member.playedBy}` : null));
   const { health } = member;
   const healthWords = health && `Health ${health.current} of ${health.max}`;
   // Somebody elsewhere cannot be spoken to from here: pressing them says where they are.
@@ -161,14 +164,26 @@ function PartyMember({
 export function Party({ view, onPicked }: { view: TableView; onPicked?: () => void }) {
   const [said, setSaid] = useState("");
   if (!view.party.length) return null;
+  // Played together and split up: each place has its own short list, the viewer's first.
+  const groups = partyByPlace(view);
+  const list = (members: TableView["party"]) => (
+    <ul>
+      {members.map((member) => (
+        <PartyMember key={member.actorId} member={member} view={view} onSay={setSaid} onPicked={onPicked} />
+      ))}
+    </ul>
+  );
   return (
     <section className="panel-section" aria-label="Your party">
       <h3>Your party</h3>
-      <ul>
-        {view.party.map((member) => (
-          <PartyMember key={member.actorId} member={member} view={view} onSay={setSaid} onPicked={onPicked} />
-        ))}
-      </ul>
+      {groups
+        ? groups.map((group) => (
+            <div key={group.place ?? ""} className="panel-place-group" role="group" aria-label={group.label}>
+              <h4 className="panel-place">{group.label}</h4>
+              {list(group.members)}
+            </div>
+          ))
+        : list(view.party)}
       <p className="panel-said" role="status">
         {said}
       </p>

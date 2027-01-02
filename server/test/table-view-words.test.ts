@@ -51,6 +51,30 @@ it("never offers the same three first moves twice in a row when others fit", () 
   expect(fightIdeasFor({ ...fight, round: 1 })).not.toEqual(fightIdeasFor({ ...fight, round: 2 }));
 });
 
+it("gives a quiet first turn three ways in, naming the place", () => {
+  const quiet = {
+    turns: 0,
+    officer: null,
+    held: false,
+    people: [],
+    companion: null,
+    aim: null,
+    clue: null,
+    ways: [],
+  };
+  expect(ideasFor({ ...quiet, place: "Slake-Head" })).toEqual([
+    { label: "Look around", text: "I take a careful look around Slake-Head. What stands out?" },
+    { label: "Find a lead", text: "I look for a sign of where to go next." },
+    { label: "Listen", text: "I keep still and listen. What can I hear?" },
+  ]);
+  expect(ideasFor(quiet)[0]!.text).toBe("I take a careful look around. What stands out?");
+  // Somebody here comes first, and three stay three.
+  const ideas = ideasFor({ ...quiet, people: [{ name: "Jory Rill", asleep: false, captive: false }] });
+  expect(ideas.map(({ label }) => label)).toEqual(["Talk to Jory", "Look around", "Find a lead"]);
+  for (let turns = 0; turns < 6; turns += 1)
+    expect(ideasFor({ ...quiet, turns, aim: "Find the bell.", ways: ["The Steps"] })).toHaveLength(3);
+});
+
 it("says a recorded fact as its sentence, and keeps a kind beside each line", () => {
   expect(
     describedChanges([

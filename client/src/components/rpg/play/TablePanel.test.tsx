@@ -86,6 +86,31 @@ describe("TablePanel", () => {
     expect(region("Wanted").textContent).toContain("The fine is 25 gold.");
   });
 
+  it("groups a split party by place and says who else is writing, only when others play", () => {
+    const together = {
+      ...view,
+      party: view.party.map((member) => (member.you ? member : { ...member, typing: true })),
+    };
+    render(panel({ view: together }));
+    const party = region("Your party");
+    expect(within(party).getByRole("group", { name: "With you at Rolling Furnace" }).textContent).toContain(
+      "Brannoch Oake",
+    );
+    const away = within(party).getByRole("group", { name: "Elsewhere: Slake-Head" });
+    expect(away.textContent).toContain("Tessel Venn");
+    expect(away.textContent).toContain("Writing…");
+    cleanup();
+
+    // Nobody else plays: the list is as it always was.
+    const alone = {
+      ...together,
+      party: together.party.map((member) => ({ ...member, playedBy: member.you ? "Sam" : null })),
+    };
+    render(panel({ view: alone }));
+    expect(within(region("Your party")).queryByRole("group")).toBeNull();
+    expect(within(region("Your party")).queryByText("Writing…")).toBeNull();
+  });
+
   it("names whose turn it is in a fight without a goal", () => {
     render(panel({ view: { ...view, fight: { round: 2, turnOf: "Rennick Voss", yourTurn: false, goal: null } } }));
     expect(region("The fight").textContent).toBe("Rennick Voss’s turnRound 2");

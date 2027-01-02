@@ -7,6 +7,8 @@ import { sceneTint } from "./scene/hours";
 import { hourOf, lookOf, type SceneView } from "./scene/ScenePicture";
 import type { CampaignWorkbenchPreferences } from "./campaignWorkbenchPreferences";
 import { ThemeButton } from "../../../theme/ThemeControls";
+import { FirstMoves } from "./start/FirstMoves";
+import type { FirstMove } from "./start/firstMoves";
 import "./adventureTable.css";
 
 export type AdventureTableView = "story" | "map";
@@ -42,6 +44,10 @@ type Props = {
   story: ReactNode;
   map: ReactNode;
   composer: ReactNode;
+  /** A first hello above the input, for whoever has not played here yet. */
+  welcome?: ReactNode;
+  /** Ready-made moves just above the input. */
+  moves?: ReactNode;
   /** The column to the right of the story. */
   companion: ReactNode;
   tableControls: ReactNode;
@@ -117,6 +123,8 @@ export function AdventureTable({
   story,
   map,
   composer,
+  welcome,
+  moves,
   companion,
   tableControls,
   campaignNav,
@@ -348,12 +356,14 @@ export function AdventureTable({
             {map}
           </section>
           <div ref={composerRef} className="table-action" id="table-action" tabIndex={-1}>
+            {welcome}
             <div className="table-action-status">
               <p role="status">
                 <strong>{status.lead}</strong> {status.rest}
               </p>
               {statusAction}
             </div>
+            {moves}
             {composer}
           </div>
         </section>
@@ -408,39 +418,32 @@ export function AdventureTable({
   );
 }
 
-const FIRST_MOVES: readonly { label: string; text: string }[] = [
-  { label: "Look around", text: "I take a moment to look around. What stands out?" },
-  { label: "Introduce myself", text: "I introduce myself to the people here and ask what is happening." },
-  { label: "Find a lead", text: "I look for a clue about where to go next." },
-];
-
-/** Suggestions are editable intentions, never submitted commands. */
+/** Where the story is still empty. The moves stay away while the welcome above the composer shows them. */
 export function FirstTurnGuide({
   disabled,
-  ideas = [],
+  moves,
   onSuggestion,
   onHelp,
 }: {
   disabled: boolean;
-  /** First moves that fit this moment. Without any, moves that fit every beginning. */
-  ideas?: readonly { label: string; text: string }[];
+  /** See firstMovesFor; empty to leave them to the welcome. */
+  moves: readonly FirstMove[];
   onSuggestion: (text: string) => void;
   onHelp: () => void;
 }) {
   return (
     <section className="table-first-turn" aria-labelledby="first-turn-heading">
       <h3 id="first-turn-heading">What will you do?</h3>
-      <p>Write what your hero tries, in your own words. Or start from one of these and change it.</p>
-      <div className="table-starters" role="group" aria-label="First action ideas">
-        {(ideas.length ? ideas : FIRST_MOVES).map(({ label, text }) => (
-          <button type="button" disabled={disabled} key={label} onClick={() => onSuggestion(text)}>
-            {label}
-          </button>
-        ))}
-        <button type="button" className="table-starter-help" onClick={onHelp}>
+      <p>
+        {moves.length
+          ? "Say what your hero does, in your own words. Or start from one of these and change it."
+          : "Your story starts with what your hero does first."}
+      </p>
+      <FirstMoves moves={moves} disabled={disabled} onPick={onSuggestion} label="First action ideas">
+        <button type="button" className="first-moves-help" onClick={onHelp}>
           How to play
         </button>
-      </div>
+      </FirstMoves>
     </section>
   );
 }

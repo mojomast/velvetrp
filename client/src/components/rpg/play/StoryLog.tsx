@@ -6,6 +6,7 @@ import { isAuthoredOpening, readLiveTurn } from "./liveTurn";
 import { PressableNames } from "./intent/StoryWords";
 import type { MechanicReceiptLink } from "./MechanicReceiptCard";
 import { HeroWords, StoryTurn } from "./StoryTurn";
+import { turnPlaceTag } from "./together/togetherWords";
 
 type Turn = AdventureTurnGetResponse["turn"];
 type LiveStatus = ReturnType<typeof readLiveTurn>["status"];
@@ -53,6 +54,7 @@ export function StoryLog({
   visible = true,
   receipts,
   turnTools,
+  viewer,
 }: CampaignConversationProps) {
   const logRef = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -73,6 +75,20 @@ export function StoryLog({
   const toolTurn = activeTurn ? rootOf(activeTurn) : null;
   const toolsHere = transcript.some((entry) => entry.turnId === toolTurn);
 
+  // Where the viewer's hero was at each turn: its own last turn before it, or else where the table says it is now.
+  const placeTags = new Map<string, string>();
+  if (viewer) {
+    let mine: string | null = null;
+    for (const entry of transcript) {
+      if (entry.actorId === viewer.actorId) {
+        if (entry.place) mine = entry.place;
+        continue;
+      }
+      const tag = turnPlaceTag(entry.place, mine ?? viewer.place);
+      if (tag) placeTags.set(entry.turnId, tag);
+    }
+  }
+
   const entries: { key: string; at: string; content: ReactNode }[] = [
     ...transcript.map((entry) => {
       const key = `turn:${entry.turnId}`;
@@ -92,6 +108,7 @@ export function StoryLog({
             receipts={receipts}
             fresh={ownKeyRef.current === key}
             tools={entry.turnId === toolTurn ? turnTools : undefined}
+            placeTag={placeTags.get(entry.turnId)}
           >
             <Reply key="final" text={entry.narration} />
           </StoryTurn>

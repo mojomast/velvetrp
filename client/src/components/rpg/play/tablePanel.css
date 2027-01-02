@@ -352,3 +352,14 @@ p.panel-aim {
     background: CanvasText;
   }
 }
+
+/* Played together and split up: a short label above each place's heroes. */
+.table-panel .panel-place {
+  margin: 8px 0 2px;
+  color: var(--muted, inherit);
+  font-size: 13px;
+  font-weight: 600;
+}
+.table-panel .panel-place-group:first-of-type .panel-place {
+  margin-top: 2px;
+}
