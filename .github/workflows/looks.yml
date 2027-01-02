@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   pictures:
@@ -33,3 +33,19 @@ jobs:
           path: test-results/
           if-no-files-found: warn
           retention-days: 7
+      # Artifacts are kept too, but a branch of pictures can be read with git alone.
+      - name: Put the pictures on the looks-pictures branch
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          dir=$(mktemp -d)
+          cp test-results/looks/*.png "$dir"/
+          cd "$dir"
+          git init -q -b looks-pictures
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add .
+          git commit -qm "Pictures of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" looks-pictures
