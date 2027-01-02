@@ -18,7 +18,10 @@ interface Hero {
   about: string;
   controller: string;
   role: string;
+  /** Had a turn anywhere in this campaign, not only in this room. */
   played: number;
+  /** Whoever runs the game wrote private notes for this hero, which its new player would be able to read. */
+  noted: number;
 }
 
 const roleOf = (db: DatabaseDriver.Database, principalId: string, campaignId: string, sessionId: string) =>
@@ -36,7 +39,7 @@ const heroesOf = (db: DatabaseDriver.Database, campaignId: string, sessionId: st
     .prepare(
       `SELECT actor.id actorId,persona.name name,persona.archetype about,control.controller_principal_id controller,
         COALESCE(member.role,'') role,EXISTS(SELECT 1 FROM adventure_turns turn WHERE turn.campaign_id=actor.campaign_id
-          AND turn.session_id=seat.session_id AND turn.actor_id=actor.id) played
+          AND turn.actor_id=actor.id) played,length(trim(COALESCE(control.private_notes,'')))>0 noted
       FROM session_characters seat
       JOIN campaign_characters hero ON hero.campaign_id=? AND hero.character_id=seat.character_id
       JOIN campaign_actors actor ON actor.campaign_id=hero.campaign_id AND actor.campaign_character_id=hero.id
@@ -49,8 +52,9 @@ const heroesOf = (db: DatabaseDriver.Database, campaignId: string, sessionId: st
     .all(campaignId, sessionId) as Hero[];
 
 /**
- * The heroes nobody plays: they stand under whoever runs the game, and have never had a turn here. Whoever runs the
- * game always keeps one hero, the one they have played, or else the first.
+ * The heroes nobody plays: they stand under whoever runs the game, have never had a turn in this campaign, and carry
+ * no private notes, since the new player would read both. Whoever runs the game always keeps one hero, the one they
+ * have played, or else the first.
  */
 function freeHeroes(heroes: readonly Hero[]): Hero[] {
   const kept = new Map<string, string>();
@@ -58,7 +62,10 @@ function freeHeroes(heroes: readonly Hero[]): Hero[] {
     if (!kept.has(hero.controller)) kept.set(hero.controller, hero.actorId);
   return heroes.filter(
     (hero) =>
-      (hero.role === "owner" || hero.role === "gm") && !hero.played && kept.get(hero.controller) !== hero.actorId,
+      (hero.role === "owner" || hero.role === "gm") &&
+      !hero.played &&
+      !hero.noted &&
+      kept.get(hero.controller) !== hero.actorId,
   );
 }
 

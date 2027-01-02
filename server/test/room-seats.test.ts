@@ -137,6 +137,35 @@ describe("a seat in the room", () => {
     expect((await g.ask("sam", "POST", `${g.room}/seat-commands`, { actorId: g.free.id })).statusCode).toBe(409);
   }, 120_000);
 
+  it("never hands over a hero with private notes, or one that has played in another room", async () => {
+    const g = await table();
+    g.join("sam");
+    const offered = async () =>
+      (await g.ask("sam", "GET", `${g.room}/seats`)).json().heroes.map(({ actorId }: { actorId: string }) => actorId);
+    const take = (actorId: string) => g.ask("sam", "POST", `${g.room}/seat-commands`, { actorId });
+    // The new player would read the notes, so a hero with some is not free.
+    execute("UPDATE campaign_actor_private_state SET private_notes=? WHERE actor_id=?", "Secretly the heir", g.free.id);
+    expect(await offered()).toEqual([]);
+    expect((await take(g.free.id)).statusCode).toBe(409);
+    execute("UPDATE campaign_actor_private_state SET private_notes='  ' WHERE actor_id=?", g.free.id);
+    expect(await offered()).toEqual([g.free.id]);
+
+    // A turn in some other room of the campaign counts as having played.
+    const first = g.actorId;
+    g.game.actorId = g.free.id;
+    await g.game.play("I look around", { tag: "look", ruling: { kind: "conversation", summary: "You look." } });
+    // Turns are never moved in play; this only stands in for a second room.
+    const guard = query<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE name='adventure_turns_guard_update_v36'",
+    )[0]!.sql;
+    execute("DROP TRIGGER adventure_turns_guard_update_v36");
+    execute("UPDATE adventure_turns SET session_id='another-room' WHERE actor_id=?", g.free.id);
+    execute(guard);
+    expect(await offered()).toEqual([first]);
+    expect((await take(g.free.id)).statusCode).toBe(409);
+    expect(g.controller(g.free.id)).toBe(OWNER);
+  }, 120_000);
+
   it("lets a newcomer bring a hero they made, and nobody else's", async () => {
     const g = await table();
     g.join("sam");
