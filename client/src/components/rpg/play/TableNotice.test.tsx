@@ -22,3 +22,10 @@ it("shows one notice at a time, the first that is still wanted", () => {
   view.rerender(<TableNotice items={[error, ready, blocker]} />);
   expect(screen.getByRole("alert")).toBeTruthy();
 });
+
+it("shows a notice that is read out elsewhere without a second live region", () => {
+  render(<TableNotice items={[{ id: "turn", announced: true, dismissible: true, content: "Your turn" }]} />);
+  expect(screen.getByText("Your turn")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -120,3 +120,28 @@ it("lets whoever runs the game invite a player from the table menu", async () =>
   const box = (await screen.findByLabelText("Send this link to a friend", { selector: "input" })) as HTMLInputElement;
   expect(box.value).toMatch(/#\/join\/campaign\/session\/tok$/);
 });
+
+it("puts focus in the composer once a hero is taken, instead of dropping it to the page", async () => {
+  const client = api();
+  vi.mocked(client.getCampaignPlayBootstrap)
+    .mockResolvedValueOnce(bootstrap)
+    .mockResolvedValue({ ...bootstrap, playableActors: [{ actorId: "wren", name: "Wren" }] });
+  render(page(client));
+  const play = await screen.findByRole("button", { name: "Play this hero: Wren" });
+  play.focus();
+  fireEvent.click(play);
+  const composer = await screen.findByLabelText("What do you do?");
+  await waitFor(() => expect(document.activeElement).toBe(composer));
+});
+
+it("shows the composer and says why play is blocked when there is no hero to choose after all", async () => {
+  const client = api({
+    getRoomSeats: vi
+      .fn()
+      .mockResolvedValue({ choosing: false, heroes: [], room: false, fighting: false, invites: true }),
+  });
+  render(page(client));
+  await screen.findByLabelText("What do you do?");
+  expect(screen.queryByRole("heading", { name: "Choose your hero" })).toBeNull();
+  expect(await screen.findByText("You have no hero in this game yet.")).toBeTruthy();
+});

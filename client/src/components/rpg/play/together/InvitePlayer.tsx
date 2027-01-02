@@ -26,10 +26,17 @@ export const NOT_SET_UP = "This server isn’t set up to let other people sign i
 export const NOT_SET_UP_HELP =
   "Whoever runs the server can turn it on with VELVET_SESSION_SECRET: see docs/operations.md.";
 
+/**
+ * Said beside a new link unless the server says that everybody must sign in there: without that, anyone who can reach
+ * the server without signing in acts as the owner, and an invite keeps nobody out.
+ */
+export const OPEN_SERVER_WARNING =
+  "On this server, anyone who can reach it without signing in acts as you, the owner. Only invite people you trust, and see docs/operations.md.";
+
 type State =
   | { kind: "idle" }
   | { kind: "making" }
-  | { kind: "ready"; link: string; expiresAt: string }
+  | { kind: "ready"; link: string; expiresAt: string; safe: boolean }
   | { kind: "not-set-up" }
   | { kind: "failed"; words: string };
 
@@ -55,6 +62,7 @@ export function InvitePlayer({ campaignId, sessionId, api, readRevision, base = 
   const [state, setState] = useState<State>({ kind: "idle" });
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const linkRef = useRef<HTMLInputElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const alive = useRef(true);
   useEffect(
     () => () => {
@@ -66,9 +74,11 @@ export function InvitePlayer({ campaignId, sessionId, api, readRevision, base = 
   async function make() {
     setState({ kind: "making" });
     setCopied(null);
+    let safe = false;
     try {
       if (api.getRoomSeats) {
         const seats = await api.getRoomSeats(campaignId, sessionId).catch(() => null);
+        safe = seats?.invitesSafe === true;
         if (seats?.invites === false) {
           if (alive.current) setState({ kind: "not-set-up" });
           return;
@@ -87,6 +97,7 @@ export function InvitePlayer({ campaignId, sessionId, api, readRevision, base = 
         kind: "ready",
         link: joinLinkFor(base, { campaignId, sessionId, token: invite.token }),
         expiresAt: invite.expiresAt,
+        safe,
       });
     } catch (error) {
       if (!alive.current) return;
@@ -98,6 +109,14 @@ export function InvitePlayer({ campaignId, sessionId, api, readRevision, base = 
       else setState({ kind: "failed", words: "The link couldn’t be made. Try again in a moment." });
     }
   }
+
+  // Pressing either button takes it off the page for a moment, so focus would fall to the page: it goes to the new
+  // link once there is one (which selects it), and to the button otherwise.
+  const kind = state.kind;
+  useEffect(() => {
+    if (kind === "ready") linkRef.current?.focus();
+    else if (document.activeElement === document.body || document.activeElement === null) buttonRef.current?.focus();
+  }, [kind]);
 
   async function copy(link: string) {
     try {
@@ -126,25 +145,27 @@ export function InvitePlayer({ campaignId, sessionId, api, readRevision, base = 
               Copy link
             </button>
           </div>
-          <p role="status">
-            {copied === "yes"
-              ? "Copied. Paste it into a message to your friend."
-              : copied === "no"
-                ? "The link is selected: copy it from there."
-                : ""}
-          </p>
           <p>It stops working on {untilWords(state.expiresAt)}, or once somebody has used it.</p>
           <p>
             Anyone with this link can join as a player, so only send it to someone you want at the table. Don’t open it
             yourself: this browser would join as the new player.
           </p>
+          {!state.safe && <p className="invite-warning">{OPEN_SERVER_WARNING}</p>}
           <button type="button" className="ghost" onClick={() => void make()}>
             Invite someone else
           </button>
         </>
       ) : (
         <>
-          <button type="button" disabled={state.kind === "making"} onClick={() => void make()}>
+          {/* aria-disabled, not disabled: a disabled button would drop the focus while the link is being made. */}
+          <button
+            ref={buttonRef}
+            type="button"
+            aria-disabled={state.kind === "making" || undefined}
+            onClick={() => {
+              if (state.kind !== "making") void make();
+            }}
+          >
             {state.kind === "making" ? "Making a link…" : "Invite a player"}
           </button>
           {state.kind === "not-set-up" && (
@@ -156,6 +177,16 @@ export function InvitePlayer({ campaignId, sessionId, api, readRevision, base = 
           {state.kind === "failed" && <p role="alert">{state.words}</p>}
         </>
       )}
+      {/* Always on the page, so that what it says is read out when it changes. */}
+      <p role="status" className="invite-said">
+        {state.kind === "ready"
+          ? copied === "yes"
+            ? "Copied. Paste it into a message to your friend."
+            : copied === "no"
+              ? "The link is selected: copy it from there."
+              : "Your invite link is ready."
+          : ""}
+      </p>
     </section>
   );
 }

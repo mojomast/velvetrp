@@ -71,7 +71,7 @@ import { CampaignReplay } from "./CampaignReplay";
 import { SituationActions } from "./SituationActions";
 import { CombatCommandBar } from "./CombatCommandBar";
 import { StoryEndingButton, type StoryReplayApi } from "./ending/StoryEnding";
-import { markStoryOpened, StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
+import { StorySoFarCard, type StorySoFarApi } from "./StorySoFarCard";
 import { FirstMoves } from "./start/FirstMoves";
 import { firstMovesFor } from "./start/firstMoves";
 import { useWelcomeSeen } from "./start/useWelcomeSeen";
@@ -407,6 +407,13 @@ export function CampaignPlayPage({
   const [preferences, onPreferences] = useCampaignWorkbenchPreferences();
   const [reconciliationRevision, setReconciliationRevision] = useState(0);
   const [liveRefreshRevision, setLiveRefreshRevision] = useState(0);
+  /** Whether the hero chooser stands where the composer is; false once it has given way to the composer. */
+  const [seatListShown, setSeatListShown] = useState(true);
+  /**
+   * Set once a hero is taken, until the composer that replaces the chooser has focus: holds whatever had focus then
+   * (the chooser's button, or null); false when there is nothing to do.
+   */
+  const focusComposerAfterSeatRef = useRef<Element | null | false>(false);
   const [readyCheck, setReadyCheck] = useState<CampaignReadyCheckState | null>(null);
   const [readyCheckPending, setReadyCheckPending] = useState(false);
   // Bumps after a committed rewind so the Director panel and world view reload their authoritative reads.
@@ -602,16 +609,19 @@ export function CampaignPlayPage({
   }, [refreshBootstrap]);
 
   const refreshTranscript = useCallback(
-    async (showLoading = true) => {
+    /** Answers the story as read, or null when this read failed or was overtaken. */
+    async (showLoading = true): Promise<AdventureTurnTranscriptEntry[] | null> => {
       const request = ++transcriptReadRef.current;
       if (showLoading) setTranscriptState("loading");
       try {
         const value = await api.getAdventureTurnTranscript(campaignId, sessionId);
-        if (!activeRef.current || request !== transcriptReadRef.current) return;
+        if (!activeRef.current || request !== transcriptReadRef.current) return null;
         setTranscript(value.turns);
         setTranscriptState("ready");
+        return value.turns;
       } catch {
         if (activeRef.current && request === transcriptReadRef.current) setTranscriptState("error");
+        return null;
       }
     },
     [api, campaignId, sessionId],
@@ -784,13 +794,23 @@ export function CampaignPlayPage({
     active: together && (phase === "idle" || phase === "terminal"),
     tell: api.tellTyping ?? tellTyping,
   });
+  /** The newest turn of the story as the page has it, for telling whether a read found anything new. */
+  const lastTurnIdRef = useRef<string | null>(null);
+  lastTurnIdRef.current = transcript.at(-1)?.turnId ?? null;
   const turnAlerts = useTurnAlerts({
     view: surface === "story" ? tableData : null,
     turns: transcript,
     ready: transcriptState === "ready",
     ownHeroIds,
-    refresh: () =>
-      void refreshTranscript(false).then(() => activeRef.current && setLiveRefreshRevision((value) => value + 1)),
+    scope: `${campaignId}\n${sessionId}\n${selectedActorId}`,
+    // A hidden tab re-reads the rest of the table only when the story has moved on, so a quiet game costs nothing.
+    refresh: async () => {
+      const before = lastTurnIdRef.current;
+      const turns = await refreshTranscript(false);
+      const changed = turns !== null && (turns.at(-1)?.turnId ?? null) !== before;
+      if (changed && activeRef.current) setLiveRefreshRevision((value) => value + 1);
+      return changed;
+    },
   });
   useEffect(() => {
     const read = api.getReadyCheck;
@@ -812,6 +832,21 @@ export function CampaignPlayPage({
       alive = false;
     };
   }, [api, campaignId, sessionId, liveRefreshRevision]);
+  // Taking a hero swaps the chooser for the composer; focus follows, instead of dropping to the page. The composer can
+  // still be getting ready (disabled), so this waits for it, unless they have put focus somewhere else meanwhile.
+  useEffect(() => {
+    const from = focusComposerAfterSeatRef.current;
+    if (from === false) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== composerRef.current && active !== from) {
+      focusComposerAfterSeatRef.current = false;
+      return;
+    }
+    const composer = composerRef.current;
+    if (!composer) return;
+    composer.focus();
+    if (document.activeElement === composer) focusComposerAfterSeatRef.current = false;
+  });
   useEffect(() => {
     if (focusHeading && bootstrap && !headingFocusedRef.current) {
       headingFocusedRef.current = true;
@@ -1665,21 +1700,27 @@ export function CampaignPlayPage({
   const activeActorName = bootstrap.playableActors.find((actor) => actor.actorId === selectedActorId)?.name ?? null;
   // The easier start: a welcome for whoever has not played here yet, and first moves that fit the moment.
   const firstMoves = firstMovesFor(tableData);
+  // Whether this hero has played here, from the table (which counts every turn) rather than the story read, which holds
+  // only the latest turns. An older server leaves it to the story read.
+  const tableForHero = tableData?.party.some((member) => member.you && member.actorId === selectedActorId)
+    ? tableData
+    : null;
+  const playedHere =
+    tableForHero?.played !== undefined
+      ? tableForHero.played
+      : transcriptState === "ready"
+        ? transcript.some((entry) => entry.actorId === selectedActorId)
+        : null;
   const welcomeShown =
     surface === "story" &&
     actionable &&
     activeActorName !== null &&
     !welcomeSeen &&
-    transcriptState === "ready" &&
     (!api.getTableView || tableData !== null) &&
-    !transcript.some((entry) => entry.actorId === selectedActorId) &&
+    playedHere === false &&
     !tableData?.fight &&
     !activeFight;
-  const dismissWelcome = () => {
-    markWelcomeSeen();
-    // The welcome said where the story stands, so a new device needs no recap on top.
-    markStoryOpened(sessionId);
-  };
+  const dismissWelcome = () => markWelcomeSeen();
   const welcomeNode = welcomeShown ? (
     <WelcomeCard
       heroName={activeActorName}
@@ -1948,8 +1989,7 @@ export function CampaignPlayPage({
         turnTools={surface === "story" ? retellNode : undefined}
         viewer={together ? { actorId: selectedActorId, place: viewerPlace(tableData) } : null}
         recap={
-          api.getStorySoFar &&
-          !welcomeShown && (
+          api.getStorySoFar && (
             <StorySoFarCard
               key={`${campaignId}:${sessionId}`}
               campaignId={campaignId}
@@ -2642,6 +2682,17 @@ export function CampaignPlayPage({
             ? () => void reconcileKnownTurn(pendingTurnReconciliation)
             : null
         : null;
+    const tableComposer = (
+      <TableComposer
+        notice={contextNotice}
+        heroes={actionable ? bootstrap.playableActors : []}
+        heroId={selectedActorId}
+        onHero={setActor}
+        onSend={sendAction}
+        blocked={referenceReady ? null : `${statusWords.lead} ${statusWords.rest}`.trim()}
+        inputRef={composerRef}
+      />
+    );
     // One at a time, most urgent first.
     const notices: TableNoticeItem[] = [];
     if (confirmationNode) notices.push({ id: "confirmation", bare: true, content: confirmationNode });
@@ -2690,7 +2741,8 @@ export function CampaignPlayPage({
         onDismiss: () => setError(null),
         content: <p>{inPlayerWords(error)}</p>,
       });
-    if (playBlocker && !choosingSeat) notices.push({ id: "blocker", content: <p>{inPlayerWords(playBlocker)}</p> });
+    const seatListUp = choosingSeat && seatListShown;
+    if (playBlocker && !seatListUp) notices.push({ id: "blocker", content: <p>{inPlayerWords(playBlocker)}</p> });
     if (dmLocked && (dmHistory || slowStart))
       notices.push({
         id: "director",
@@ -2725,6 +2777,8 @@ export function CampaignPlayPage({
       notices.push({
         id: turnAlerts.alert.id,
         dismissible: true,
+        // TogetherLine's polite line already says it; a second live region would read "Your turn" twice.
+        announced: true,
         onDismiss: turnAlerts.dismiss,
         content: <p>{turnAlerts.alert.words}</p>,
       });
@@ -2826,7 +2880,7 @@ export function CampaignPlayPage({
           story={conversationNode}
           map={contextNode}
           welcome={welcomeNode}
-          moves={choosingSeat ? null : movesNode}
+          moves={seatListUp ? null : movesNode}
           composer={
             <>
               <TogetherLine view={tableData} announcement={turnAlerts.announcement} mine={ownHeroes} />
@@ -2836,7 +2890,9 @@ export function CampaignPlayPage({
                   sessionId={sessionId}
                   api={seatApi}
                   refreshKey={liveRefreshRevision}
+                  onShown={setSeatListShown}
                   onSeated={async () => {
+                    focusComposerAfterSeatRef.current = document.activeElement;
                     setReconciliationRevision((value) => value + 1);
                     await refreshBootstrap();
                   }}
@@ -2854,17 +2910,11 @@ export function CampaignPlayPage({
                         )
                       : undefined
                   }
-                />
+                >
+                  {tableComposer}
+                </SeatChooser>
               ) : (
-                <TableComposer
-                  notice={contextNotice}
-                  heroes={actionable ? bootstrap.playableActors : []}
-                  heroId={selectedActorId}
-                  onHero={setActor}
-                  onSend={sendAction}
-                  blocked={referenceReady ? null : `${statusWords.lead} ${statusWords.rest}`.trim()}
-                  inputRef={composerRef}
-                />
+                tableComposer
               )}
             </>
           }

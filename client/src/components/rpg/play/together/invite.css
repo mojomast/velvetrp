@@ -29,3 +29,6 @@
 .invite-player [role="alert"] {
   color: var(--bad);
 }
+.invite-warning {
+  color: var(--warn);
+}

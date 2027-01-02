@@ -8,7 +8,12 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
-import { canIssueSessions, principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
+import {
+  canIssueSessions,
+  principalOf,
+  requireRequestPrincipal,
+  requiresSignIn,
+} from "../../../http/requestPrincipal.js";
 import { mayTellOfTyping, setTyping } from "../../../http/typing.js";
 import { SeatTakenError, SeatUnavailableError } from "../../../repo/worldState/seats.js";
 import type { WorldRepository } from "../../../repo/worldRepo.js";
@@ -55,7 +60,9 @@ export const roomSeatsHttpRoutes: FastifyPluginAsync<{
     try {
       const seats = options.roomSeatsRepositoryAccessor().getRoomSeats(principalOf(request), campaignId, sessionId);
       if (!seats) return missing(request, reply);
-      return reply.send(roomSeatsSchema.parse({ ...seats, invites: canIssueSessions() }));
+      return reply.send(
+        roomSeatsSchema.parse({ ...seats, invites: canIssueSessions(), invitesSafe: requiresSignIn() }),
+      );
     } catch {
       return failed(request, reply);
     }

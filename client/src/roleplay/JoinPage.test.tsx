@@ -167,3 +167,43 @@ describe("a browser that is already in the game", () => {
     localStorage.clear();
   });
 });
+
+describe("an invite pasted into a tab that is already open", () => {
+  it("switches to the join page when only the hash changes, and takes the token off the address bar", async () => {
+    window.history.replaceState(null, "", "/#/campaign/campaign-1");
+    const redeem = vi.fn().mockResolvedValue({ principalId: "player-1", role: "player" });
+    render(
+      <JoinGate redeem={redeem}>
+        <p>The app</p>
+      </JoinGate>,
+    );
+    expect(screen.getByText("The app")).toBeTruthy();
+    window.history.pushState(null, "", `/#/join/campaign-1/room-1/${token}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await screen.findByRole("textbox", { name: "What should the others call you?" });
+    expect(screen.queryByText("The app")).toBeNull();
+    expect(window.location.href).not.toContain(token);
+    // The second event for the same change does not turn the page into a broken-link page.
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(nameBox(), { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join the game" }));
+    await screen.findByText("The app");
+    expect(redeem).toHaveBeenCalledWith(token, "Sam");
+  });
+
+  it("goes back to the app when they leave the join page before joining", async () => {
+    window.history.replaceState(null, "", "/#/campaign/campaign-1");
+    render(
+      <JoinGate redeem={vi.fn()}>
+        <p>The app</p>
+      </JoinGate>,
+    );
+    window.history.pushState(null, "", `/#/join/campaign-1/room-1/${token}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await screen.findByRole("textbox", { name: "What should the others call you?" });
+    window.history.replaceState(null, "", "/#/campaign/campaign-1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByText("The app");
+  });
+});

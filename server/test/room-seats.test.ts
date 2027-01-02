@@ -73,6 +73,8 @@ describe("a seat in the room", () => {
       room: true,
       fighting: false,
       invites: true,
+      // Without remote sign-in, anyone who reaches the server unsigned is the owner: an invite is no real boundary.
+      invitesSafe: false,
     });
     for (const who of [OWNER, "watcher"]) expect(await seats(who)).toMatchObject({ choosing: false, heroes: [] });
     expect((await g.ask("stranger", "GET", `${g.room}/seats`)).statusCode).toBe(404);
@@ -312,6 +314,16 @@ describe("an invite", () => {
     expect((await invite()).json().code).toBe("RPG_INVITES_NOT_SET_UP");
     expect((await g.ask(OWNER, "POST", "/invites/redeem", { token })).json().code).toBe("RPG_INVITES_NOT_SET_UP");
     process.env.VELVET_SESSION_SECRET = secret;
+    // Only a server that makes everybody sign in calls its invites safe.
+    process.env.VELVET_AUTH_MODE = "remote";
+    try {
+      const signedIn = { cookie: createSessionCookie(OWNER).split(";")[0]! };
+      const seats = await g.game.app.inject({ method: "GET", url: `/api/rpg/v1${g.room}/seats`, headers: signedIn });
+      expect(seats.statusCode, seats.body).toBe(200);
+      expect(seats.json().invitesSafe).toBe(true);
+    } finally {
+      delete process.env.VELVET_AUTH_MODE;
+    }
     const joined = await g.ask(OWNER, "POST", "/invites/redeem", { token, name: "Sam" });
     expect(joined.statusCode, joined.body).toBe(200);
     expect(

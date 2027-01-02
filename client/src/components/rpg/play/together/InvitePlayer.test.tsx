@@ -3,7 +3,7 @@ import type { ApiProblem } from "@velvet/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError } from "../../../../api";
 import { parseJoinLink } from "../../../../roleplay/JoinLink";
-import { InvitePlayer, NOT_SET_UP, NOT_SET_UP_HELP, type InvitePlayerProps } from "./InvitePlayer";
+import { InvitePlayer, NOT_SET_UP, NOT_SET_UP_HELP, OPEN_SERVER_WARNING, type InvitePlayerProps } from "./InvitePlayer";
 
 const problem = (status: number, code: string) =>
   new ApiError(status, code, [], false, { code } as unknown as ApiProblem);
@@ -99,4 +99,51 @@ it("asks to try again when the link could not be made", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("The link couldn’t be made. Try again in a moment.");
   fireEvent.click(screen.getByRole("button", { name: "Invite a player" }));
   await waitFor(() => expect(screen.getByLabelText("Send this link to a friend")).toBeTruthy());
+});
+
+it("keeps focus with the invite while the link is made, then puts it on the new link and says it is ready", async () => {
+  let done: (value: typeof invite) => void = () => {};
+  const createPlayerInvite = vi
+    .fn()
+    .mockImplementation(() => new Promise<typeof invite>((resolve) => (done = resolve)));
+  render(<InvitePlayer {...props({ api: { createPlayerInvite, getRoomSeats: vi.fn().mockResolvedValue(seats) } })} />);
+  const button = screen.getByRole("button", { name: "Invite a player" });
+  button.focus();
+  fireEvent.click(button);
+  const making = await screen.findByRole("button", { name: "Making a link…" });
+  expect(document.activeElement).toBe(making);
+  await waitFor(() => expect(createPlayerInvite).toHaveBeenCalled());
+  done(invite);
+  const box = await screen.findByLabelText("Send this link to a friend");
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  expect(screen.getByRole("status").textContent).toBe("Your invite link is ready.");
+
+  // Again for someone else: the button goes away, and focus comes back to the new link, not the page.
+  screen.getByRole("button", { name: "Invite someone else" }).focus();
+  fireEvent.click(screen.getByRole("button", { name: "Invite someone else" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Making a link…" })));
+  await waitFor(() => expect(createPlayerInvite).toHaveBeenCalledTimes(2));
+  done({ ...invite, token: "second-token" });
+  await waitFor(() => expect((document.activeElement as HTMLInputElement | null)?.value).toMatch(/second-token$/));
+});
+
+it("warns that the server lets anyone in as the owner unless everybody must sign in there", async () => {
+  render(<InvitePlayer {...props()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Invite a player" }));
+  await screen.findByLabelText("Send this link to a friend");
+  expect(screen.getByText(OPEN_SERVER_WARNING).textContent).toContain("docs/operations.md");
+  cleanup();
+  render(
+    <InvitePlayer
+      {...props({
+        api: {
+          createPlayerInvite: vi.fn().mockResolvedValue(invite),
+          getRoomSeats: vi.fn().mockResolvedValue({ ...seats, invitesSafe: true }),
+        },
+      })}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Invite a player" }));
+  await screen.findByLabelText("Send this link to a friend");
+  expect(screen.queryByText(OPEN_SERVER_WARNING)).toBeNull();
 });

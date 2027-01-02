@@ -29,15 +29,6 @@ function firstTimeHere(sessionId: string): boolean {
   }
 }
 
-/** Another welcome has already told this device the story so far, so the recap need not come for a new device. */
-export function markStoryOpened(sessionId: string): void {
-  try {
-    localStorage.setItem(openedKey(sessionId), "1");
-  } catch {
-    /* best effort */
-  }
-}
-
 const clipped = (words: string): string =>
   words.length > 200 ? `${words.slice(0, 198).replace(/\s+\S*$/u, "")}…` : words;
 
