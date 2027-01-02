@@ -108,5 +108,15 @@ describe("TablePhoneStrip", () => {
       <TablePhoneStrip view={{ ...view, party: [...view.party, { ...other, playedBy: null }] }} panel={() => null} />,
     );
     expect(pills().some((words) => words?.includes("writing"))).toBe(false);
+    cleanup();
+    // The viewer's own second hero is never somebody else writing.
+    render(
+      <TablePhoneStrip
+        view={{ ...view, party: [...view.party, other] }}
+        panel={() => null}
+        mine={new Set([...view.party.map((member) => member.actorId), "mira"])}
+      />,
+    );
+    expect(pills().some((words) => words?.includes("writing"))).toBe(false);
   });
 });

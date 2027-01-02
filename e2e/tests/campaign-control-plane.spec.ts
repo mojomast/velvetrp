@@ -420,14 +420,14 @@ for (const device of [
         await expect(mapTab).toHaveAttribute("aria-selected", "true");
         await expect(storyPanel).toBeHidden();
         await expect(livingMap).toBeVisible();
-        await expect(livingMap.getByRole("region", { name: "Tactical map", exact: true })).toBeVisible();
+        await expect(livingMap.getByRole("region", { name: "Map of this place", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Exploration grid", exact: true })).toHaveAttribute(
           "aria-pressed",
           "true",
         );
         await expect(composer).toHaveText("I inspect the rain gate.");
         await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-        await page.getByText("Camera controls and movement help", { exact: true }).click();
+        await page.getByText("Moving around the map", { exact: true }).click();
         await page.getByRole("button", { name: "Pan right", exact: true }).click();
         const camera = page.getByLabel("Map camera", { exact: true });
         const cameraBefore = await camera.innerText();
@@ -525,8 +525,8 @@ for (const device of [
           expect(box.y).toBeGreaterThanOrEqual(bounds.y);
           expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
         }
-        await page.getByText("Accessible cells and tokens", { exact: true }).click();
-        const cells = page.getByRole("table", { name: "Tactical map text equivalent", exact: true });
+        await page.getByText("List of squares", { exact: true }).click();
+        const cells = page.getByRole("table", { name: "Map of this place as a list", exact: true });
         await expect(cells).toBeVisible();
         await expect(cells.getByRole("row").filter({ hasText: "Aster" })).toContainText("2, 2");
         const snapshotPath = `${roomPath}/tactical-maps/exploration/actors/${actorId}`;
@@ -543,7 +543,7 @@ for (const device of [
         expect(preview.pathCostFeet).toBe(5);
         expect(preview.projection.authoritativePath?.at(-1)).toEqual({ x: 2, y: 1 });
         await expect(
-          page.getByText("Preview: 5 feet. Confirm to issue one move command.", { exact: true }),
+          page.getByText("The way there is 5 feet. Press Confirm move to go.", { exact: true }),
         ).toBeVisible();
         const notMovedResponse = await request.get(snapshotPath);
         expect(notMovedResponse.status()).toBe(200);
@@ -564,12 +564,10 @@ for (const device of [
           x: 2,
           y: 1,
         });
-        await expect(
-          page.getByText("Token moved and exploration refreshed from the server.", { exact: true }),
-        ).toBeVisible();
+        await expect(page.getByText("Your hero moved.", { exact: true })).toBeVisible();
         await expect(cells.getByRole("row").filter({ hasText: "Aster" })).toContainText("3, 2");
-        await page.getByRole("button", { name: "Refresh tactical map", exact: true }).click();
-        await expect(page.getByText("Authoritative tactical map refreshed.", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Update the map", exact: true }).click();
+        await expect(page.getByText("The map is up to date.", { exact: true })).toBeVisible();
         await expect(camera).toHaveText(cameraBefore);
         await expect(cells.getByRole("row").filter({ hasText: "Aster" })).toContainText("3, 2");
         await expect(composer).toHaveText("I inspect the rain gate.");
@@ -741,16 +739,16 @@ for (const device of [
       await api(request, "PUT", `/rpg/v1/campaigns/${campaign.id}/rooms`, { sessionId: room.id });
       await openCampaign(page, name);
       await page.getByRole("button", { name: "Build a character", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Character builder", exact: true })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Allocate attributes", exact: true })).toBeHidden();
+      await expect(page.getByRole("heading", { name: "Build a hero", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Set your strengths", exact: true })).toBeHidden();
       await page.getByRole("combobox", { name: "Persona", exact: true }).selectOption(persona.id);
       await noOverflow(page);
-      await page.getByRole("button", { name: "Next: Rules choices", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Allocate attributes", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Next: Review", exact: true })).toBeDisabled();
-      await page.getByRole("button", { name: "Create draft with this allocation", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Required choices", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Next: Review", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Next: Strengths and choices", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Set your strengths", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Next: Look it over", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Use these strengths", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Make your choices", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Next: Look it over", exact: true })).toBeDisabled();
       for (const kind of ["race", "background", "class"] as const) {
         const definition = MECHANICS_STARTER_CATALOG.definitions.find((value) => value.reference.kind === kind)!;
         const saved = page.waitForResponse(
@@ -763,15 +761,15 @@ for (const device of [
       }
       await page.getByRole("radio", { name: /^Background kit/ }).click();
       await expect(page.getByRole("radio", { name: /^Background kit/ })).toBeChecked();
-      await expect(page.getByRole("button", { name: "Next: Review", exact: true })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Next: Look it over", exact: true })).toBeEnabled();
       await noOverflow(page);
-      await page.getByRole("button", { name: "Next: Review", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Review saved character", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Finalize playable character once", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Next: Look it over", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Look over your hero", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Make my hero", exact: true })).toBeDisabled();
       await noOverflow(page);
       await page.getByRole("checkbox", { name: /^I reviewed the server preview/ }).check();
-      await page.getByRole("button", { name: "Finalize playable character once", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Playable character finalized", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Make my hero", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Your hero is ready", exact: true })).toBeVisible();
       await expect(page.getByText(/^Authoritative sheet: level 1/)).toBeVisible();
       const activationRequests: string[] = [];
       page.on("request", (event) => {

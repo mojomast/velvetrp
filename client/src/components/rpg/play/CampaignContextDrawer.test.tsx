@@ -128,7 +128,7 @@ describe("CampaignContextDrawer NPC presence", () => {
     await screen.findByRole("button", { name: "Generate tactical map" }, { timeout: 5000 });
     expect(client.getCampaignWorld).toHaveBeenCalledWith("campaign", "session");
     expect(screen.getByRole("heading", { name: "Old North Gate" })).toBeTruthy();
-    fireEvent.click(screen.getByText("About this location"));
+    fireEvent.click(screen.getByText("About this place"));
     expect(screen.getByText("Weathered stone above the harbor.")).toBeTruthy();
     expect((screen.getByLabelText("Exact seed") as HTMLInputElement).value).toBe("velvet-map:gate");
     fireEvent.click(screen.getByRole("checkbox"));
@@ -212,14 +212,14 @@ describe("CampaignContextDrawer NPC presence", () => {
         moveTacticalMapToken: vi.fn(),
       });
       const rendered = render(<CampaignContextDrawer {...props} audience="player" api={client} />);
-      const controls = await screen.findByRole("group", { name: "Tactical map controls" }, { timeout: 5000 });
+      const controls = await screen.findByRole("group", { name: "Map of this place controls" }, { timeout: 5000 });
       const canvas = rendered.container.querySelector("canvas");
       fireEvent.keyDown(controls, { key: "ArrowRight" });
       rendered.rerender(<CampaignContextDrawer {...props} audience="player" api={client} refreshKey={1} />);
       expect(rendered.container.querySelector("canvas")).toBe(canvas);
       await act(async () => resolve(snapshot));
       expect(rendered.container.querySelector("canvas")).toBe(canvas);
-      expect(screen.getByText(/Map cursor: 2, 1/)).toBeTruthy();
+      expect(screen.getByText(/On square 2, 1/)).toBeTruthy();
       if (boundary === "authorization")
         rendered.rerender(
           <CampaignContextDrawer

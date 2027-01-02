@@ -48,7 +48,7 @@ interface HarnessProps {
 function Harness({ tick, data, onSelect }: HarnessProps) {
   return (
     <div data-tick={tick}>
-      <TacticalMapTextTable projection={data} label="Tactical map" onSelect={onSelect} />
+      <TacticalMapTextTable projection={data} label="Map of this place" onSelect={onSelect} />
     </div>
   );
 }
@@ -79,9 +79,9 @@ describe("TacticalMapTextTable", () => {
 
   it("keeps the text-equivalent markup and reports cell selection by point", () => {
     const onSelect = vi.fn();
-    render(<TacticalMapTextTable projection={projection} label="Tactical map" onSelect={onSelect} />);
-    expect(screen.getByRole("table", { name: "Tactical map text equivalent" })).toBeTruthy();
-    expect(screen.getByText("Server-visible map cells and tokens")).toBeTruthy();
+    render(<TacticalMapTextTable projection={projection} label="Map of this place" onSelect={onSelect} />);
+    expect(screen.getByRole("table", { name: "Map of this place as a list" })).toBeTruthy();
+    expect(screen.getByText("The squares you know, and who is on them")).toBeTruthy();
     expect(screen.getByText("Visible Hero")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
     expect(onSelect).toHaveBeenCalledWith({ x: 1, y: 0 });

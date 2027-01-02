@@ -82,7 +82,7 @@ describe("LevelUpWizard optional workspace progression", () => {
     );
 
     await waitFor(() => expect(unavailable).toHaveBeenCalledOnce());
-    expect(screen.getByRole("heading", { name: "Advancement unavailable" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Levelling up is not available" })).toBeTruthy();
   });
 
   it("waits for progression before requesting the authoritative sheet", async () => {
@@ -95,7 +95,7 @@ describe("LevelUpWizard optional workspace progression", () => {
 
     expect(api.getSheet).not.toHaveBeenCalled();
     resolveProgression(state);
-    await screen.findByRole("heading", { name: "Level up wizard" });
+    await screen.findByRole("heading", { name: "Level up" });
     expect(api.getSheet).toHaveBeenCalledOnce();
     expect(api.preview).toHaveBeenCalledOnce();
   });
@@ -113,7 +113,7 @@ describe("LevelUpWizard optional workspace progression", () => {
       />,
     );
 
-    expect(await screen.findByRole("heading", { name: "Advancement unavailable" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Levelling up is not available" })).toBeTruthy();
     expect(onSheetRefreshed).toHaveBeenCalledWith(sheet);
     expect(document.body.textContent).not.toContain("preview failed");
   });

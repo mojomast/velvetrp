@@ -192,6 +192,7 @@ import { campaignAdministrationIntegrationsHttpRoutes } from "./campaignAdminist
 import { campaignContextInspectionHttpRoutes } from "./campaignContextInspection.js";
 import type { CampaignContextInspectionReadRepository } from "../../../repo/campaign/campaignContextInspectionReadRepo.js";
 import { readSupra2ImageConfig } from "../../../provider/supra2ImageService.js";
+import { guardOwnerOnlyRoutes } from "./ownerOnlyRoutes.js";
 
 /** Shared lazy repository shape from which each RPG HTTP lane selects a narrow capability set. */
 export interface CampaignListRepository
@@ -1044,6 +1045,8 @@ function assertRegionPackRepository(
 
 /** Registers trusted-local RPG v1 routes over one lazily owned repository. */
 export const rpgV1Routes: FastifyPluginAsync<RpgV1RoutesOptions> = async (app, options) => {
+  // Before any route is added: the tools for making a world answer nobody but the owner.
+  guardOwnerOnlyRoutes(app);
   // The plugin lazily owns one narrow repository for its lifetime; requests never open DB connections repeatedly.
   let repositoryState:
     { status: "ready"; repository: CampaignListRepository } | { status: "failed"; error: unknown } | null = null;

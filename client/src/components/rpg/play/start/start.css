@@ -123,3 +123,14 @@
     border-color: CanvasText;
   }
 }
+
+/* A phone has room for one row of suggestions above the input. The ways to begin stay; the slim ideas give way to
+   them, and while the welcome shows its own moves, the ways to begin wait until it is put away. */
+@media (max-width: 760px) {
+  .table-action:has(.intent-row) > .first-moves[data-compact="true"] {
+    display: none;
+  }
+  .table-action:has(> .welcome-card .first-moves) .intent-row {
+    display: none;
+  }
+}

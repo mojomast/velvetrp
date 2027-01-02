@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TableView } from "@velvet/contracts";
-import { mira, tableOf } from "./testView";
+import { member, mira, tableOf } from "./testView";
 import { ALERT_SHOWN_MS, HIDDEN_READ_MS, useTurnAlerts } from "./useTurnAlerts";
 
 type Props = Parameters<typeof useTurnAlerts>[0];
@@ -119,5 +119,101 @@ describe("useTurnAlerts", () => {
     setVisibility("hidden");
     act(() => vi.advanceTimersByTime(HIDDEN_READ_MS * 2));
     expect(alone).not.toHaveBeenCalled();
+  });
+
+  it("never tells a player of their own turns, by any of their heroes", () => {
+    // Bren is the viewer's second hero; the table shows it under another name.
+    const bren = member({ actorId: "bren", name: "Bren", playedBy: "Samwise" });
+    const view = tableOf([mira(), bren]);
+    const hook = start({ view, ownHeroIds: ["wren", "bren"] });
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("a", "wren"), turn("b", "bren")], ready: true, ownHeroIds: ["wren", "bren"] });
+    expect(hook.result.current.alert).toBeNull();
+    expect(document.title).toBe("Harbor | Velvet");
+    hook.rerender({
+      view,
+      turns: [turn("a", "wren"), turn("b", "bren"), turn("c", "mira")],
+      ready: true,
+      ownHeroIds: ["wren", "bren"],
+    });
+    expect(hook.result.current.alert?.words).toBe("Kim’s hero Mira acted");
+  });
+
+  it("calls nothing news on the first load or after a reload", () => {
+    // The table arrives after the page: a fight already on the viewer's turn is not news.
+    const first = start({ view: null, turns: [], ready: false });
+    setVisibility("hidden");
+    first.rerender({ view: tableOf([mira()], { fight: fight(true) }), turns: [], ready: false });
+    first.rerender({ view: tableOf([mira()], { fight: fight(true) }), turns: [turn("old")], ready: true });
+    expect(first.result.current.alert).toBeNull();
+    first.unmount();
+
+    // A reload in a hidden tab: the story read then is history, and so is an older part of it read in later.
+    const again = start({ view: tableOf([mira()]), turns: [turn("older"), turn("old")], ready: true });
+    again.rerender({
+      view: tableOf([mira()]),
+      turns: [turn("oldest"), turn("older"), turn("old")],
+      ready: true,
+    });
+    expect(again.result.current.alert).toBeNull();
+    expect(document.title).toBe("Harbor | Velvet");
+    // A story with none of the known turns in it is read afresh.
+    again.rerender({ view: tableOf([mira()]), turns: [turn("other-1"), turn("other-2")], ready: true });
+    expect(again.result.current.alert).toBeNull();
+    again.rerender({ view: tableOf([mira()]), turns: [turn("other-1"), turn("other-2"), turn("new")], ready: true });
+    expect(again.result.current.alert?.words).toBe("Kim’s hero Mira acted");
+  });
+
+  it("does not call a switch to another hero whose turn it is news", () => {
+    const hook = start({ view: tableOf([mira()], { fight: fight(false) }) });
+    const asMira = tableOf([], {
+      fight: fight(true),
+      party: [
+        member({ actorId: "wren", name: "Wren Tallow", playedBy: "Sam" }),
+        member({ actorId: "mira", name: "Mira Vale", you: true, playedBy: "Sam" }),
+        member({ actorId: "ash", name: "Ash", playedBy: "Jo" }),
+      ],
+    });
+    hook.rerender({ view: asMira, turns: [], ready: true });
+    expect(hook.result.current.alert).toBeNull();
+  });
+
+  it("puts up one notice for the same news, while the count still counts each turn", () => {
+    const view = tableOf([mira()]);
+    const hook = start({ view });
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("one"), turn("two")], ready: true });
+    const first = hook.result.current.alert;
+    expect(first?.words).toBe("Kim’s hero Mira acted");
+    hook.rerender({ view, turns: [turn("one"), turn("two"), turn("three")], ready: true });
+    expect(hook.result.current.alert?.id).toBe(first?.id);
+    expect(hook.result.current.announcement?.id).toBe(first?.id);
+    expect(document.title).toBe("(3) Harbor | Velvet");
+    // Once it has gone, the same news may come again.
+    setVisibility("visible");
+    act(() => vi.advanceTimersByTime(ALERT_SHOWN_MS));
+    expect(hook.result.current.alert).toBeNull();
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("one"), turn("two"), turn("three"), turn("four")], ready: true });
+    expect(hook.result.current.alert?.id).not.toBe(first?.id);
+  });
+
+  it("clears the count from the title when the tab is shown again, with no focus event", () => {
+    const view = tableOf([mira()]);
+    const hook = start({ view });
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("new")], ready: true });
+    expect(document.title).toBe("(1) Harbor | Velvet");
+    setVisibility("visible");
+    expect(document.title).toBe("Harbor | Velvet");
+    // The next time away starts counting from one again.
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("new"), turn("newer", "ash")], ready: true });
+    hook.rerender({
+      view: tableOf([mira(), member({ actorId: "ash", name: "Ash", playedBy: "Jo" })]),
+      turns: [turn("new"), turn("newer", "ash"), turn("newest", "ash")],
+      ready: true,
+    });
+    expect(document.title).toBe("(1) Harbor | Velvet");
   });
 });

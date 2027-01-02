@@ -4,7 +4,7 @@ import { useHeroStyle } from "./heroColors";
 import { elsewhere, peopleHere, personLine, sentence, type Member } from "./panelWords";
 import { useIntent } from "./intent/useIntent";
 import type { Fresh } from "./useFreshPeople";
-import { isWriting, partyByPlace } from "./together/togetherWords";
+import { isWriting, partyByPlace, playedByOther, type OwnHeroes } from "./together/togetherWords";
 
 /** The word "Hostile" says it too. */
 export const HOSTILE = { "--hero": "var(--bad)" } as CSSProperties;
@@ -100,24 +100,25 @@ export function HereNow({
 function PartyMember({
   member,
   view,
+  mine,
   onSay,
   onPicked,
 }: {
   member: Member;
   view: TableView;
+  mine: OwnHeroes;
   onSay: (words: string) => void;
   onPicked?: () => void;
 }) {
   const intent = useIntent();
   const style = useHeroStyle(member.actorId);
   const away = elsewhere(member, view);
-  const me = view.party.find((entry) => entry.you)?.playedBy;
   const doing = member.acting
     ? "Acting now"
-    : isWriting(member, view)
+    : isWriting(member, view, mine)
       ? "Writing…"
       : (member.companion?.principles[0] ??
-        (member.you ? "You" : member.playedBy && member.playedBy !== me ? `Played by ${member.playedBy}` : null));
+        (member.you ? "You" : playedByOther(member, view, mine) ? `Played by ${member.playedBy}` : null));
   const { health } = member;
   const healthWords = health && `Health ${health.current} of ${health.max}`;
   // Somebody elsewhere cannot be spoken to from here: pressing them says where they are.
@@ -161,15 +162,24 @@ function PartyMember({
   );
 }
 
-export function Party({ view, onPicked }: { view: TableView; onPicked?: () => void }) {
+export function Party({
+  view,
+  onPicked,
+  mine = null,
+}: {
+  view: TableView;
+  onPicked?: () => void;
+  /** The heroes a player plays (see OwnHeroes); null for an owner or GM. */
+  mine?: OwnHeroes;
+}) {
   const [said, setSaid] = useState("");
   if (!view.party.length) return null;
   // Played together and split up: each place has its own short list, the viewer's first.
-  const groups = partyByPlace(view);
+  const groups = partyByPlace(view, mine);
   const list = (members: TableView["party"]) => (
     <ul>
       {members.map((member) => (
-        <PartyMember key={member.actorId} member={member} view={view} onSay={setSaid} onPicked={onPicked} />
+        <PartyMember key={member.actorId} member={member} view={view} mine={mine} onSay={setSaid} onPicked={onPicked} />
       ))}
     </ul>
   );

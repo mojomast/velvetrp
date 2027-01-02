@@ -39,7 +39,7 @@ describe("LegalActionTray utility actions", () => {
         onSubmit={vi.fn()}
       />,
     );
-    for (const label of ["Grapple", "Escape grapple", "Shove", "Stand up", "Help", "Hide", "Dash", "Disengage"]) {
+    for (const label of ["Grab", "Break free", "Shove", "Stand up", "Help", "Hide", "Dash", "Back away"]) {
       expect(screen.getByRole("button", { name: label })).toBeTruthy();
     }
   });
@@ -60,7 +60,7 @@ describe("LegalActionTray utility actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run toward Goblin" }));
     expect(screen.getByText(/Too far away to strike this turn/u)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ legalActionId: "dash:enemy" }), []);
   });
 
@@ -76,7 +76,7 @@ describe("LegalActionTray utility actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stand up" }));
     fireEvent.click(screen.getByRole("radio"));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ kind: "stand-up" }), ["actor"]);
   });
 
@@ -89,11 +89,11 @@ describe("LegalActionTray utility actions", () => {
         onSubmit={onSubmit}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Grapple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Grab" }));
     expect((screen.getByRole("button", { name: "Review action" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("radio"));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ kind: "grapple" }), ["enemy"]);
   });
 
@@ -102,7 +102,7 @@ describe("LegalActionTray utility actions", () => {
     render(<LegalActionTray legalActions={[action("hide")]} onSubmit={onSubmit} />);
     fireEvent.click(screen.getByRole("button", { name: "Hide" }));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ kind: "hide" }), []);
   });
 });

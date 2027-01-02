@@ -31,19 +31,19 @@ describe("TacticalMapCanvas", () => {
 
   it("provides a semantic text equivalent containing projection data only", () => {
     render(<TacticalMapCanvas projection={projection} />);
-    fireEvent.click(screen.getByText("Accessible cells and tokens"));
-    expect(screen.getByRole("table", { name: "Tactical map text equivalent" })).toBeTruthy();
+    fireEvent.click(screen.getByText("List of squares"));
+    expect(screen.getByRole("table", { name: "Map of this place as a list" })).toBeTruthy();
     expect(screen.getByText("Visible Hero")).toBeTruthy();
     expect(screen.queryByText(/hidden|secret/i)).toBeNull();
-    expect(screen.getByText(/five feet per cell/i)).toBeTruthy();
+    expect(screen.getByText(/Each square is five feet/i)).toBeTruthy();
   });
 
   it("supports keyboard and text-table selection without inventing actions", () => {
     const selection = vi.fn();
     const view = vi.fn();
     render(<TacticalMapCanvas projection={projection} onSelectionChange={selection} onViewChange={view} />);
-    fireEvent.click(screen.getByText("Accessible cells and tokens"));
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    fireEvent.click(screen.getByText("List of squares"));
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     expect(selection).toHaveBeenCalledWith({ x: 1, y: 0 }, null);
@@ -65,9 +65,9 @@ describe("TacticalMapCanvas", () => {
     expect((80 - zoomed.pan.y) / zoomed.zoom).toBeCloseTo(80);
     fireEvent.click(screen.getByRole("button", { name: "Fit map" }));
     expect(onViewChange.mock.calls.at(-1)![0]).toMatchObject({ zoom: 4, pan: { x: 160, y: 100 } });
-    fireEvent.click(screen.getByRole("button", { name: "Center controlled token" }));
+    fireEvent.click(screen.getByRole("button", { name: "Center on my hero" }));
     expect(onViewChange.mock.calls.at(-1)![0].pan).toEqual({ x: 240, y: 100 });
-    fireEvent.click(screen.getByText("Camera controls and movement help"));
+    fireEvent.click(screen.getByText("Moving around the map"));
     fireEvent.click(screen.getByRole("button", { name: "Pan right" }));
     expect(onViewChange.mock.calls.at(-1)![0].pan.x).toBe(160);
     expect(canvas.classList.contains("tactical-map-canvas")).toBe(true);
@@ -75,18 +75,16 @@ describe("TacticalMapCanvas", () => {
 
   it("does not invent details for an unprojected cell", () => {
     render(<TacticalMapCanvas projection={projection} />);
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
-    expect(screen.getByLabelText("Selected cell details").textContent).toBe(
-      "No projected cell details are available for this selection.",
-    );
+    expect(screen.getByLabelText("Selected cell details").textContent).toBe("Nothing is known about that square.");
   });
 
   it("keeps secondary controls collapsed and below the primary canvas", () => {
     const { container } = render(<TacticalMapCanvas projection={projection} />);
     const canvas = container.querySelector("canvas")!;
-    const help = screen.getByText("Camera controls and movement help").closest("details")!;
+    const help = screen.getByText("Moving around the map").closest("details")!;
     expect(help.open).toBe(false);
     expect(canvas.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pan left", hidden: true }).closest("details")).toBe(help);

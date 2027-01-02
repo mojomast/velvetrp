@@ -1,12 +1,41 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, ApiInputError } from "../api";
+import { ApiError, ApiInputError, getCampaignPlayBootstrap } from "../api";
 import { redeemInvite } from "../togetherApi";
-import { isJoinRoute, parseJoinLink, roomAddressFor, type JoinLink } from "./JoinLink";
+import { isJoinRoute, madeInviteHere, parseJoinLink, roomAddressFor, type JoinLink } from "./JoinLink";
 import "./join.css";
 
 const NAME_LIMIT = 40;
 
 type Redeem = (token: string, name?: string) => Promise<unknown>;
+
+/** The part this browser already has in the game the link is for, or null when it has none or nobody can tell. */
+export type PartHere = (campaignId: string, sessionId: string) => Promise<string | null>;
+
+/** How long the join page waits to learn whether this browser is already in the game, before it lets them join. */
+export const PART_CHECK_MS = 4_000;
+
+/**
+ * Reads the room as whoever this browser is signed in as now, and changes nothing. A browser that is in no game, or an
+ * answer that never comes, reads as null. Without remote sign-in, every browser with no session reads as the owner, a
+ * friend's too; so "owner" counts only in a browser that made an invite to this game.
+ */
+export const partHere: PartHere = async (campaignId, sessionId) => {
+  try {
+    const { role } = (await getCampaignPlayBootstrap(campaignId, sessionId)).principal;
+    return role === "owner" && !madeInviteHere(campaignId) ? null : role;
+  } catch {
+    return null;
+  }
+};
+
+/** What happens to this browser if it joins with the link anyway, for the part it already has. */
+export function alreadyHereWords(role: string): string {
+  if (role === "owner" || role === "gm")
+    return "This browser already runs this game. If you join with this link here, this browser becomes the new player and stops running the game. To invite a friend, send the link to them instead.";
+  if (role === "player")
+    return "This browser already plays in this game. Joining again here makes a new player and leaves your hero behind.";
+  return "This browser is already in this game. Joining again here makes it a new player.";
+}
 
 /** What went wrong with an invite, in words for the friend who opened it. */
 export function joinProblemWords(error: unknown): string {
@@ -31,20 +60,45 @@ export interface JoinPageProps {
   /** The invite read from the address, or null when the address was a broken one. */
   link: JoinLink | null;
   onJoined: (link: JoinLink) => void;
+  /** Back to the game this browser already has, without using the invite up. Defaults to onJoined. */
+  onBack?: (link: JoinLink) => void;
   redeem?: Redeem;
+  /** See partHere. */
+  part?: PartHere;
 }
 
 /**
  * The page an invite link opens. It takes the token off the address bar straight away, asks the friend for a name, uses
  * the invite up and then takes them to the room they were invited to.
  */
-export function JoinPage({ link, onJoined, redeem = redeemInvite }: JoinPageProps) {
+export function JoinPage({ link, onJoined, onBack = onJoined, redeem = redeemInvite, part = partHere }: JoinPageProps) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ words: string; retry: boolean } | null>(
     link ? null : { words: BROKEN, retry: false },
   );
   const inputRef = useRef<HTMLInputElement>(null);
+  /** The part this browser already has here, once known; cleared when they choose to join anyway. */
+  const [already, setAlready] = useState<string | null>(null);
+  const joinAnyway = useRef(false);
+  // Asked once, before anything is used up: the owner opening their own link must not quietly become the new player.
+  const [check] = useState<Promise<string | null>>(() =>
+    link
+      ? Promise.race([
+          part(link.campaignId, link.sessionId).catch(() => null),
+          new Promise<null>((done) => setTimeout(() => done(null), PART_CHECK_MS)),
+        ])
+      : Promise.resolve(null),
+  );
+  useEffect(() => {
+    let alive = true;
+    void check.then((role) => {
+      if (alive && role && !joinAnyway.current) setAlready(role);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [check]);
 
   useEffect(() => {
     // The token is kept in memory from here on; history, tabs and shared screens never show it again.
@@ -62,6 +116,12 @@ export function JoinPage({ link, onJoined, redeem = redeemInvite }: JoinPageProp
     if (!link || busy || !called) return;
     setBusy(true);
     setProblem(null);
+    const role = await check;
+    if (role && !joinAnyway.current) {
+      setAlready(role);
+      setBusy(false);
+      return;
+    }
     try {
       await redeem(link.token, called);
       try {
@@ -76,13 +136,42 @@ export function JoinPage({ link, onJoined, redeem = redeemInvite }: JoinPageProp
     }
   }
 
+  function goBack() {
+    if (!link) return;
+    try {
+      window.history.replaceState(null, "", roomAddressFor(window.location.pathname, link));
+    } catch {
+      /* the game still opens */
+    }
+    onBack(link);
+  }
+
   const usable = link !== null && (problem === null || problem.retry);
   return (
     <main className="join-page">
       <section className="join-card" aria-labelledby="join-heading">
         <p className="join-kicker">Velvet</p>
         <h1 id="join-heading">You’re invited to a game</h1>
-        {usable ? (
+        {link && already ? (
+          <div className="join-already">
+            <p role="alert">{alreadyHereWords(already)}</p>
+            <div className="join-choices">
+              <button type="button" className="primary" onClick={goBack}>
+                Go back to the game
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  joinAnyway.current = true;
+                  setAlready(null);
+                  requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+              >
+                Join anyway
+              </button>
+            </div>
+          </div>
+        ) : usable ? (
           <form onSubmit={(event) => void join(event)}>
             <label htmlFor="join-name">What should the others call you?</label>
             <input
@@ -112,11 +201,11 @@ export function JoinPage({ link, onJoined, redeem = redeemInvite }: JoinPageProp
  * Shows the join page instead of the app while the address is an invite link. Once the invite is used the app starts,
  * signed in, at the room. The app itself only starts then, so it never reads anything as the wrong person.
  */
-export function JoinGate({ children, redeem }: { children: ReactNode; redeem?: Redeem }) {
+export function JoinGate({ children, redeem, part }: { children: ReactNode; redeem?: Redeem; part?: PartHere }) {
   const [invite] = useState(() =>
     isJoinRoute(window.location.hash) ? { link: parseJoinLink(window.location.hash) } : null,
   );
   const [joined, setJoined] = useState(false);
   if (!invite || joined) return <>{children}</>;
-  return <JoinPage link={invite.link} redeem={redeem} onJoined={() => setJoined(true)} />;
+  return <JoinPage link={invite.link} redeem={redeem} part={part} onJoined={() => setJoined(true)} />;
 }

@@ -243,7 +243,7 @@ function api(overrides: Partial<CombatTrackerApi> = {}): CombatTrackerApi {
     ...overrides,
   };
 }
-const combatReady = () => screen.findByRole("button", { name: /Inspect Ally 1/ });
+const combatReady = () => screen.findByRole("button", { name: /Look at Ally 1/ });
 
 describe("M3.5 server-authoritative combat controls", () => {
   beforeEach(() => {
@@ -280,7 +280,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     await combatReady();
     expect(screen.queryByRole("main")).toBeNull();
-    expect(screen.getByRole("heading", { name: "Combat tracker", level: 2 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "The fight", level: 2 })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Encounter lifecycle" })).toBeNull();
     expect(tacticalRender).not.toHaveBeenCalled();
     // onStateChange fires from an effect after the combat state commits, which can land after the first button renders.
@@ -288,7 +288,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     await waitFor(() => expect(changed).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "End turn" }));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     await waitFor(() => expect(client.resolveAction).toHaveBeenCalledOnce());
     expect(locked).toHaveBeenCalledWith(true);
   });
@@ -427,8 +427,8 @@ describe("M3.5 server-authoritative combat controls", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(1);
     fireEvent.click(screen.getByRole("radio", { name: "Enemy beta" }));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    expect(screen.getByText("Not supplied by this legal-action response")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    expect(screen.getByText("Not given")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     expect(submit).toHaveBeenCalledWith(combat.legalActions[0], ["combatant-two"]);
   });
 
@@ -444,7 +444,7 @@ describe("M3.5 server-authoritative combat controls", () => {
       />,
     );
     const button = screen.getByRole("button", { name: /Use tonic on actor-one/ });
-    expect(screen.getByText(/Quantity 1 · Cost: action/)).toBeTruthy();
+    expect(screen.getByText(/Uses one. Takes your action/)).toBeTruthy();
     fireEvent.click(button);
     expect(use).toHaveBeenCalledWith(consumable);
   });
@@ -458,15 +458,15 @@ describe("M3.5 server-authoritative combat controls", () => {
         onSubmit={submit}
       />,
     );
-    const deathSave = screen.getByRole("button", { name: "Make death save" });
+    const deathSave = screen.getByRole("button", { name: "Fight to stay alive" });
     deathSave.focus();
     expect(document.activeElement).toBe(deathSave);
     fireEvent.click(deathSave);
-    expect(screen.getByText(/No roll is made in the client/)).toBeTruthy();
+    expect(screen.getByText(/The game rolls for you/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     expect(submit).toHaveBeenCalledWith(survivalActions[0], []);
-    fireEvent.click(screen.getByRole("button", { name: "Stabilize" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tend" }));
     expect(screen.getByRole("radio", { name: "Ally 1" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Review action" }).hasAttribute("disabled")).toBe(true);
   });
@@ -477,7 +477,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     const list = screen.getByRole("list", { name: "Combat turn order" });
     expect(list.tagName).toBe("OL");
-    const buttons = screen.getAllByRole("button", { name: /Inspect/ });
+    const buttons = screen.getAllByRole("button", { name: /Look at/ });
     expect(buttons).toHaveLength(2);
     buttons[0]!.focus();
     expect(document.activeElement).toBe(buttons[0]);
@@ -504,10 +504,10 @@ describe("M3.5 server-authoritative combat controls", () => {
   it.each([1280, 390])("renders explicit unclaimed and claimed reward state at %ipx", (width) => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
     render(<CombatRewards rewards={[reward, claimedReward]} claimableActorId="actor-one" onClaim={() => undefined} />);
-    expect(screen.getByText("Unclaimed")).toBeTruthy();
-    expect(screen.getByText("Claimed")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Claim reward" })).toBeTruthy();
-    expect(screen.getByText("Explicit settlement")).toBeTruthy();
+    expect(screen.getByText("Waiting")).toBeTruthy();
+    expect(screen.getByText("Taken")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take reward" })).toBeTruthy();
+    expect(screen.getByText("Yours once you take them")).toBeTruthy();
   });
 
   it("submits only a server-planned self power with the contract's empty target request", () => {
@@ -537,11 +537,11 @@ describe("M3.5 server-authoritative combat controls", () => {
         onUse={use}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Choose server-planned power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose this power" }));
     expect(screen.queryByRole("radio")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Review power command" }));
-    expect(screen.getByText("None (server resolves self)")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Execute once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Look it over" }));
+    expect(screen.getByText("Yourself")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use it" }));
     expect(use).toHaveBeenCalledWith(expect.objectContaining({ targeting: "self" }), []);
   });
 
@@ -604,20 +604,20 @@ describe("M3.5 server-authoritative combat controls", () => {
       receipt: { idempotencyKey: "power-key", revisionBefore: 2, revisionAfter: 3, occurredAt: at },
     };
     render(<PowerLibraryPanel powers={powers} onUse={use} result={result} />);
-    const choose = screen.getByRole("button", { name: "Choose server-planned power" });
+    const choose = screen.getByRole("button", { name: "Choose this power" });
     choose.focus();
     expect(document.activeElement).toBe(choose);
     fireEvent.click(choose);
     const checks = screen.getAllByRole("checkbox");
     checks.slice(0, 32).forEach((check) => fireEvent.click(check));
     expect((checks[32] as HTMLInputElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Review power command" }));
-    fireEvent.click(screen.getByRole("button", { name: "Execute once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Look it over" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use it" }));
     expect(use.mock.calls[0]?.[1]).toHaveLength(32);
     expect(screen.getByText("power-key")).toBeTruthy();
     expect(screen.getByText(/roll 1d4 = 3/)).toBeTruthy();
     expect(screen.getByText(/health 10 → 7/)).toBeTruthy();
-    expect(screen.getByRole("list", { name: "Returned actor states" }).textContent).toContain("health 7/10");
+    expect(screen.getByRole("list", { name: "Heroes now" }).textContent).toContain("health 7/10");
   });
 
   it("loads state and paginated log on reconnect without posting an action", async () => {
@@ -647,12 +647,12 @@ describe("M3.5 server-authoritative combat controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attack" }));
     fireEvent.click(screen.getByRole("radio"));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
-    await screen.findByText(/outcome is uncertain or stale/i);
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    await screen.findByText(/not clear whether your move went through/i);
     expect(service.resolveAction).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("velvet.combat-action.v2:campaign:combat-one")).toContain('"phase":"ambiguous"');
-    fireEvent.click(screen.getByRole("button", { name: "Refresh authoritative state & log" }));
-    await waitFor(() => expect(screen.queryByText(/Action outcome unresolved/)).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Check on my move" }));
+    await waitFor(() => expect(screen.queryByText(/Not sure your move went through/)).toBeNull());
     expect(service.resolveAction).toHaveBeenCalledTimes(1);
   });
 
@@ -668,11 +668,11 @@ describe("M3.5 server-authoritative combat controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attack" }));
     fireEvent.click(screen.getByRole("radio"));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
-    await screen.findByText(/outcome is uncertain or stale/i);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh authoritative state & log" }));
-    await screen.findByText(/No exact authorized command result/i);
-    expect(screen.getByText(/Action outcome unresolved/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    await screen.findByText(/not clear whether your move went through/i);
+    fireEvent.click(screen.getByRole("button", { name: "Check on my move" }));
+    await screen.findByText(/still not clear whether your move went through/i);
+    expect(screen.getByText(/Not sure your move went through/)).toBeTruthy();
     expect(service.resolveAction).toHaveBeenCalledTimes(1);
   });
 
@@ -701,17 +701,17 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText("Make death save");
-    fireEvent.click(screen.getByRole("button", { name: "Make death save" }));
+    await screen.findByText("Fight to stay alive");
+    fireEvent.click(screen.getByRole("button", { name: "Fight to stay alive" }));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
-    await screen.findByText(/outcome is uncertain or stale/i);
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    await screen.findByText(/not clear whether your move went through/i);
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(resolve.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({ legalActionId: "legal-save", targetIds: [], choices: [] }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Refresh authoritative state & log" }));
-    await waitFor(() => expect(screen.queryByText(/Action outcome unresolved/)).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Check on my move" }));
+    await waitFor(() => expect(screen.queryByText(/Not sure your move went through/)).toBeNull());
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 
@@ -725,7 +725,7 @@ describe("M3.5 server-authoritative combat controls", () => {
         onBack={() => undefined}
       />,
     );
-    await screen.findByRole("heading", { name: "Connect a combat" });
+    await screen.findByRole("heading", { name: "Choose a fight" });
     expect(service.getCombat).not.toHaveBeenCalled();
     expect(screen.getByRole("combobox", { name: "Campaign encounter" })).toBeTruthy();
   });
@@ -743,10 +743,10 @@ describe("M3.5 server-authoritative combat controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attack" }));
     fireEvent.click(screen.getByRole("radio"));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
-    expect(await screen.findByRole("heading", { name: "Confirmed action receipt" })).toBeTruthy();
-    await screen.findByText(/refresh was partial/i);
-    expect(screen.getByText(/Confirmed action awaiting complete refresh/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    expect(await screen.findByRole("heading", { name: "What happened" })).toBeTruthy();
+    await screen.findByText(/the fight is not fully up to date/i);
+    expect(screen.getByText(/Your move went through. The fight is catching up/)).toBeTruthy();
     expect(localStorage.getItem("velvet.combat-action.v2:campaign:combat-one")).toContain('"phase":"confirmed"');
   });
 
@@ -763,7 +763,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Attack" }));
     fireEvent.click(screen.getByRole("radio"));
     fireEvent.click(screen.getByRole("button", { name: "Review action" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit once" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     unmount();
     resolve(response);
     await pending;
@@ -828,8 +828,8 @@ describe("M3.5 server-authoritative combat controls", () => {
       />,
     );
     expect(await screen.findByRole("button", { name: "Resolve enemy turn" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Make death save" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Stabilize" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Fight to stay alive" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Tend" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("locks an unknown consumable delivery, never replays POST, and reconciles only through exact result GET", async () => {
@@ -888,11 +888,11 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     await combatReady();
     fireEvent.click(screen.getByRole("button", { name: /Use tonic on Ally 1/ }));
-    await screen.findByText(/outcome is ambiguous/i);
+    await screen.findByText(/not clear whether the item was used/i);
     expect(use).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("velvet.combat-consumable.v1:campaign:combat-one")).toContain('"phase":"ambiguous"');
-    fireEvent.click(screen.getByRole("button", { name: "Read exact result & refresh" }));
-    await waitFor(() => expect(screen.queryByText(/Consumable outcome unresolved/)).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Check on the item" }));
+    await waitFor(() => expect(screen.queryByText(/Not sure the item was used/)).toBeNull());
     expect(read).toHaveBeenCalledTimes(1);
     expect(use).toHaveBeenCalledTimes(1);
   });
@@ -908,10 +908,10 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     await combatReady();
     fireEvent.click(screen.getByRole("button", { name: /Use tonic on Ally 1/ }));
-    await screen.findByText(/outcome is ambiguous/i);
-    fireEvent.click(screen.getByRole("button", { name: "Read exact result & refresh" }));
-    await screen.findByText(/persistent lock remains/i);
-    expect(screen.getByText(/Consumable outcome unresolved/)).toBeTruthy();
+    await screen.findByText(/not clear whether the item was used/i);
+    fireEvent.click(screen.getByRole("button", { name: "Check on the item" }));
+    await screen.findByText(/still not clear whether the item was used/i);
+    expect(screen.getByText(/Not sure the item was used/)).toBeTruthy();
     expect(service.useConsumable).toHaveBeenCalledTimes(1);
   });
 
@@ -925,7 +925,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     await combatReady();
     fireEvent.click(screen.getByRole("button", { name: /Use tonic on Ally 1/ }));
-    await screen.findByText(/durable safety lock could not be stored/i);
+    await screen.findByText(/could not save a safety note/i);
     expect(service.useConsumable).not.toHaveBeenCalled();
     expect(localStorage.getItem("velvet.combat-consumable.v1:campaign:combat-one")).toBeNull();
     storage.mockRestore();
@@ -978,7 +978,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     await combatReady();
     fireEvent.click(screen.getByRole("button", { name: /Use tonic on Ally 1/ }));
-    await screen.findByText(/refresh is partial/i);
+    await screen.findByText(/not fully up to date/i);
     expect(screen.queryByRole("button", { name: /Use tonic on Ally 1/ })).toBeNull();
   });
 
@@ -991,10 +991,10 @@ describe("M3.5 server-authoritative combat controls", () => {
     );
     await combatReady();
     fireEvent.click(screen.getByRole("button", { name: /Use tonic on Ally 1/ }));
-    await screen.findByText(/rejected before commitment/i);
+    await screen.findByText(/could not be used. Nothing changed/i);
     await waitFor(() => expect(actions.mock.calls.length).toBeGreaterThan(1));
     expect(localStorage.getItem("velvet.combat-consumable.v1:campaign:combat-one")).toBeNull();
-    expect(screen.queryByText(/Consumable outcome unresolved/)).toBeNull();
+    expect(screen.queryByText(/Not sure the item was used/)).toBeNull();
     expect(use).toHaveBeenCalledTimes(1);
   });
 
@@ -1022,10 +1022,10 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText("Unclaimed");
-    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }));
-    await screen.findByText(/authoritative rewards and recipient wallet refreshed/i);
-    expect(screen.getByText("Claimed")).toBeTruthy();
+    await screen.findByText("Waiting");
+    fireEvent.click(screen.getByRole("button", { name: "Take reward" }));
+    await screen.findByText(/The reward is yours, and your purse is up to date/i);
+    expect(screen.getByText("Taken")).toBeTruthy();
     expect(claim).toHaveBeenCalledTimes(1);
     expect(claim.mock.calls[0]?.slice(0, 3)).toEqual(["combat-one", "bundle-one", "actor-one"]);
     expect(wallet.mock.calls.length).toBeGreaterThan(1);
@@ -1047,13 +1047,13 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText("Unclaimed");
-    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }));
-    await screen.findByText(/delivery is ambiguous/i);
+    await screen.findByText("Waiting");
+    fireEvent.click(screen.getByRole("button", { name: "Take reward" }));
+    await screen.findByText(/not clear whether you got the reward/i);
     expect(localStorage.getItem("velvet.combat-reward-claim.v1:campaign:combat-one")).toContain('"phase":"ambiguous"');
-    fireEvent.click(screen.getByRole("button", { name: /Read exact claim result/ }));
-    await screen.findByText(/Claim settlement confirmed by authoritative reward state/i);
-    expect(screen.getByText("Claimed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Check on the reward/ }));
+    await screen.findByText(/The reward is yours/i);
+    expect(screen.getByText("Taken")).toBeTruthy();
     expect(claim).toHaveBeenCalledTimes(1);
   });
 
@@ -1093,12 +1093,12 @@ describe("M3.5 server-authoritative combat controls", () => {
         onBack={() => undefined}
       />,
     );
-    await screen.findByText("Unclaimed");
-    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }));
-    await screen.findByText(/delivery is ambiguous/i);
-    fireEvent.click(screen.getByRole("button", { name: /Read exact claim result/ }));
-    await screen.findByText(/Exact claim result confirmed; authoritative rewards and recipient wallet refreshed/i);
-    expect(screen.getByText("Claimed")).toBeTruthy();
+    await screen.findByText("Waiting");
+    fireEvent.click(screen.getByRole("button", { name: "Take reward" }));
+    await screen.findByText(/not clear whether you got the reward/i);
+    fireEvent.click(screen.getByRole("button", { name: /Check on the reward/ }));
+    await screen.findByText(/The reward is yours, and your purse is up to date/i);
+    expect(screen.getByText("Taken")).toBeTruthy();
     expect(localStorage.getItem("velvet.combat-reward-claim.v1:campaign:combat-one")).toBeNull();
     expect(exact).toHaveBeenCalledTimes(1);
     expect(claim).toHaveBeenCalledTimes(1);
@@ -1113,12 +1113,12 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText("Unclaimed");
-    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }));
-    await screen.findByText(/rejected before settlement/i);
+    await screen.findByText("Waiting");
+    fireEvent.click(screen.getByRole("button", { name: "Take reward" }));
+    await screen.findByText(/reward could not be taken/i);
     expect(claim).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("velvet.combat-reward-claim.v1:campaign:combat-one")).toBeNull();
-    expect(screen.getByText("Unclaimed")).toBeTruthy();
+    expect(screen.getByText("Waiting")).toBeTruthy();
   });
 
   it("shows a conflicting authoritative settlement and never retries the stale claim", async () => {
@@ -1137,10 +1137,10 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText("Unclaimed");
-    fireEvent.click(screen.getByRole("button", { name: "Claim reward" }));
-    await screen.findByText(/Bundle settlement conflict confirmed/i);
-    expect(screen.getByText("Claimed")).toBeTruthy();
+    await screen.findByText("Waiting");
+    fireEvent.click(screen.getByRole("button", { name: "Take reward" }));
+    await screen.findByText(/Someone already took that reward/i);
+    expect(screen.getByText("Taken")).toBeTruthy();
     expect(claim).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("velvet.combat-reward-claim.v1:campaign:combat-one")).toBeNull();
   });
@@ -1151,8 +1151,8 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText(/No reward bundles are visible to this recipient/i);
-    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull();
+    await screen.findByText(/There are no rewards for you here/i);
+    expect(screen.queryByRole("button", { name: "Take reward" })).toBeNull();
     expect(claim).not.toHaveBeenCalled();
   });
 
@@ -1163,10 +1163,10 @@ describe("M3.5 server-authoritative combat controls", () => {
     render(
       <CombatTrackerPage api={service} campaignId="campaign" initialCombatId="combat-one" onBack={() => undefined} />,
     );
-    await screen.findByText("Claimed");
-    fireEvent.click(screen.getByRole("button", { name: "Retry log" }));
-    await screen.findByText(/Existing claimed state is preserved/i);
-    expect(screen.getByText("Claimed")).toBeTruthy();
+    await screen.findByText("Taken");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText(/rewards could not be loaded again/i);
+    expect(screen.getByText("Taken")).toBeTruthy();
   });
 
   it("gives a player only server legal actions for their own current combatant", async () => {
@@ -1236,10 +1236,10 @@ describe("M3.5 server-authoritative combat controls", () => {
       />,
     );
     await combatReady();
-    expect(screen.getByRole("heading", { name: "Combat rewards" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Combat log" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Rewards" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Move by move" })).toBeTruthy();
     expect(document.querySelector(".legal-action-tray")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Claim reward" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Take reward" })).toBeNull();
     expect(screen.queryByLabelText("Wired tactical map")).toBeNull();
     expect(service.getConsumableActions).not.toHaveBeenCalled();
     expect(service.getCombatPowerActions).not.toHaveBeenCalled();
@@ -1317,7 +1317,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     await combatReady();
     expect(screen.queryByRole("combobox", { name: "Campaign encounter" })).toBeNull();
     expect(screen.queryByLabelText(/Actor ID for powers/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Return to room/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Back to the story/ }));
     expect(room).toHaveBeenCalledTimes(1);
     view.rerender(
       <CombatTrackerPage
@@ -1359,7 +1359,7 @@ describe("M3.5 server-authoritative combat controls", () => {
     await combatReady();
     fireEvent.click(screen.getByRole("button", { name: "Use Arc bolt on Enemy 2" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm power" }));
-    await screen.findByText(/Combat power outcome is uncertain/i);
+    await screen.findByText(/not clear whether the power was used/i);
     expect(use).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("velvet.combat-power.v1:campaign:combat-one")).toContain('"phase":"ambiguous"');
     first.unmount();
@@ -1374,10 +1374,10 @@ describe("M3.5 server-authoritative combat controls", () => {
         onBack={() => undefined}
       />,
     );
-    await screen.findByText(/Combat power outcome unresolved/i);
+    await screen.findByText(/Not sure the power was used/i);
     expect(use).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: /Read exact combat-power result/ }));
-    await screen.findByText(/Exact combat-power result confirmed/i);
+    fireEvent.click(screen.getByRole("button", { name: /Check on the power/ }));
+    await screen.findByText(/The power was used/i);
     expect(exact).toHaveBeenCalledTimes(1);
     expect(use).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("velvet.combat-power.v1:campaign:combat-one")).toBeNull();

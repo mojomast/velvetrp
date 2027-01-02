@@ -38,35 +38,34 @@ const actionLabel = (kind: SupportedKind) =>
     attack: "Attack",
     flee: "Flee",
     "end-turn": "End turn",
-    stabilize: "Stabilize",
-    "death-save": "Make death save",
-    grapple: "Grapple",
-    "escape-grapple": "Escape grapple",
+    stabilize: "Tend",
+    "death-save": "Fight to stay alive",
+    grapple: "Grab",
+    "escape-grapple": "Break free",
     shove: "Shove",
     "stand-up": "Stand up",
     dash: "Dash",
-    disengage: "Disengage",
+    disengage: "Back away",
     help: "Help",
     hide: "Hide",
-    ready: "Ready",
+    ready: "Wait and react",
   })[kind];
 const actionExplanation = (kind: SupportedKind) =>
   ({
-    attack: "The server resolves the attack and its outcome.",
-    flee: "The server decides whether leaving combat succeeds.",
-    "end-turn": "Ends this turn without a client-side outcome.",
-    stabilize: "Choose one unconscious ally from the server's allowlist. The server determines the stable outcome.",
-    "death-save": "The server rolls and records this death save. No roll is made in the client.",
-    grapple: "Contest Strength (Athletics) against the target. On success the server applies grappled.",
-    "escape-grapple": "Contest your Athletics or Acrobatics against the grappler to end grappled.",
-    shove: "Contest Strength (Athletics) to knock the target prone on success.",
-    "stand-up": "Spends half your speed to end the prone condition without using your action.",
-    dash: "Adds one speed of movement to this turn's allowance.",
-    disengage: "Prevents opportunity attacks as you leave reach this turn.",
-    help: "Grants an ally advantage on its next attack until the start of your next turn.",
-    hide: "The server rolls Dexterity (Stealth) against opposing passive Perception and may hide you.",
-    ready:
-      "Holds a bounded response until your next turn; it fires through the reaction window when its trigger matches.",
+    attack: "The game rolls to see whether you hit, and how hard.",
+    flee: "The game decides whether you get away.",
+    "end-turn": "Your turn ends, and the next one begins.",
+    stabilize: "Choose a fallen friend to keep alive.",
+    "death-save": "The game rolls for you. Three good rolls and you are out of danger.",
+    grapple: "Try to grab hold of them: your strength against theirs.",
+    "escape-grapple": "Try to break their hold: your strength or nimbleness against theirs.",
+    shove: "Try to push them to the ground: your strength against theirs.",
+    "stand-up": "Uses half your moving to get back on your feet. You can still act.",
+    dash: "Lets you move twice as far this turn.",
+    disengage: "Lets you step away without giving them a free hit.",
+    help: "Gives a friend a better chance on their next attack.",
+    hide: "The game rolls to see whether you stay unseen.",
+    ready: "Choose something to do later. It happens by itself when the moment comes, before your next turn.",
   })[kind];
 
 /**
@@ -131,16 +130,16 @@ export function LegalActionTray({
     <aside className="legal-action-tray" aria-labelledby="legal-actions-heading">
       <div className="legal-action-heading">
         <div>
-          <p className="eyebrow">AVAILABLE THIS TURN</p>
+          <p className="eyebrow">This turn</p>
           <h2 id="legal-actions-heading">Your actions</h2>
         </div>
-        {busy && <span role="status">Resolving…</span>}
+        {busy && <span role="status">Acting…</span>}
       </div>
       {actions.length === 0 && consumableActions.length === 0 && powerActions.length === 0 ? (
-        <p className="combat-empty">No supported legal actions were returned for this turn.</p>
+        <p className="combat-empty">There is nothing you can do this turn.</p>
       ) : (
         <>
-          <div className="legal-action-buttons" role="group" aria-label="Choose a server-returned legal action">
+          <div className="legal-action-buttons" role="group" aria-label="Choose a move">
             {actions.map((action) => (
               <button
                 key={action.legalActionId}
@@ -156,7 +155,7 @@ export function LegalActionTray({
           </div>
           {consumableActions.length > 0 && (
             <section aria-labelledby="consumable-actions-heading">
-              <h3 id="consumable-actions-heading">Consumables</h3>
+              <h3 id="consumable-actions-heading">Items</h3>
               <div className="legal-action-buttons">
                 {consumableActions.map((action) => (
                   <button
@@ -170,15 +169,12 @@ export function LegalActionTray({
                   </button>
                 ))}
               </div>
-              <p className="combat-restriction">
-                Quantity 1 · Cost: {consumableActions[0]?.actionCost}. Each option has exactly one server-selected
-                target.
-              </p>
+              <p className="combat-restriction">Uses one. Takes your {consumableActions[0]?.actionCost}.</p>
             </section>
           )}
           {powerActions.length > 0 && (
             <section aria-labelledby="power-actions-heading">
-              <h3 id="power-actions-heading">Combat powers</h3>
+              <h3 id="power-actions-heading">Powers</h3>
               <div className="legal-action-buttons">
                 {powerActions.map((action) => (
                   <button
@@ -193,30 +189,30 @@ export function LegalActionTray({
                   </button>
                 ))}
               </div>
-              <p className="combat-restriction">Each power and target is an exact server-issued option.</p>
+              <p className="combat-restriction">These are the powers you can use now, and who on.</p>
             </section>
           )}
           {reviewingPower && (
             <section className="action-review" aria-labelledby="power-review-heading">
-              <h3 id="power-review-heading">Review combat power</h3>
+              <h3 id="power-review-heading">Check the power</h3>
               <dl>
                 <div>
                   <dt>Power</dt>
                   <dd>{reviewingPower.powerName}</dd>
                 </div>
                 <div>
-                  <dt>Target</dt>
+                  <dt>Aimed at</dt>
                   <dd>
                     <bdi dir="auto">{powerTargetLabel(reviewingPower)}</bdi>
                   </dd>
                 </div>
                 <div>
                   <dt>Cost</dt>
-                  <dd>{reviewingPower.cost ?? "No resource cost reported"}</dd>
+                  <dd>{reviewingPower.cost ?? "Nothing"}</dd>
                 </div>
                 <div>
-                  <dt>Consequences</dt>
-                  <dd>The server resolves this power and records the exact outcome.</dd>
+                  <dt>What happens</dt>
+                  <dd>The game works out what the power does.</dd>
                 </div>
               </dl>
               <div className="button-row">
@@ -232,22 +228,16 @@ export function LegalActionTray({
                   Confirm power
                 </button>
                 <button type="button" className="ghost" disabled={busy} onClick={() => setReviewingPower(null)}>
-                  Change selection
+                  Choose again
                 </button>
               </div>
             </section>
           )}
           {selected && requiresTarget && (
             <fieldset className="legal-targets">
-              <legend>
-                {selected.kind === "stabilize"
-                  ? "Unconscious allies the server allows you to stabilize"
-                  : "Valid targets returned for this action"}
-              </legend>
+              <legend>{selected.kind === "stabilize" ? "Fallen friends you can tend" : "Who you can aim at"}</legend>
               {selected.targetIds.length === 0 ? (
-                <p className="combat-restriction">
-                  The server returned no valid targets, so this action cannot be submitted.
-                </p>
+                <p className="combat-restriction">There is nobody to aim this at right now.</p>
               ) : (
                 selected.targetIds.map((id) => (
                   <label key={id}>
@@ -262,7 +252,7 @@ export function LegalActionTray({
                       }}
                     />
                     <span>
-                      <bdi dir="auto">{combatantLabels.get(id) ?? "Combatant"}</bdi>
+                      <bdi dir="auto">{combatantLabels.get(id) ?? "Someone"}</bdi>
                     </span>
                   </label>
                 ))
@@ -272,7 +262,7 @@ export function LegalActionTray({
           {selected && <p className="combat-restriction">{explain(selected)}</p>}
           {selected && !requiresTarget && selected.targetIds.length > 0 && (
             <p className="combat-restriction" role="alert">
-              This server action has an unsupported target shape and cannot be submitted.
+              This move cannot be used from here.
             </p>
           )}
           {!reviewing && (
@@ -289,28 +279,22 @@ export function LegalActionTray({
           )}
           {reviewing && selected && (
             <section className="action-review" aria-labelledby="action-review-heading">
-              <h3 id="action-review-heading">Review this action</h3>
+              <h3 id="action-review-heading">Check your move</h3>
               <dl>
                 <div>
-                  <dt>Action kind</dt>
+                  <dt>Move</dt>
                   <dd>{labelOf(selected)}</dd>
                 </div>
                 <div>
-                  <dt>Target</dt>
-                  <dd>
-                    {targetId ? (
-                      <bdi dir="auto">{combatantLabels.get(targetId) ?? "Combatant"}</bdi>
-                    ) : (
-                      "No target required"
-                    )}
-                  </dd>
+                  <dt>Aimed at</dt>
+                  <dd>{targetId ? <bdi dir="auto">{combatantLabels.get(targetId) ?? "Someone"}</bdi> : "Nobody"}</dd>
                 </div>
                 <div>
                   <dt>Cost</dt>
-                  <dd>{selected.cost ?? "Not supplied by this legal-action response"}</dd>
+                  <dd>{selected.cost ?? "Not given"}</dd>
                 </div>
                 <div>
-                  <dt>Consequences</dt>
+                  <dt>What happens</dt>
                   <dd>{explain(selected)}</dd>
                 </div>
               </dl>
@@ -321,10 +305,10 @@ export function LegalActionTray({
                   disabled={disabled || busy || !validSelection}
                   onClick={() => onSubmit(selected, targetId ? [targetId] : [])}
                 >
-                  Submit once
+                  Do it
                 </button>
                 <button type="button" className="ghost" disabled={busy} onClick={() => setReviewing(false)}>
-                  Change selection
+                  Choose again
                 </button>
               </div>
             </section>

@@ -1123,9 +1123,9 @@ describe("CampaignPlayPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Campaign narration and actions" }));
     fireEvent.keyDown(window, { key: "?" });
     expect(screen.getByRole("dialog", { name: "Help" }).getAttribute("aria-modal")).toBe("true");
-    fireEvent.change(screen.getByLabelText("Search the field guide"), { target: { value: "orchestration" } });
-    expect(screen.getByRole("heading", { name: "What the adventure agents can and cannot do" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Dice at the table" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search the guide"), { target: { value: "invite" } });
+    expect(screen.getByRole("heading", { name: "Inviting a friend" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Rolling dice" })).toBeNull();
     expect(screen.getByRole("log")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() =>

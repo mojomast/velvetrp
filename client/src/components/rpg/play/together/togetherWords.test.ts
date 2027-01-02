@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { member, mira, tableOf } from "./testView";
-import { actedWords, partyByPlace, playingTogether, turnPlaceTag, viewerPlace, writingWords } from "./togetherWords";
+import {
+  actedWords,
+  ownHeroesFrom,
+  partyByPlace,
+  playedByOther,
+  playingTogether,
+  turnPlaceTag,
+  viewerPlace,
+  writingWords,
+} from "./togetherWords";
 
 describe("playing together words", () => {
   it("counts only a hero another person plays", () => {
@@ -10,6 +19,22 @@ describe("playing together words", () => {
     // The viewer's second hero is still the viewer's.
     expect(playingTogether(tableOf([member({ actorId: "bren", name: "Bren", playedBy: "Sam" })]))).toBe(false);
     expect(playingTogether(tableOf([mira()]))).toBe(true);
+  });
+
+  it("knows a player's own heroes by their ids, not by the name they play under", () => {
+    const mine = ownHeroesFrom(["wren", "bren"]);
+    // Another person who happens to share the viewer's name still plays with them.
+    const namesake = member({ actorId: "ash", name: "Ash", playedBy: "Sam" });
+    expect(playingTogether(tableOf([namesake]), mine)).toBe(true);
+    expect(playedByOther(namesake, tableOf([namesake]), mine)).toBe(true);
+    // The viewer's other hero is theirs, whatever name it shows.
+    const second = member({ actorId: "bren", name: "Bren", playedBy: "Samuel" });
+    expect(playingTogether(tableOf([second]), mine)).toBe(false);
+    expect(writingWords(tableOf([{ ...second, typing: true }]), mine)).toBeNull();
+    // The hero they play now, and one nobody plays, are never somebody else's.
+    const view = tableOf([member({ actorId: "free", name: "Free" })]);
+    expect(view.party.some((entry) => playedByOther(entry, view, ownHeroesFrom([])))).toBe(false);
+    expect(ownHeroesFrom(null)).toBeNull();
   });
 
   it("names who else is writing, never the viewer and never a hero who is already acting", () => {

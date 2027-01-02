@@ -10,6 +10,11 @@ it("shows quietly who else is writing, and nothing in a game alone", () => {
   expect(container.querySelector(".together-writing")).toBeNull();
   rerender(<TogetherLine view={tableOf([mira({ typing: true })])} announcement={null} />);
   expect(screen.getByText("Mira is writing…")).toBeTruthy();
+  // Mira is one of the viewer's own heroes.
+  rerender(
+    <TogetherLine view={tableOf([mira({ typing: true })])} announcement={null} mine={new Set(["wren", "mira"])} />,
+  );
+  expect(container.querySelector(".together-writing")).toBeNull();
 });
 
 it("says each alert anew in a polite live line", () => {

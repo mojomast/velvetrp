@@ -140,7 +140,7 @@ describe("TacticalMapPanel", () => {
       fireEvent.change(screen.getByLabelText("Layout"), { target: { value: kind } });
       fireEvent.click(screen.getByRole("checkbox"));
       fireEvent.click(screen.getByRole("button", { name: "Generate tactical map" }));
-      await screen.findByRole("group", { name: "Tactical map controls" });
+      await screen.findByRole("group", { name: "Map of this place controls" });
       expect(client.generateTacticalMap).toHaveBeenCalledExactlyOnceWith(
         "campaign",
         "session",
@@ -163,7 +163,7 @@ describe("TacticalMapPanel", () => {
     expect(screen.getByText("Review replacement map")).toBeTruthy();
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.focus(window);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
     await waitFor(() => expect(client.getTacticalMap).toHaveBeenCalledTimes(2));
     expect(client.generateTacticalMap).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("checkbox"));
@@ -186,9 +186,11 @@ describe("TacticalMapPanel", () => {
       fireEvent.click(screen.getByRole("checkbox"));
       fireEvent.click(screen.getByRole("button", { name: "Generate tactical map" }));
       await screen.findByText(
-        code === "RPG_TACTICAL_MAP_STALE" ? /Actor location revision is stale/ : /This map is not prepared/,
+        code === "RPG_TACTICAL_MAP_STALE"
+          ? /Actor location revision is stale/
+          : /This map shows a place your hero has left/,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
       const locked = await screen.findByRole("button", { name: "Generate tactical map" });
       expect((locked as HTMLButtonElement).disabled).toBe(true);
       expect(client.generateTacticalMap).toHaveBeenCalledTimes(1);
@@ -210,7 +212,7 @@ describe("TacticalMapPanel", () => {
         .mockResolvedValue({ ...snapshot, locationBinding: { locationId: "secret-old-location" } }),
     });
     const { container } = render(<TacticalMapPanel {...props} location={location} api={client} />);
-    await screen.findByText(/This map is not prepared/);
+    await screen.findByText(/This map shows a place your hero has left/);
     expect(container.querySelector("canvas")).toBeNull();
     expect(screen.queryByLabelText("Exact seed")).toBeNull();
     expect(screen.queryByLabelText("Layout")).toBeNull();
@@ -245,25 +247,25 @@ describe("TacticalMapPanel", () => {
         );
       const client = api({ getTacticalMap: get });
       const rendered = render(<TacticalMapPanel {...props} api={client} />);
-      const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+      const controls = await screen.findByRole("group", { name: "Map of this place controls" });
       const canvas = rendered.container.querySelector("canvas");
       fireEvent.keyDown(controls, { key: "ArrowRight" });
       fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-      fireEvent.click(screen.getByText("Camera controls and movement help"));
+      fireEvent.click(screen.getByText("Moving around the map"));
       fireEvent.click(screen.getByRole("button", { name: "Pan left" }));
       const camera = screen.getByLabelText("Map camera").textContent;
-      if (trigger === "button") fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+      if (trigger === "button") fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
       else if (trigger === "focus") fireEvent.focus(window);
       else rendered.rerender(<TacticalMapPanel {...props} api={client} refreshKey={1} />);
       expect(rendered.container.querySelector("canvas")).toBe(canvas);
       expect(screen.getByLabelText("Map camera").textContent).toBe(camera);
-      expect(screen.getByText(/Map cursor: 2, 1/)).toBeTruthy();
+      expect(screen.getByText(/On square 2, 1/)).toBeTruthy();
       fireEvent.keyDown(controls, { key: "Enter" });
       expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
       await act(async () => resolve({ ...snapshot, tokenRevision: 5 }));
       expect(rendered.container.querySelector("canvas")).toBe(canvas);
       expect(screen.getByLabelText("Map camera").textContent).toBe(camera);
-      expect(screen.getByText(/Map cursor: 2, 1/)).toBeTruthy();
+      expect(screen.getByText(/On square 2, 1/)).toBeTruthy();
       expect(client.moveTacticalMapToken).not.toHaveBeenCalled();
     },
   );
@@ -284,9 +286,9 @@ describe("TacticalMapPanel", () => {
           ),
       });
       const rendered = render(<TacticalMapPanel {...props} api={client} />);
-      await screen.findByRole("group", { name: "Tactical map controls" });
+      await screen.findByRole("group", { name: "Map of this place controls" });
       const canvas = rendered.container.querySelector("canvas");
-      fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
       const oldResolve = resolve;
       rendered.rerender(
         <TacticalMapPanel
@@ -338,7 +340,7 @@ describe("TacticalMapPanel", () => {
     );
     await reviewRoster();
     fireEvent.click(await screen.findByRole("button", { name: "Generate tactical map" }));
-    const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+    const controls = await screen.findByRole("group", { name: "Map of this place controls" });
     expect(client.generateTacticalMap).toHaveBeenCalledTimes(1);
     expect(client.generateTacticalMap).toHaveBeenCalledWith(
       "campaign",
@@ -356,7 +358,7 @@ describe("TacticalMapPanel", () => {
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Confirm move" }));
-    await screen.findByText(/Token moved/);
+    await screen.findByText(/Your hero moved/);
     expect(client.moveTacticalMapToken).toHaveBeenCalledWith(
       "campaign",
       "session",
@@ -374,8 +376,8 @@ describe("TacticalMapPanel", () => {
       getTacticalMap: vi.fn().mockResolvedValue({ ...snapshot, mode: "combat", encounterId: "old" }),
     });
     render(<TacticalMapPanel {...props} mode="combat" encounterId="new" combatantId="combatant" api={client} />);
-    await screen.findByText(/Tactical map encounter binding is stale/);
-    expect(screen.queryByRole("group", { name: "Tactical map controls" })).toBeNull();
+    await screen.findByText(/The map is out of step with the fight/);
+    expect(screen.queryByRole("group", { name: "Map of this place controls" })).toBeNull();
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
   });
   beforeEach(() => vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null));
@@ -388,12 +390,12 @@ describe("TacticalMapPanel", () => {
   it("requires a server preview before one explicit move and renders the text equivalent", async () => {
     const client = api();
     render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
-    fireEvent.click(screen.getByText("Accessible cells and tokens"));
-    expect(screen.getByRole("table", { name: "Tactical map text equivalent" })).toBeTruthy();
+    await screen.findByText(/60 feet left to move/);
+    fireEvent.click(screen.getByText("List of squares"));
+    expect(screen.getByRole("table", { name: "Map of this place as a list" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Confirm move" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
-    await screen.findByText(/Preview: 5 feet/);
+    await screen.findByText(/The way there is 5 feet/);
     expect(client.previewTacticalMapMove).toHaveBeenCalledWith("campaign", "session", "exploration", {
       actorId: "actor",
       destination: { x: 1, y: 0 },
@@ -401,7 +403,7 @@ describe("TacticalMapPanel", () => {
       expectedTokenRevision: 4,
     });
     fireEvent.click(screen.getByRole("button", { name: "Confirm move" }));
-    await screen.findByText(/Token moved/);
+    await screen.findByText(/Your hero moved/);
     expect(client.moveTacticalMapToken).toHaveBeenCalledTimes(1);
     expect(client.moveTacticalMapToken).toHaveBeenCalledWith(
       "campaign",
@@ -425,16 +427,16 @@ describe("TacticalMapPanel", () => {
         .mockResolvedValue({ ...snapshot, tokenRevision: 5 }),
     });
     const view = render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
+    await screen.findByText(/60 feet left to move/);
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm move" }));
-    expect(await screen.findByText("Token moved and exploration refreshed from the server.")).toBeTruthy();
+    expect(await screen.findByText("Your hero moved.")).toBeTruthy();
     const readsBeforePoll = vi.mocked(client.getTacticalMap).mock.calls.length;
     view.rerender(<TacticalMapPanel {...props} api={client} refreshKey={1} />);
     await waitFor(() => expect(vi.mocked(client.getTacticalMap).mock.calls.length).toBeGreaterThan(readsBeforePoll));
-    expect(screen.getByText("Token moved and exploration refreshed from the server.")).toBeTruthy();
-    expect(screen.queryByText("Server-owned movement and visibility.")).toBeNull();
-    expect(screen.queryByText("Authoritative tactical map refreshed.")).toBeNull();
+    expect(screen.getByText("Your hero moved.")).toBeTruthy();
+    expect(screen.queryByText("The map shows what your hero can see.")).toBeNull();
+    expect(screen.queryByText("The map is up to date.")).toBeNull();
   });
 
   it("applies a refreshKey movement budget update while combat binding locks commands", async () => {
@@ -457,7 +459,7 @@ describe("TacticalMapPanel", () => {
         api={client}
       />,
     );
-    await screen.findByText(/0 feet available by combat-current-turn-speed/);
+    await screen.findByText(/0 feet left to move this turn/);
     view.rerender(
       <TacticalMapPanel
         {...props}
@@ -469,13 +471,13 @@ describe("TacticalMapPanel", () => {
         refreshKey={1}
       />,
     );
-    expect(await screen.findByText(/30 feet available by combat-current-turn-speed/)).toBeTruthy();
+    expect(await screen.findByText(/30 feet left to move this turn/)).toBeTruthy();
   });
 
   it("keeps an outstanding move preview when a live refresh only sets commandsBlocked", async () => {
     const client = api();
     const view = render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
+    await screen.findByText(/60 feet left to move/);
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
     expect(await screen.findByRole("button", { name: "Confirm move" })).toBeTruthy();
     view.rerender(<TacticalMapPanel {...props} api={client} commandsBlocked />);
@@ -486,45 +488,45 @@ describe("TacticalMapPanel", () => {
   it("never retries an ambiguous command and recovery performs one GET only", async () => {
     const client = api({ moveTacticalMapToken: vi.fn().mockRejectedValue(new TypeError("network")) });
     render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
-    fireEvent.click(screen.getByText("Accessible cells and tokens"));
+    await screen.findByText(/60 feet left to move/);
+    fireEvent.click(screen.getByText("List of squares"));
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
     fireEvent.click(await screen.findByRole("button", { name: "Confirm move" }));
-    await screen.findByText(/outcome is uncertain/);
+    await screen.findByText(/not clear whether your hero moved/);
     expect(client.moveTacticalMapToken).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
     await waitFor(() => expect(client.getTacticalMap).toHaveBeenCalledTimes(2));
     expect(client.moveTacticalMapToken).toHaveBeenCalledTimes(1);
   });
   it("allows inspection but never previews or moves with read-only access", async () => {
     const client = api();
     render(<TacticalMapPanel {...props} readOnly api={client} />);
-    await screen.findByText(/60 feet available/);
-    fireEvent.click(screen.getByText("Accessible cells and tokens"));
+    await screen.findByText(/60 feet left to move/);
+    fireEvent.click(screen.getByText("List of squares"));
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
     expect(client.moveTacticalMapToken).not.toHaveBeenCalled();
-    expect(screen.getByText(/Read-only map:/)).toBeTruthy();
+    expect(screen.getByText(/You can look at this map, but/)).toBeTruthy();
   });
   it("does not preview when the server provides no movement allowance", async () => {
     const client = api({ getTacticalMap: vi.fn().mockResolvedValue({ ...snapshot, movement: null }) });
     render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/Movement unavailable/);
-    fireEvent.click(screen.getByText("Accessible cells and tokens"));
+    await screen.findByText(/Your hero cannot move right now/);
+    fireEvent.click(screen.getByText("List of squares"));
     fireEvent.click(screen.getByRole("button", { name: "2, 1" }));
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
   });
   it("inspects tokens by keyboard without requesting a move or changing control", async () => {
     const client = api();
     render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    await screen.findByText(/60 feet left to move/);
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "Enter" });
-    expect(screen.getByText(/Hero: friendly. Your controlled token/)).toBeTruthy();
+    expect(screen.getByText(/Hero: friendly. Your hero\./)).toBeTruthy();
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
-    await screen.findByText(/Preview: 5 feet/);
+    await screen.findByText(/The way there is 5 feet/);
     expect(client.moveTacticalMapToken).not.toHaveBeenCalled();
   });
   it("discards an outstanding preview when access becomes read-only", async () => {
@@ -538,8 +540,8 @@ describe("TacticalMapPanel", () => {
       ),
     });
     const view = render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    await screen.findByText(/60 feet left to move/);
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     view.rerender(<TacticalMapPanel {...props} readOnly api={client} />);
@@ -558,7 +560,7 @@ describe("TacticalMapPanel", () => {
   ])("does not preview without server control and positive budget", async (value) => {
     const client = api({ getTacticalMap: vi.fn().mockResolvedValue(value) });
     render(<TacticalMapPanel {...props} api={client} />);
-    const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+    const controls = await screen.findByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
@@ -584,26 +586,26 @@ describe("TacticalMapPanel", () => {
       }),
     });
     render(<TacticalMapPanel {...props} api={client} />);
-    const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+    const controls = await screen.findByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
-    expect(screen.getByText(/Guard: hostile. Inspection target only/)).toBeTruthy();
-    expect(screen.getByText(/Selected token: Hero/)).toBeTruthy();
+    expect(screen.getByText(/Guard: hostile. Pressing them only shows who they are/)).toBeTruthy();
+    expect(screen.getByText(/Your marker: Hero/)).toBeTruthy();
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
   });
   it("locks a stale move until a read-only refresh without replaying it", async () => {
     const client = api({ moveTacticalMapToken: vi.fn().mockRejectedValue(new ApiError(409, "stale")) });
     render(<TacticalMapPanel {...props} api={client} />);
-    const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+    const controls = await screen.findByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     fireEvent.click(await screen.findByRole("button", { name: "Confirm move" }));
-    await screen.findByText(/preview became stale/);
+    await screen.findByText(/Things changed before you moved/);
     fireEvent.keyDown(controls, { key: "Enter" });
     expect(client.previewTacticalMapMove).toHaveBeenCalledTimes(1);
     expect((screen.getByRole("button", { name: "Confirm move" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
-    await screen.findByText(/Authoritative tactical map refreshed/);
+    fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
+    await screen.findByText(/The map is up to date/);
     expect(client.moveTacticalMapToken).toHaveBeenCalledTimes(1);
   });
   it("refreshes external turn budgets by focus, invalidating the preview without a mutation", async () => {
@@ -634,20 +636,20 @@ describe("TacticalMapPanel", () => {
         api={client}
       />,
     );
-    const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+    const controls = await screen.findByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     await screen.findByRole("button", { name: "Confirm move" });
     fireEvent.focus(window);
-    await screen.findByText(/0 feet available/);
+    await screen.findByText(/0 feet left to move/);
     expect(screen.queryByRole("button", { name: "Confirm move" })).toBeNull();
-    const refreshed = screen.getByRole("group", { name: "Tactical map controls" });
+    const refreshed = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(refreshed, { key: "ArrowRight" });
     fireEvent.keyDown(refreshed, { key: "Enter" });
     expect(client.previewTacticalMapMove).toHaveBeenCalledTimes(1);
     expect(client.moveTacticalMapToken).not.toHaveBeenCalled();
     expect(client.generateTacticalMap).not.toHaveBeenCalled();
-    expect(screen.getByText(/Selected token: Hero/)).toBeTruthy();
+    expect(screen.getByText(/Your marker: Hero/)).toBeTruthy();
   });
   it("keeps an open move preview through the timed refresh", async () => {
     const client = api({
@@ -659,11 +661,11 @@ describe("TacticalMapPanel", () => {
       }),
     });
     render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
+    await screen.findByText(/60 feet left to move/);
     vi.useFakeTimers();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
     await act(async () => {});
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     await act(async () => {});
@@ -676,10 +678,10 @@ describe("TacticalMapPanel", () => {
   it("polls only reads and aborts in-flight reads and timers on unmount", async () => {
     const client = api();
     const view = render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/60 feet available/);
+    await screen.findByText(/60 feet left to move/);
     vi.useFakeTimers();
     // Re-register the timer under the fake clock through an explicit refresh.
-    fireEvent.click(screen.getByRole("button", { name: "Refresh tactical map" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update the map" }));
     await act(async () => {});
     await act(async () => {
       vi.advanceTimersByTime(15_000);
@@ -701,7 +703,7 @@ describe("TacticalMapPanel", () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(snapshot)));
     vi.stubGlobal("fetch", fetcher);
     const view = render(<TacticalMapPanel {...props} api={api({ getTacticalMap })} />);
-    await screen.findByText(/60 feet available/);
+    await screen.findByText(/60 feet left to move/);
     expect(fetcher).toHaveBeenCalledWith(
       "/api/rpg/v1/campaigns/campaign/rooms/session/tactical-maps/exploration/actors/actor",
       { cache: "no-store", signal: expect.any(AbortSignal) },
@@ -718,8 +720,8 @@ describe("TacticalMapPanel", () => {
       }),
     });
     render(<TacticalMapPanel {...props} api={client} />);
-    await screen.findByText(/token control is ambiguous/);
-    expect(screen.queryByRole("group", { name: "Tactical map controls" })).toBeNull();
+    await screen.findByText(/which marker is yours/);
+    expect(screen.queryByRole("group", { name: "Map of this place controls" })).toBeNull();
   });
   it.each(["explored", "unreachable"])("does not preview an %s destination", async (scenario) => {
     const client = api({
@@ -736,7 +738,7 @@ describe("TacticalMapPanel", () => {
       }),
     });
     render(<TacticalMapPanel {...props} api={client} />);
-    const controls = await screen.findByRole("group", { name: "Tactical map controls" });
+    const controls = await screen.findByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     expect(client.previewTacticalMapMove).not.toHaveBeenCalled();
@@ -810,7 +812,7 @@ describe("TacticalMapPanel", () => {
         api={client}
       />,
     );
-    await screen.findByText(/No tactical map projection/);
+    await screen.findByText(/There is no map of this place yet/);
     expect(screen.queryByRole("button", { name: "Generate tactical map" })).toBeNull();
     expect(client.readCombatRoster).not.toHaveBeenCalled();
   });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, ApiInputError } from "./api";
+import { madeInviteHere } from "./roleplay/JoinLink";
 import { createPlayerInvite, getRoomSeats, redeemInvite, takeRoomSeat } from "./togetherApi";
 
 const json = (value: unknown, status = 200) =>
@@ -42,6 +43,17 @@ describe("playing together API", () => {
     expect(init).toMatchObject({ method: "POST", cache: "no-store" });
     expect(JSON.parse(init.body)).toEqual({ role: "player", expectedRevision: 7, idempotencyKey: "invite-key-1" });
     expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+  });
+
+  it("remembers on this device that it made an invite to the game, and only once one was made", async () => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(problem(409, "RPG_INVITES_NOT_SET_UP")));
+    await createPlayerInvite("campaign-1", 7).catch(() => undefined);
+    expect(madeInviteHere("campaign-1")).toBe(false);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(invite)));
+    await createPlayerInvite("campaign-1", 7);
+    expect(madeInviteHere("campaign-1")).toBe(true);
+    expect(madeInviteHere("campaign-2")).toBe(false);
   });
 
   it("passes on why an invite could not be made", async () => {

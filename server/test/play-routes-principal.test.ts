@@ -10,6 +10,7 @@ import { settleAutopilotBackground } from "../src/autonomy/autopilotBackground.j
 import { createSessionCookie } from "../src/http/requestPrincipal.js";
 import { sceneImagesHttpRoutes } from "../src/routes/rpg/v1/sceneImages.js";
 import { rpgV1Routes } from "../src/routes/rpg/v1/features.js";
+import { OWNER_ONLY_RPG_ROUTES } from "../src/routes/rpg/v1/ownerOnlyRoutes.js";
 import { closeRepo, createRepository, SRD_5_1_STARTER_CATALOG } from "../src/repo/index.js";
 import { LongrunGame, OWNER, execute, query } from "./fixtures/longrunCampaign.js";
 import { useTmpDataDir } from "./helpers.js";
@@ -678,7 +679,7 @@ const ASKS_LATER = [
   "POST /combats/:combatId/skip-turn-commands",
   "POST /invites/redeem",
 ];
-/** Tools for making a world, which the play screen does not use. They know only the owner; do not add to them. */
+/** Tools for making a world, which the play screen does not use. They answer only the owner; do not add to them. */
 const ACTS_FOR_THE_OWNER = [
   "GET /campaign-content-drafts/:draftId",
   "GET /campaigns/:campaignId/export",
@@ -720,7 +721,7 @@ const ACTS_FOR_THE_OWNER = [
 ];
 
 describe("a server that asks everybody to sign in", () => {
-  it("answers nobody unknown, except where a route still acts for the owner", async () => {
+  it("answers nobody unknown, not even on the routes that act for the owner", async () => {
     process.env.VELVET_AUTH_MODE = "remote";
     const routes: [string, string][] = [];
     const app = Fastify({ logger: false });
@@ -742,6 +743,8 @@ describe("a server that asks everybody to sign in", () => {
       if (statusCode !== 401) answered.push(`${method} ${url.slice(base.length)}`);
     }
     await app.close();
-    expect(answered.sort()).toEqual([...ASKS_LATER, ...ACTS_FOR_THE_OWNER, "GET /features"].sort());
+    // The tools for making a world are the owner's alone, so they too answer nobody unknown.
+    expect(answered.sort()).toEqual([...ASKS_LATER, "GET /features"].sort());
+    expect([...OWNER_ONLY_RPG_ROUTES].sort()).toEqual([...ACTS_FOR_THE_OWNER].sort());
   });
 });

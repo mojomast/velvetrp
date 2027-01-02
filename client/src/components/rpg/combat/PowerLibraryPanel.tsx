@@ -27,14 +27,14 @@ function costText(cost: LegalCommand["costs"][number]) {
 function PowerResult({ value }: { value: ActorPowerCommandResponse }) {
   return (
     <section className="power-result" aria-labelledby="power-result-heading">
-      <h3 id="power-result-heading">Confirmed power response</h3>
+      <h3 id="power-result-heading">Power used</h3>
       <dl>
         <div>
           <dt>Power</dt>
           <dd>{value.resolution.powerRef.definitionId}</dd>
         </div>
         <div>
-          <dt>Receipt key</dt>
+          <dt>Record</dt>
           <dd>{value.receipt.idempotencyKey}</dd>
         </div>
         <div>
@@ -44,7 +44,7 @@ function PowerResult({ value }: { value: ActorPowerCommandResponse }) {
           </dd>
         </div>
         <div>
-          <dt>Occurred</dt>
+          <dt>When</dt>
           <dd>{value.receipt.occurredAt}</dd>
         </div>
         <div>
@@ -52,7 +52,7 @@ function PowerResult({ value }: { value: ActorPowerCommandResponse }) {
           <dd>{value.resolution.costs.map(costText).join(", ") || "None"}</dd>
         </div>
         <div>
-          <dt>Targets</dt>
+          <dt>Aimed at</dt>
           <dd>{value.resolution.targetIds.join(", ")}</dd>
         </div>
       </dl>
@@ -75,7 +75,7 @@ function PowerResult({ value }: { value: ActorPowerCommandResponse }) {
         </ul>
       )}
       {value.resolution.stateDeltas.length > 0 && (
-        <ul aria-label="Power state deltas">
+        <ul aria-label="What changed">
           {value.resolution.stateDeltas.map((delta, index) => (
             <li key={`${delta.kind}-${index}`}>
               <strong>{delta.kind}</strong> · actor {delta.actorId}
@@ -86,7 +86,7 @@ function PowerResult({ value }: { value: ActorPowerCommandResponse }) {
           ))}
         </ul>
       )}
-      <ul aria-label="Returned actor states">
+      <ul aria-label="Heroes now">
         {value.actorStates.map((state) => (
           <li key={state.actorId}>
             <strong>{state.actorId}</strong> · revision {state.revision} · resources{" "}
@@ -98,7 +98,7 @@ function PowerResult({ value }: { value: ActorPowerCommandResponse }) {
         ))}
       </ul>
       <details>
-        <summary>Complete strict server response</summary>
+        <summary>Full details</summary>
         <pre>{JSON.stringify(value, null, 2)}</pre>
       </details>
     </section>
@@ -138,18 +138,18 @@ export function PowerLibraryPanel({
     <section className="combat-panel power-library" aria-labelledby="power-library-heading" aria-busy={loading}>
       <div className="combat-panel-heading">
         <div>
-          <p className="eyebrow">SEPARATE ACTOR POWER LANE</p>
+          <p className="eyebrow">Outside the turn order</p>
           <h2 id="power-library-heading">Powers</h2>
         </div>
         {powers && <span className="status-pill">Revision {powers.revision}</span>}
       </div>
-      {loading && <p role="status">Loading authoritative powers…</p>}
+      {loading && <p role="status">Loading your powers…</p>}
       {error && (
         <div className="combat-inline-error" role="alert">
           <p>{error}</p>
           {onRefresh && (
             <button type="button" className="ghost" onClick={onRefresh}>
-              Retry powers
+              Try again
             </button>
           )}
         </div>
@@ -160,10 +160,10 @@ export function PowerLibraryPanel({
         </p>
       )}
       {result && <PowerResult value={result} />}
-      {!loading && !error && !powers && <p className="combat-empty">Connect an actor to load powers.</p>}
+      {!loading && !error && !powers && <p className="combat-empty">Choose a hero to see their powers.</p>}
       {powers && (
         <>
-          <dl className="power-slot-list" aria-label="Server-returned spell slots">
+          <dl className="power-slot-list" aria-label="Spell slots left">
             {powers.slots.map((slot) => (
               <div key={slot.slotId}>
                 <dt>Level {slot.level} slot</dt>
@@ -174,7 +174,7 @@ export function PowerLibraryPanel({
             ))}
           </dl>
           {powers.known.length === 0 ? (
-            <p className="combat-empty">No known powers returned.</p>
+            <p className="combat-empty">Your hero has no powers to use.</p>
           ) : (
             <ul className="power-list">
               {powers.known.map((power) => {
@@ -206,7 +206,7 @@ export function PowerLibraryPanel({
                       {command && (
                         <>
                           <div>
-                            <dt>Targeting</dt>
+                            <dt>Aims at</dt>
                             <dd>{command.targeting}</dd>
                           </div>
                           <div>
@@ -214,8 +214,8 @@ export function PowerLibraryPanel({
                             <dd>{command.effectKinds.join(", ")}</dd>
                           </div>
                           <div>
-                            <dt>Concentration</dt>
-                            <dd>{command.concentration ? "Required" : "No"}</dd>
+                            <dt>Needs focus</dt>
+                            <dd>{command.concentration ? "Yes" : "No"}</dd>
                           </div>
                         </>
                       )}
@@ -235,7 +235,7 @@ export function PowerLibraryPanel({
                           setReviewing(false);
                         }}
                       >
-                        Choose server-planned power
+                        Choose this power
                       </button>
                     )}
                   </li>
@@ -245,10 +245,10 @@ export function PowerLibraryPanel({
           )}
           {selected && (
             <section className="power-command-review">
-              <h3>Server-planned command</h3>
+              <h3>Use the power</h3>
               {selected.targeting !== "self" && (
                 <fieldset>
-                  <legend>Valid server targets</legend>
+                  <legend>Who you can aim at</legend>
                   {selected.validTargets.map((target) => {
                     const checked = targets.includes(target.actorId);
                     return (
@@ -284,7 +284,7 @@ export function PowerLibraryPanel({
                   disabled={disabled || !selectionValid}
                   onClick={() => setReviewing(true)}
                 >
-                  Review power command
+                  Look it over
                 </button>
               ) : (
                 <div className="action-review">
@@ -294,24 +294,24 @@ export function PowerLibraryPanel({
                       <dd>{selected.powerRef.definitionId}</dd>
                     </div>
                     <div>
-                      <dt>Submitted targets</dt>
-                      <dd>{selected.targeting === "self" ? "None (server resolves self)" : targets.join(", ")}</dd>
+                      <dt>Aimed at</dt>
+                      <dd>{selected.targeting === "self" ? "Yourself" : targets.join(", ")}</dd>
                     </div>
                     <div>
-                      <dt>Maximum targets</dt>
+                      <dt>At most</dt>
                       <dd>{selected.maxTargets}</dd>
                     </div>
                     <div>
-                      <dt>Server costs</dt>
+                      <dt>Costs</dt>
                       <dd>{selected.costs.map(costText).join(", ") || "None"}</dd>
                     </div>
                     <div>
-                      <dt>Effect kinds</dt>
+                      <dt>Does</dt>
                       <dd>{selected.effectKinds.join(", ")}</dd>
                     </div>
                     <div>
-                      <dt>Concentration</dt>
-                      <dd>{selected.concentration ? "Required" : "No"}</dd>
+                      <dt>Needs focus</dt>
+                      <dd>{selected.concentration ? "Yes" : "No"}</dd>
                     </div>
                   </dl>
                   <button
@@ -320,16 +320,13 @@ export function PowerLibraryPanel({
                     disabled={disabled}
                     onClick={() => onUse?.(selected, selected.targeting === "self" ? [] : targets)}
                   >
-                    Execute once
+                    Use it
                   </button>
                 </div>
               )}
             </section>
           )}
-          <p className="combat-authority-note">
-            Only complete server-planned actor commands are executable here. Power use does not advance combat turns or
-            mutate combat HP/log state.
-          </p>
+          <p className="combat-authority-note">Using a power here does not take your turn in the fight.</p>
         </>
       )}
     </section>

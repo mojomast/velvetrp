@@ -91,7 +91,7 @@ import { sharedReceipts } from "./turnReceipts";
 import { useSceneImage } from "./scene/useSceneImage";
 import { useTableView, type TableViewApi } from "./useTableView";
 import { TogetherLine } from "./together/TogetherLine";
-import { playingTogether, viewerPlace } from "./together/togetherWords";
+import { ownHeroesFrom, playingTogether, viewerPlace } from "./together/togetherWords";
 import { useTurnAlerts } from "./together/useTurnAlerts";
 import { useTypingSignal, type TellTyping } from "./together/useTypingSignal";
 import { tellTyping } from "../../../togetherApi";
@@ -771,7 +771,11 @@ export function CampaignPlayPage({
     };
   }, [refreshBootstrap, refreshTranscript]);
   // Playing together: others see that the viewer writes, and the viewer hears of their turn and of others' turns.
-  const together = surface === "story" && playingTogether(tableData);
+  // A player's bootstrap lists exactly the heroes they play; an owner's or GM's lists every hero, so it says nothing.
+  const ownHeroIds =
+    bootstrap?.principal.control === "controlled" ? bootstrap.playableActors.map((actor) => actor.actorId) : null;
+  const ownHeroes = ownHeroesFrom(ownHeroIds);
+  const together = surface === "story" && playingTogether(tableData, ownHeroes);
   useTypingSignal({
     campaignId,
     sessionId,
@@ -784,6 +788,7 @@ export function CampaignPlayPage({
     view: surface === "story" ? tableData : null,
     turns: transcript,
     ready: transcriptState === "ready",
+    ownHeroIds,
     refresh: () =>
       void refreshTranscript(false).then(() => activeRef.current && setLiveRefreshRevision((value) => value + 1)),
   });
@@ -2731,6 +2736,7 @@ export function CampaignPlayPage({
     const panel = (leave: () => void = () => {}) => (
       <TablePanel
         view={tableData}
+        mine={ownHeroes}
         character={
           selectedActorId
             ? {
@@ -2820,10 +2826,10 @@ export function CampaignPlayPage({
           story={conversationNode}
           map={contextNode}
           welcome={welcomeNode}
-          moves={movesNode}
+          moves={choosingSeat ? null : movesNode}
           composer={
             <>
-              <TogetherLine view={tableData} announcement={turnAlerts.announcement} />
+              <TogetherLine view={tableData} announcement={turnAlerts.announcement} mine={ownHeroes} />
               {choosingSeat && seatApi ? (
                 <SeatChooser
                   campaignId={campaignId}
@@ -2863,7 +2869,7 @@ export function CampaignPlayPage({
             </>
           }
           companion={panel()}
-          phoneStrip={tableData ? <TablePhoneStrip view={tableData} panel={panel} /> : null}
+          phoneStrip={tableData ? <TablePhoneStrip view={tableData} panel={panel} mine={ownHeroes} /> : null}
           tableControls={
             <>
               {audience === "gm" && authorizationCanAct && api.createPlayerInvite && (

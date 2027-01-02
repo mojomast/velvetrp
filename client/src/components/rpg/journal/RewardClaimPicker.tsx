@@ -53,13 +53,10 @@ export function RewardClaimPicker({
   const choices = actors?.sessionId === sessionId ? actors.choices : [];
   return (
     <fieldset disabled={disabled}>
-      <legend>Choose a reward recipient</legend>
-      <p>
-        Choose an attached room, then a character available to your current role. The server still checks reward
-        eligibility.
-      </p>
+      <legend>Who gets the reward?</legend>
+      <p>Choose the game, then the hero who takes the reward.</p>
       <label>
-        Recipient room
+        Game
         <select
           required
           value={sessionId}
@@ -68,7 +65,7 @@ export function RewardClaimPicker({
             setActorId("");
           }}
         >
-          <option value="">Choose an attached room</option>
+          <option value="">Choose a game</option>
           {rooms.map((room, index) => (
             <option key={room.sessionId} value={room.sessionId}>
               {room.title ?? `Session ${index + 1}`} ({room.participantNames.join(", ")})
@@ -77,9 +74,9 @@ export function RewardClaimPicker({
         </select>
       </label>
       <label>
-        Claiming character
+        Hero
         <select required value={actorId} onChange={(event) => setActorId(event.target.value)}>
-          <option value="">Choose an available character</option>
+          <option value="">Choose a hero</option>
           {choices.map((actor) => (
             <option key={actor.actorId} value={actor.actorId}>
               {actor.name}
@@ -87,8 +84,8 @@ export function RewardClaimPicker({
           ))}
         </select>
       </label>
-      {failed && <p role="alert">Recipient choices could not be loaded. No claim has been sent.</p>}
-      {!failed && sessionId && actors && !choices.length && <p>No characters available to your role in this room.</p>}
+      {failed && <p role="alert">The heroes could not be loaded. The reward has not been taken.</p>}
+      {!failed && sessionId && actors && !choices.length && <p>There is no hero you can choose in this game.</p>}
       <div className="button-row">
         <button
           type="button"
@@ -98,14 +95,14 @@ export function RewardClaimPicker({
             setRefresh((value) => value + 1);
           }}
         >
-          Refresh recipient choices
+          Look again
         </button>
         <button
           type="button"
           disabled={!choices.some((actor) => actor.actorId === actorId)}
           onClick={() => onClaim(actorId)}
         >
-          Claim this reward
+          Take this reward
         </button>
       </div>
     </fieldset>

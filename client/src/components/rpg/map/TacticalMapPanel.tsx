@@ -150,7 +150,7 @@ function BoundTacticalMapPanel({
     setReplaceReviewed(false);
     setState("mismatch");
     setNotice(
-      "This map is not prepared for the actor's current location. Refresh world location, then explicitly review a replacement. No map will be generated automatically.",
+      "This map shows a place your hero has left. Press Update where you are. A new map is drawn only when the game master asks for one.",
     );
   }, []);
 
@@ -179,9 +179,7 @@ function BoundTacticalMapPanel({
         setSpawnReview(null);
         setReplaceReviewed(false);
         setState("loading");
-        setNotice(
-          "Refreshing authoritative map; actions are locked and the previous view is stale. No command is being repeated.",
-        );
+        setNotice("Updating the map… You can move again in a moment.");
       }
       // Preserve injected APIs; replace only the shared, non-abortable implementation.
       const read = api.getTacticalMap === getTacticalMap ? readTacticalMap : api.getTacticalMap;
@@ -199,7 +197,7 @@ function BoundTacticalMapPanel({
         ) {
           setSnapshot(null);
           setState("error");
-          setNotice("Tactical map encounter binding is stale or missing. Refresh combat binding before continuing.");
+          setNotice("The map is out of step with the fight. Update the map to go on.");
           finishQuiet();
           return;
         }
@@ -215,7 +213,7 @@ function BoundTacticalMapPanel({
         ) {
           setSnapshot(null);
           setState("error");
-          setNotice("Tactical map token control is ambiguous. Commands are locked until an authoritative refresh.");
+          setNotice("It is not clear which marker is yours. Update the map to go on.");
           finishQuiet();
           return;
         }
@@ -232,7 +230,7 @@ function BoundTacticalMapPanel({
             setPreview(null);
           }
         } else {
-          setNotice(explicit ? "Authoritative tactical map refreshed." : "Server-owned movement and visibility.");
+          setNotice(explicit ? "The map is up to date." : "The map shows what your hero can see.");
         }
         finishQuiet();
       } catch (error) {
@@ -243,10 +241,10 @@ function BoundTacticalMapPanel({
           locationMismatch();
         } else if (error instanceof ApiError && error.status === 404) {
           setState("missing");
-          setNotice("No tactical map projection is available for this actor, room, and mode.");
+          setNotice("There is no map of this place yet.");
         } else {
           setState("error");
-          setNotice("Tactical map could not be loaded.");
+          setNotice("The map could not be loaded.");
         }
       }
     },
@@ -334,8 +332,8 @@ function BoundTacticalMapPanel({
     if (somebody && intent.fill(intent.person(somebody))) return setSelection(`${somebody} is in your sentence now.`);
     setSelection(
       token
-        ? `${token.label}: ${token.disposition}. ${token.tokenId === snapshot.controlledTokenId ? "Your controlled token." : "Inspection target only; selecting this token does not grant control or declare an attack."}`
-        : `Destination: ${destination.x + 1}, ${destination.y + 1}.`,
+        ? `${token.label}: ${token.disposition}. ${token.tokenId === snapshot.controlledTokenId ? "Your hero." : "Pressing them only shows who they are. It does not attack."}`
+        : `Square ${destination.x + 1}, ${destination.y + 1}.`,
     );
     if (
       token ||
@@ -355,13 +353,13 @@ function BoundTacticalMapPanel({
       tile.visibility !== "visible" ||
       !snapshot.projection.reachable.some((point) => point.x === destination.x && point.y === destination.y)
     ) {
-      setSelection("That cell is not currently visible and reachable. No movement preview requested.");
+      setSelection("Your hero cannot see or reach that square.");
       return;
     }
     const request = ++generation.current;
     busy.current = true;
     setState("previewing");
-    setNotice("Requesting authoritative path and movement limits...");
+    setNotice("Finding the way…");
     try {
       const value = await api.previewTacticalMapMove(campaignId, sessionId, mode, {
         actorId,
@@ -390,13 +388,13 @@ function BoundTacticalMapPanel({
         setPreview(null);
         setSnapshot(null);
         setState("error");
-        setNotice("Preview encounter binding is stale. Refresh combat binding before continuing.");
+        setNotice("The map is out of step with the fight. Update the map to go on.");
         return;
       }
       setPreview(value);
       setSnapshot(value);
       setState("ready");
-      setNotice(`Preview: ${value.pathCostFeet} feet. Confirm to issue one move command.`);
+      setNotice(`The way there is ${value.pathCostFeet} feet. Press Confirm move to go.`);
     } catch (error) {
       if (request !== generation.current) return;
       busy.current = false;
@@ -407,8 +405,8 @@ function BoundTacticalMapPanel({
       setState("error");
       setNotice(
         error instanceof ApiError && error.status === 409
-          ? "That destination is not legal in the latest authoritative state. Refresh or choose another visible cell."
-          : "Path preview failed. No move command was issued.",
+          ? "Your hero cannot go there now. Choose another square."
+          : "The way there could not be found. Your hero has not moved.",
       );
     }
   }
@@ -429,7 +427,7 @@ function BoundTacticalMapPanel({
     const request = ++generation.current;
     busy.current = true;
     setState("moving");
-    setNotice("Submitting one revision-bound move command...");
+    setNotice("Moving…");
     try {
       const value = await api.moveTacticalMapToken(campaignId, sessionId, mode, {
         actorId,
@@ -449,12 +447,12 @@ function BoundTacticalMapPanel({
       if (!matchesBinding(value.snapshot)) {
         setSnapshot(null);
         setState("ambiguous");
-        setNotice("Move response binding changed. Refresh authoritative state; this command will not be repeated.");
+        setNotice("It is not clear whether your hero moved. Update the map to see. The move will not be tried again.");
         return;
       }
       setSnapshot(value.snapshot);
       setState("ready");
-      setNotice("Token moved and exploration refreshed from the server.");
+      setNotice("Your hero moved.");
     } catch (error) {
       if (request !== generation.current) return;
       busy.current = false;
@@ -465,8 +463,8 @@ function BoundTacticalMapPanel({
       setState("ambiguous");
       setNotice(
         error instanceof ApiError && error.status === 409
-          ? "The preview became stale and no move was accepted. Refresh before choosing again."
-          : "The move outcome is uncertain. Refresh authoritative state; this command will not be repeated.",
+          ? "Things changed before you moved, so your hero stayed put. Choose again."
+          : "It is not clear whether your hero moved. Update the map to see. The move will not be tried again.",
       );
     }
   }
@@ -556,7 +554,7 @@ function BoundTacticalMapPanel({
         setLocationRefreshRequired(true);
         setState("error");
         setNotice(
-          "Actor location revision is stale. Refresh world location and review generation again. No command will be repeated.",
+          "Actor location revision is stale. Update where you are and review generation again. No command will be repeated.",
         );
         return;
       }
@@ -568,12 +566,12 @@ function BoundTacticalMapPanel({
   return (
     <section className="tactical-map-panel" aria-labelledby="tactical-map-heading">
       <header>
-        <h2 id="tactical-map-heading">{location?.name ?? "Tactical map"}</h2>
+        <h2 id="tactical-map-heading">{location?.name ?? "Map of this place"}</h2>
         <span>{mode}</span>
       </header>
       {location?.description && (
         <details className="tactical-location-description">
-          <summary>About this location</summary>
+          <summary>About this place</summary>
           <p>{location.description}</p>
         </details>
       )}
@@ -586,8 +584,8 @@ function BoundTacticalMapPanel({
             onSelectionChange={(point) => void select(point)}
           />
           {preview && (
-            <div className="tactical-map-confirm" role="group" aria-label="Confirm tactical movement">
-              <p>The highlighted server path costs {preview.pathCostFeet} feet.</p>
+            <div className="tactical-map-confirm" role="group" aria-label="Confirm the move">
+              <p>The marked way there is {preview.pathCostFeet} feet.</p>
               <button
                 type="button"
                 className="primary"
@@ -603,15 +601,15 @@ function BoundTacticalMapPanel({
                 onClick={() => {
                   setPreview(null);
                   setSnapshot({ ...preview, projection: { ...preview.projection, authoritativePath: null } });
-                  setNotice("Move preview cancelled. No command was issued.");
+                  setNotice("Your hero stays where they are.");
                 }}
               >
-                Cancel preview
+                Stay here
               </button>
             </div>
           )}
           <p role="status" aria-label="Map selection">
-            {selection || "Select a token to inspect it, or an empty visible cell to preview movement."}
+            {selection || "Press someone to see who they are, or an empty square to see the way there."}
           </p>
           {inspected && intent.ready && (
             <button type="button" {...intent.bind(intent.person(inspected))}>
@@ -619,36 +617,32 @@ function BoundTacticalMapPanel({
             </button>
           )}
           <details className="tactical-movement-details">
-            <summary>Movement allowance and map revisions</summary>
+            <summary>How far you can move</summary>
             <p>
-              Map revision {snapshot.mapRevision}; token revision {snapshot.tokenRevision}.{" "}
+              Map version {snapshot.mapRevision}; marker version {snapshot.tokenRevision}.{" "}
               {snapshot.movement
-                ? `${snapshot.movement.budgetFeet} feet available by ${snapshot.movement.policy}.`
-                : "Movement unavailable."}
+                ? `${snapshot.movement.budgetFeet} feet left to move${snapshot.movement.policy === "combat-current-turn-speed" ? " this turn" : ""}.`
+                : "Your hero cannot move right now."}
             </p>
             <p>
               {snapshot.controlledTokenId
-                ? `Selected token: ${snapshot.projection.tokens.find((token) => token.tokenId === snapshot.controlledTokenId)?.label ?? "Controlled actor"}.`
-                : "No controlled token on this map. Select a participating actor with a placed token."}{" "}
+                ? `Your marker: ${snapshot.projection.tokens.find((token) => token.tokenId === snapshot.controlledTokenId)?.label ?? "your hero"}.`
+                : "Your hero is not on this map. Choose a hero who is, where you write."}{" "}
               {!readOnly && snapshot.movement
-                ? "Choose a destination, review the server path, then confirm. Dragging pans the map; it does not move tokens."
+                ? "Press a square, look at the way there, then confirm. Dragging moves the view, not your hero."
                 : mode === "combat"
-                  ? "Movement requires an eligible combatant and an available turn budget. Refresh after the turn changes."
-                  : "Inspect the map without issuing movement."}
+                  ? "In a fight, your hero moves only on their own turn, and only so far."
+                  : "You can look at the map, but not move here."}
             </p>
           </details>
         </>
       )}
       <p className="tactical-map-notice" role="status">
         {commandsBlocked
-          ? "Refreshing world or combat binding; map commands are locked."
-          : notice || (state === "loading" ? "Loading tactical map..." : "Server-owned movement and visibility.")}
+          ? "Updating the map…"
+          : notice || (state === "loading" ? "Loading the map…" : "The map shows what your hero can see.")}
       </p>
-      {accessReadOnly && (
-        <p>
-          Read-only map: inspect cells and tokens. Movement and generation are unavailable with your current access.
-        </p>
-      )}
+      {accessReadOnly && <p>You can look at this map, but you cannot move anyone on it.</p>}
       {onRefreshLocation && (
         <button
           type="button"
@@ -656,7 +650,7 @@ function BoundTacticalMapPanel({
           disabled={commandsBlocked || state === "moving" || state === "previewing"}
           onClick={onRefreshLocation}
         >
-          Refresh world location
+          Update where you are
         </button>
       )}
       <button
@@ -665,16 +659,13 @@ function BoundTacticalMapPanel({
         disabled={["loading", "moving", "previewing"].includes(state)}
         onClick={() => void refresh(true)}
       >
-        Refresh tactical map
+        Update the map
       </button>
       {state === "missing" && mode === "combat" && !combatantId && (
-        <p>
-          A combat map must be prepared with verified actor-to-combatant bindings. Use combat controls; the current turn
-          does not identify your actor.
-        </p>
+        <p>There is no fight map for your hero yet. Open combat to see the fight.</p>
       )}
       {["missing", "mismatch"].includes(state) && audience !== "gm" && (
-        <p>Your GM can prepare a map for this room. Refresh after it is ready.</p>
+        <p>Your game master can make a map of this place. Update the map once it is ready.</p>
       )}
       {["missing", "mismatch"].includes(state) && audience === "gm" && !accessReadOnly && (
         <details open className="tactical-map-setup">

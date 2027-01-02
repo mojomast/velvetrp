@@ -50,3 +50,18 @@
   color: var(--on-accent);
   background: var(--accent);
 }
+.join-already {
+  display: grid;
+  gap: 12px;
+}
+.join-card .join-already [role="alert"] {
+  color: var(--text);
+}
+.join-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.join-choices button {
+  min-height: 44px;
+}

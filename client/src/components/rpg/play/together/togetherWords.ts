@@ -3,25 +3,42 @@ import { callName } from "../playWords";
 
 type Member = TableView["party"][number];
 
+/**
+ * Every hero the viewer plays, when the page knows it for sure: a player's own heroes, which the room's bootstrap lists
+ * exactly. Null for an owner or a GM, whose bootstrap lists every hero because they may move any of them.
+ */
+export type OwnHeroes = ReadonlySet<string> | null;
+
+export const ownHeroesFrom = (ids: readonly string[] | null | undefined): OwnHeroes => (ids ? new Set(ids) : null);
+
 /** The name the viewer plays under, as the table shows it to others. */
 export const viewerName = (view: TableView | null): string | null =>
   view?.party.find((member) => member.you)?.playedBy ?? null;
 
-/** A hero somebody else plays: not the viewer's, not the server's, and not under the viewer's own name. */
-export function playedByOther(member: Member, view: TableView): boolean {
-  const me = viewerName(view);
-  return !member.you && member.playedBy !== null && member.playedBy !== me;
+/**
+ * A hero somebody else plays. Never the hero the viewer plays now (`you`), never one nobody plays (`playedBy` null), and
+ * never another of the viewer's own heroes when `mine` lists them.
+ *
+ * Without `mine` (an owner or a GM), the table view does not say which of the other heroes are the viewer's: it carries
+ * no controller id. Until it does, a hero shown under the viewer's own display name counts as the viewer's, so that an
+ * owner who switches between their heroes still plays alone. Two people with the same display name would be taken for
+ * one there; a player's view never relies on names.
+ */
+export function playedByOther(member: Member, view: TableView, mine: OwnHeroes = null): boolean {
+  if (member.you || member.playedBy === null) return false;
+  if (mine) return !mine.has(member.actorId);
+  return member.playedBy !== viewerName(view);
 }
 
 /** True only when another person plays a hero here. A game alone looks exactly as it did. */
-export const playingTogether = (view: TableView | null): boolean =>
-  Boolean(view?.party.some((member) => playedByOther(member, view)));
+export const playingTogether = (view: TableView | null, mine: OwnHeroes = null): boolean =>
+  Boolean(view?.party.some((member) => playedByOther(member, view, mine)));
 
 /** "Mira is writing…", "Mira and Bren are writing…", or null when nobody else is. */
-export function writingWords(view: TableView | null): string | null {
+export function writingWords(view: TableView | null, mine: OwnHeroes = null): string | null {
   if (!view) return null;
   const names = view.party
-    .filter((member) => member.typing && !member.acting && playedByOther(member, view))
+    .filter((member) => member.typing && !member.acting && playedByOther(member, view, mine))
     .map((member) => callName(member.name));
   if (!names.length) return null;
   if (names.length === 1) return `${names[0]} is writing…`;
@@ -30,8 +47,8 @@ export function writingWords(view: TableView | null): string | null {
 }
 
 /** Whether somebody else's hero is writing at this moment. */
-export const isWriting = (member: Member, view: TableView): boolean =>
-  Boolean(member.typing) && !member.acting && playedByOther(member, view);
+export const isWriting = (member: Member, view: TableView, mine: OwnHeroes = null): boolean =>
+  Boolean(member.typing) && !member.acting && playedByOther(member, view, mine);
 
 /** "Sam’s hero Mira acted", for a turn that landed while the viewer was away. */
 export const actedWords = (member: Member): string =>
@@ -52,8 +69,8 @@ export interface PartyGroup {
  * The party by where each hero stands, the viewer's group first. Null while the whole party is in one place, or when
  * nobody plays together: then the list stays as it always was. A hero whose place is unknown stays with the viewer.
  */
-export function partyByPlace(view: TableView | null): PartyGroup[] | null {
-  if (!view || !playingTogether(view)) return null;
+export function partyByPlace(view: TableView | null, own: OwnHeroes = null): PartyGroup[] | null {
+  if (!view || !playingTogether(view, own)) return null;
   const mine = viewerPlace(view);
   const at = (member: Member) => (member.you ? mine : (member.place ?? mine));
   const places = new Set(view.party.map(at).filter((place): place is string => place !== null));

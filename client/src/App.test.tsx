@@ -4191,7 +4191,7 @@ describe("character builder and advancement safety flows", () => {
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes("draft-two"))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "← Back to campaign" }));
     fireEvent.click(await screen.findByRole("button", { name: "Build playable character" }));
-    expect(await screen.findByRole("heading", { name: "Choose or create a persona" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Who is your hero?" })).toBeTruthy();
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem("velvet.navigation.v1") ?? "{}").characterDraftIds).toEqual({
         "campaign-two": "draft-two",
@@ -4227,12 +4227,12 @@ describe("character builder and advancement safety flows", () => {
         onOpenCharacter={vi.fn()}
       />,
     );
-    if (outcome === "finalized") fireEvent.click(await screen.findByRole("button", { name: "Start a new draft" }));
+    if (outcome === "finalized") fireEvent.click(await screen.findByRole("button", { name: "Start a new hero" }));
     else {
       await screen.findByText(/saved draft is no longer available/i);
-      fireEvent.click(screen.getByRole("button", { name: "Back: Concept / persona" }));
+      fireEvent.click(screen.getByRole("button", { name: "Back: Who they are" }));
     }
-    expect(await screen.findByRole("heading", { name: "Choose or create a persona" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Who is your hero?" })).toBeTruthy();
     expect(api.create).not.toHaveBeenCalled();
     expect(clear).toHaveBeenCalledWith(null);
     expect(api.finalize).not.toHaveBeenCalled();
@@ -4281,10 +4281,10 @@ describe("character builder and advancement safety flows", () => {
         onOpenCharacter={vi.fn()}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Next: Review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next: Look it over" }));
     expect(await screen.findByText(/1 × item/)).toBeTruthy();
     expect(api.finalize).not.toHaveBeenCalled();
-    const finalize = screen.getByRole("button", { name: "Finalize playable character once" });
+    const finalize = screen.getByRole("button", { name: "Make my hero" });
     expect((finalize as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
     await waitFor(() => expect((finalize as HTMLButtonElement).disabled).toBe(false));
@@ -4340,16 +4340,16 @@ describe("character builder and advancement safety flows", () => {
         onOpenCharacter={open}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Next: Review" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next: Look it over" }));
     expect(api.finalize).not.toHaveBeenCalled();
     await screen.findByText(/1 × item/);
     fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(await screen.findByRole("button", { name: "Finalize playable character once" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Make my hero" }));
     expect(await screen.findByText(/character was created and confirmed by receipt/)).toBeTruthy();
     expect(screen.getByText(/Created character/).textContent).toContain("created-character");
     expect(api.finalize).toHaveBeenCalledTimes(1);
     expect(clearDraft).toHaveBeenCalledWith(null);
-    fireEvent.click(screen.getByRole("button", { name: "Open created character" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open my hero" }));
     expect(open).toHaveBeenCalledWith("created-character");
     fireEvent.click(screen.getByRole("button", { name: "Retry authoritative sheet GET" }));
     await screen.findByText(/Authoritative character sheet refreshed/);
@@ -4377,11 +4377,11 @@ describe("character builder and advancement safety flows", () => {
       focusHeadingRequest: 9,
     };
     render(<CharacterBuilderPage {...props} />);
-    const heading = screen.getByRole("heading", { name: "Character builder" });
+    const heading = screen.getByRole("heading", { name: "Build a hero" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    fireEvent.click(screen.getByRole("button", { name: "Next: Rules choices" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: Strengths and choices" }));
     expect(api.create).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Create draft with this allocation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use these strengths" }));
     expect(await screen.findByText(/outcome is uncertain/)).toBeTruthy();
     expect(api.create).toHaveBeenCalledTimes(1);
     const marker = localStorage.getItem("velvet.character-builder.ambiguous-creates.v1");
@@ -4390,11 +4390,9 @@ describe("character builder and advancement safety flows", () => {
     resetCharacterBuilderPageModuleStateForTests();
     render(<CharacterBuilderPage {...props} focusHeadingRequest={10} />);
     expect(await screen.findByRole("heading", { name: "Review unresolved draft creation" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next: Rules choices" }));
-    expect(
-      (screen.getByRole("button", { name: "Create draft with this allocation" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Create draft with this allocation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next: Strengths and choices" }));
+    expect((screen.getByRole("button", { name: "Use these strengths" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Use these strengths" }));
     expect(api.create).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Review authoritative campaign roster" }));
     expect(props.onReviewCampaignRoster).toHaveBeenCalledOnce();
@@ -4407,10 +4405,10 @@ describe("character builder and advancement safety flows", () => {
   it("validates standard-array uniqueness and point-buy budget before create", async () => {
     const onContinue = vi.fn();
     render(<AttributeAllocator onContinue={onContinue} />);
-    const create = screen.getByRole("button", { name: "Create draft with this allocation" });
+    const create = screen.getByRole("button", { name: "Use these strengths" });
     expect((create as HTMLButtonElement).disabled).toBe(false);
     fireEvent.change(screen.getByLabelText("Might score"), { target: { value: "14" } });
-    expect(await screen.findByText(/Assign each standard-array value exactly once/)).toBeTruthy();
+    expect(await screen.findByText(/Use each number once/)).toBeTruthy();
     expect((create as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(create);
     expect(onContinue).not.toHaveBeenCalled();
@@ -4458,8 +4456,8 @@ describe("character builder and advancement safety flows", () => {
         onOpenCharacter={vi.fn()}
       />,
     );
-    const reroll = await screen.findByRole("button", { name: "Reroll all stats" });
-    fireEvent.click(screen.getByText("Show auditable dice"));
+    const reroll = await screen.findByRole("button", { name: "Roll them all again" });
+    fireEvent.click(screen.getByText("Show the dice"));
     expect(screen.getByText("might", { selector: "strong" })).toBeTruthy();
     fireEvent.click(reroll);
     expect(await screen.findByText(/New roll saved at revision 2/)).toBeTruthy();
@@ -4535,12 +4533,12 @@ describe("character builder and advancement safety flows", () => {
     expect(await screen.findByRole("heading", { name: "Level 2" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Level 3" })).toBeTruthy();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "pack:1:moon-step" } });
-    expect(screen.queryByRole("button", { name: "Apply reviewed levels once" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Level up now" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Level 3" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Calculate exact changes" }));
-    await screen.findByText("Exact advancement changes are ready for review.");
-    fireEvent.click(screen.getByRole("button", { name: "Apply reviewed levels once" }));
-    expect(await screen.findByText(/reviewed preview and sheet remain unchanged/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show what changes" }));
+    await screen.findByText("Here is what changes. Look it over.");
+    fireEvent.click(screen.getByRole("button", { name: "Level up now" }));
+    expect(await screen.findByText(/Levelling up was not accepted. Nothing changed/)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Level 3" })).toBeTruthy();
     expect(api.apply).toHaveBeenCalledTimes(1);
   });

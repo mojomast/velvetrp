@@ -534,10 +534,10 @@ describe("connected worldbuilding workspace", () => {
       <QuestJournalPage campaignId="campaign" authorization={authorization("player")} api={api} onBack={vi.fn()} />,
     );
     await screen.findByRole("option", { name: "Opening night (Tala)" });
-    fireEvent.change(screen.getByLabelText("Recipient room"), { target: { value: "session" } });
+    fireEvent.change(screen.getByLabelText("Game"), { target: { value: "session" } });
     await screen.findByRole("option", { name: "Tala" });
-    fireEvent.change(screen.getByLabelText("Claiming character"), { target: { value: "actor" } });
-    fireEvent.click(screen.getByRole("button", { name: "Claim this reward" }));
+    fireEvent.change(screen.getByLabelText("Hero"), { target: { value: "actor" } });
+    fireEvent.click(screen.getByRole("button", { name: "Take this reward" }));
     await screen.findByText("Command outcome unresolved");
     expect(api.command).toHaveBeenCalledWith(
       "quest",

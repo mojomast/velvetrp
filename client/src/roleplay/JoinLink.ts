@@ -44,3 +44,31 @@ export function roomAddressFor(pathname: string, link: Pick<JoinLink, "campaignI
   const part = encodeURIComponent;
   return `${pathname}?deepLink#/campaign/${part(link.campaignId)}/play/${part(link.sessionId)}`;
 }
+
+const MADE_KEY = "velvet.invites-made.v1";
+const MADE_LIMIT = 20;
+
+const readMade = (): string[] => {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(MADE_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Remembers, on this device only, that this browser made an invite to a game. Without remote sign-in every browser with
+ * no session reads as the owner, so this is what tells the owner's own browser from a friend's on the join page.
+ */
+export function rememberInviteMade(campaignId: string): void {
+  try {
+    const made = [campaignId, ...readMade().filter((entry) => entry !== campaignId)].slice(0, MADE_LIMIT);
+    localStorage.setItem(MADE_KEY, JSON.stringify(made));
+  } catch {
+    /* only a warning depends on it */
+  }
+}
+
+/** Whether this browser made an invite to the game. */
+export const madeInviteHere = (campaignId: string): boolean => readMade().includes(campaignId);

@@ -80,6 +80,19 @@ export async function requireRequestPrincipal(request: FastifyRequest, reply: Fa
   return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required");
 }
 
+/**
+ * For a route that acts as the owner whoever asks (the tools for making a world, the older character and chat routes,
+ * provider settings): an invited player is refused, and so is anybody unknown where remote sign-in is required.
+ */
+export async function requireLocalOwner(request: FastifyRequest, reply: FastifyReply) {
+  const principalId = getRequestPrincipal(request);
+  if (principalId === LOCAL_OWNER_PRINCIPAL_ID) return;
+  reply.header("cache-control", "private, no-store");
+  if (principalId === null)
+    return sendApiProblem(request, reply, 401, "RPG_AUTHENTICATION_REQUIRED", "Authentication required");
+  return sendApiProblem(request, reply, 403, "RPG_FORBIDDEN", "Only the owner of this game can do this");
+}
+
 /** Who is asking, on a route that `requireRequestPrincipal` guards. It never falls back to anybody. */
 export function principalOf(request: FastifyRequest): string {
   const principalId = getRequestPrincipal(request);

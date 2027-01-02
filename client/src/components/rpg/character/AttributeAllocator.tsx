@@ -49,15 +49,13 @@ export function AttributeAllocator({ disabled = false, onContinue }: AttributeAl
     <section className="builder-section attribute-allocator" aria-labelledby="allocation-heading">
       <div className="builder-section-heading">
         <div>
-          <p className="eyebrow">RULES CHOICES</p>
-          <h2 id="allocation-heading">Allocate attributes</h2>
+          <p className="eyebrow">Strengths</p>
+          <h2 id="allocation-heading">Set your strengths</h2>
         </div>
       </div>
-      <p className="builder-help">
-        Choose a rules-supported method. Rolls and all derived statistics are calculated only by the server.
-      </p>
+      <p className="builder-help">Choose how to set them. The game does the rolling and the sums for you.</p>
       <fieldset disabled={disabled}>
-        <legend>Allocation method</legend>
+        <legend>How to set them</legend>
         <div className="allocation-methods">
           {(["standard-array", "point-buy", "manual", "server-roll"] as const).map((value) => (
             <label key={value}>
@@ -70,7 +68,7 @@ export function AttributeAllocator({ disabled = false, onContinue }: AttributeAl
               />
               <span>
                 {value === "server-roll"
-                  ? "Server roll"
+                  ? "Roll the dice"
                   : value
                       .split("-")
                       .map((part) => part[0]!.toUpperCase() + part.slice(1))
@@ -86,7 +84,7 @@ export function AttributeAllocator({ disabled = false, onContinue }: AttributeAl
           disabled={disabled}
           aria-describedby={!parsed.success ? "allocation-error" : undefined}
         >
-          <legend>Attribute scores</legend>
+          <legend>Strengths</legend>
           {CHARACTER_BUILDER_ATTRIBUTE_IDS.map((id, index) => (
             <label className="field" key={id}>
               <span>{labels[id]}</span>
@@ -117,9 +115,7 @@ export function AttributeAllocator({ disabled = false, onContinue }: AttributeAl
           ))}
         </fieldset>
       ) : (
-        <p className="builder-callout">
-          The server will make and persist one auditable 4d6 roll for each attribute when the draft is created.
-        </p>
+        <p className="builder-callout">The game rolls four dice for each strength and keeps the best three.</p>
       )}
       {method === "point-buy" && (
         <p className="builder-help">
@@ -129,14 +125,14 @@ export function AttributeAllocator({ disabled = false, onContinue }: AttributeAl
       {!parsed.success && (
         <p className="form-error" id="allocation-error" role="alert">
           {method === "standard-array"
-            ? "Assign each standard-array value exactly once."
+            ? "Use each number once."
             : method === "point-buy"
-              ? `Spend exactly ${CHARACTER_BUILDER_POINT_BUY_BUDGET} points using scores from 8 through 15.`
-              : "Enter a score from 3 through 20 for every attribute."}
+              ? `Spend all ${CHARACTER_BUILDER_POINT_BUY_BUDGET} points. Each strength goes from 8 to 15.`
+              : "Give every strength a number from 3 to 20."}
         </p>
       )}
       <button className="primary" type="button" disabled={disabled || !parsed.success} onClick={submit}>
-        Create draft with this allocation
+        Use these strengths
       </button>
     </section>
   );

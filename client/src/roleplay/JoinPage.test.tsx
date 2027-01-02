@@ -1,8 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ApiProblem } from "@velvet/contracts";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ApiError } from "../api";
-import { JoinGate, JoinPage } from "./JoinPage";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, getCampaignPlayBootstrap } from "../api";
+import { rememberInviteMade } from "./JoinLink";
+import { JoinGate, JoinPage, partHere } from "./JoinPage";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  getCampaignPlayBootstrap: vi.fn().mockRejectedValue(new Error("no game here")),
+}));
 
 const problem = (status: number, code: string) =>
   new ApiError(status, code, [], false, { code } as unknown as ApiProblem);
@@ -102,4 +108,62 @@ it("says a broken link is broken, and leaves every other address to the app", ()
     </JoinGate>,
   );
   expect(screen.getByText("The app")).toBeTruthy();
+});
+
+describe("a browser that is already in the game", () => {
+  const owner = () => vi.fn().mockResolvedValue("owner");
+
+  it("warns before the owner becomes the new player, and goes back to the game without using the invite", async () => {
+    const redeem = vi.fn();
+    const onJoined = vi.fn();
+    const onBack = vi.fn();
+    render(<JoinPage link={link} redeem={redeem} onJoined={onJoined} onBack={onBack} part={owner()} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/already runs this game.*becomes the new player/);
+    fireEvent.click(screen.getByRole("button", { name: "Go back to the game" }));
+    expect(onBack).toHaveBeenCalledWith(link);
+    expect(redeem).not.toHaveBeenCalled();
+    expect(onJoined).not.toHaveBeenCalled();
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
+      "/?deepLink#/campaign/campaign-1/play/room-1",
+    );
+  });
+
+  it("joins anyway when asked", async () => {
+    const redeem = vi.fn().mockResolvedValue({});
+    const onJoined = vi.fn();
+    render(<JoinPage link={link} redeem={redeem} onJoined={onJoined} part={owner()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Join anyway" }));
+    fireEvent.change(nameBox(), { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join the game" }));
+    await vi.waitFor(() => expect(onJoined).toHaveBeenCalledWith(link));
+    expect(redeem).toHaveBeenCalledWith(token, "Sam");
+  });
+
+  it("waits for the check before using the invite up, even when Join is pressed at once", async () => {
+    let answer!: (role: string | null) => void;
+    const part = vi.fn(() => new Promise<string | null>((done) => (answer = done)));
+    const redeem = vi.fn();
+    render(<JoinPage link={link} redeem={redeem} onJoined={vi.fn()} part={part} />);
+    fireEvent.change(nameBox(), { target: { value: "Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Join the game" }));
+    answer("player");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/already plays in this game/);
+    expect(redeem).not.toHaveBeenCalled();
+    expect(part).toHaveBeenCalledWith("campaign-1", "room-1");
+  });
+
+  it("reads the owner only in a browser that made an invite, since any browser without a session reads as the owner", async () => {
+    localStorage.clear();
+    const bootstrap = (role: string) => ({ principal: { role } }) as never;
+    vi.mocked(getCampaignPlayBootstrap).mockResolvedValue(bootstrap("owner"));
+    expect(await partHere("campaign-1", "room-1")).toBeNull();
+    rememberInviteMade("campaign-1");
+    expect(await partHere("campaign-1", "room-1")).toBe("owner");
+    expect(await partHere("campaign-2", "room-1")).toBeNull();
+    vi.mocked(getCampaignPlayBootstrap).mockResolvedValue(bootstrap("player"));
+    expect(await partHere("campaign-2", "room-1")).toBe("player");
+    vi.mocked(getCampaignPlayBootstrap).mockRejectedValue(new Error("signed out"));
+    expect(await partHere("campaign-1", "room-1")).toBeNull();
+    localStorage.clear();
+  });
 });

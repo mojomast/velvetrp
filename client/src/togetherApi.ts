@@ -12,6 +12,7 @@ import {
   type TakeSeatRequest,
 } from "@velvet/contracts";
 import { ApiInputError, errorFromResponse } from "./api";
+import { rememberInviteMade } from "./roleplay/JoinLink";
 import { createClientId } from "./utils/clientId";
 
 /** Calls for playing together: who is writing, seats and invites. Kept apart from api.ts so each part stays small. */
@@ -61,7 +62,10 @@ export async function createPlayerInvite(
     method: "POST",
     body: JSON.stringify({ role: "player", expectedRevision, idempotencyKey }),
   });
-  return campaignInviteCreateResponseSchema.parse(body);
+  const invite = campaignInviteCreateResponseSchema.parse(body);
+  // So that opening the link in this same browser warns before it turns the owner into the new player.
+  rememberInviteMade(campaignId);
+  return invite;
 }
 
 /** Uses up an invite. The server answers with a sign-in cookie for this browser. */

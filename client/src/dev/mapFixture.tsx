@@ -149,7 +149,7 @@ function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
           <span>{scene.mode}</span>
         </header>
         <details>
-          <summary tabIndex={-1}>About this location</summary>
+          <summary tabIndex={-1}>About this place</summary>
         </details>
         <TacticalMapCanvas
           projection={projection}
@@ -160,8 +160,8 @@ function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
           }}
         />
         {path && (
-          <div className="tactical-map-confirm" role="group" aria-label="Confirm tactical movement">
-            <p>The highlighted server path costs {(path.length - 1) * 5} feet.</p>
+          <div className="tactical-map-confirm" role="group" aria-label="Confirm the move">
+            <p>The marked way there is {(path.length - 1) * 5} feet.</p>
             <button type="button" className="primary" onClick={() => scene.moved && setProjection(scene.moved)}>
               Confirm move
             </button>
@@ -170,23 +170,23 @@ function Fixture({ scene, ownTurn }: { scene: Scene; ownTurn: boolean }) {
               className="ghost"
               onClick={() => setProjection({ ...projection, authoritativePath: null })}
             >
-              Cancel preview
+              Stay here
             </button>
           </div>
         )}
         <p role="status" aria-label="Map selection">
-          Select a token to inspect it, or an empty visible cell to preview movement.
+          Press someone to see who they are, or an empty square to see the way there.
         </p>
         <details className="tactical-movement-details">
-          <summary>Movement allowance and map revisions</summary>
+          <summary>How far you can move</summary>
           <p>Fixture data; no server is involved.</p>
         </details>
         <p className="tactical-map-notice" role="status">
-          Server-owned movement and visibility.
+          The map shows what your hero can see.
         </p>
         {/* Like the panel's 15 second refresh: equal content in a new object. */}
         <button type="button" className="ghost" onClick={() => setProjection(structuredClone(projection))}>
-          Refresh tactical map
+          Update the map
         </button>
         {scene.concealed && (
           <button type="button" className="ghost" onClick={() => setProjection(scene.concealed!)}>

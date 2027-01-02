@@ -16,7 +16,7 @@ async function openInlineBuilder(page: Page, request: APIRequestContext, name: s
   await page.goto("/");
   await page.getByRole("button", { name: `Open campaign ${name}`, exact: true }).click();
   await page.getByRole("button", { name: "Build a character", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Character builder", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Build a hero", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create new persona", exact: true }).click();
   return campaign.id as string;
 }
@@ -47,13 +47,13 @@ async function verifyDraftPersona(
   width: number,
 ) {
   await expect(page.getByRole("combobox", { name: "Persona", exact: true })).toHaveValue(personaId);
-  await page.getByRole("button", { name: "Next: Rules choices", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Allocate attributes", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next: Strengths and choices", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Set your strengths", exact: true })).toBeVisible();
   const path = `/api/rpg/v1/campaigns/${campaignId}/character-drafts`;
   const saved = page.waitForResponse(
     (response) => new URL(response.url()).pathname === path && response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Create draft with this allocation", exact: true }).click();
+  await page.getByRole("button", { name: "Use these strengths", exact: true }).click();
   const response = await saved;
   expect(response.status(), await response.text()).toBe(201);
   const { draft } = characterDraftHttpMutationResultSchema.parse(await response.json());
@@ -65,7 +65,7 @@ async function verifyDraftPersona(
     campaignId,
     personaId,
   });
-  await expect(page.getByRole("heading", { name: "Required choices", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Make your choices", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 }
 
@@ -185,7 +185,7 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Create persona once", exact: true }).click();
     expect(await age.evaluate((element) => (element as HTMLInputElement).validity.rangeUnderflow)).toBe(true);
     expect(posts).toHaveLength(0);
-    await expect(page.getByRole("button", { name: "Next: Rules choices", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Next: Strengths and choices", exact: true })).toBeDisabled();
     await age.fill("30");
     const created = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/characters" && response.request().method() === "POST",
@@ -230,7 +230,7 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Create persona once", exact: true }).click();
     await expect(page.getByText(/Persona creation outcome is uncertain/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Create persona once", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Next: Rules choices", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Next: Strengths and choices", exact: true })).toBeDisabled();
     await page.getByRole("button", { name: /Back to campaign/ }).click();
     await page.getByRole("button", { name: "Build a character", exact: true }).click();
     await page.getByRole("button", { name: "Create new persona", exact: true }).click();

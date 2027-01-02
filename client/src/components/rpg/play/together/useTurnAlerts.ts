@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TableView } from "@velvet/contracts";
 import { actedWords, playedByOther, playingTogether } from "./togetherWords";
 
@@ -35,6 +35,7 @@ export function useTurnAlerts({
   turns,
   ready,
   refresh,
+  ownHeroIds = null,
 }: {
   view: TableView | null;
   /** The story as the page has it, oldest first. */
@@ -43,47 +44,74 @@ export function useTurnAlerts({
   ready: boolean;
   /** Reads the story again; called now and then while the page is hidden, so that news can reach a hidden tab. */
   refresh?: () => void;
+  /** Every hero a player plays (see OwnHeroes); null for an owner or GM. Their turns are never news to them. */
+  ownHeroIds?: readonly string[] | null;
 }): TurnAlerts {
-  const together = playingTogether(view);
+  const mineKey = ownHeroIds === null ? null : ownHeroIds.join("\n");
+  const mine = useMemo(() => (mineKey === null ? null : new Set(mineKey ? mineKey.split("\n") : [])), [mineKey]);
+  const together = playingTogether(view, mine);
   const [alert, setAlert] = useState<TurnAlert | null>(null);
   const [announcement, setAnnouncement] = useState<TurnAlert | null>(null);
   const [away, setAway] = useState(0);
   const count = useRef(0);
+  /** The notice up now, so that the same words are not put up again on top of it. */
+  const shown = useRef<TurnAlert | null>(null);
   const seenTurns = useRef<Set<string> | null>(null);
-  const wasYourTurn = useRef<boolean | null>(null);
+  /** The last fight turn seen, for the hero the viewer plays then; null until the table has been read once. */
+  const lastFight = useRef<{ hero: string | null; yourTurn: boolean } | null>(null);
+
+  useEffect(() => {
+    shown.current = alert;
+  }, [alert]);
 
   const raise = useCallback((words: string) => {
+    if (hidden()) setAway((value) => value + 1);
+    // The same notice is still up: say it once.
+    if (shown.current?.words === words) return;
     count.current += 1;
     const said = { id: `alert:${count.current}`, words };
+    shown.current = said;
     setAlert(said);
     setAnnouncement(said);
-    if (hidden()) setAway((value) => value + 1);
   }, []);
 
-  // A fight's turn coming to the viewer.
+  // A fight's turn coming to the viewer. The first table read, and a switch to another hero, are not news.
+  const hasView = view !== null;
+  const hero = view?.party.find((member) => member.you)?.actorId ?? null;
   const yourTurn = view?.fight?.yourTurn ?? false;
   useEffect(() => {
-    const before = wasYourTurn.current;
-    wasYourTurn.current = yourTurn;
-    if (together && before === false && yourTurn) raise("Your turn");
-  }, [together, yourTurn, raise]);
+    if (!hasView) return;
+    const before = lastFight.current;
+    lastFight.current = { hero, yourTurn };
+    if (together && before && before.hero === hero && !before.yourTurn && yourTurn) raise("Your turn");
+  }, [hasView, hero, together, yourTurn, raise]);
 
   // Another player's turn landing while the page is hidden.
   useEffect(() => {
-    if (!ready) seenTurns.current = null;
-    if (!seenTurns.current) {
-      if (ready) seenTurns.current = new Set(turns.map((turn) => turn.turnId));
+    if (!ready) {
+      seenTurns.current = null;
       return;
     }
     const known = seenTurns.current;
-    const fresh = turns.filter((turn) => !known.has(turn.turnId));
-    for (const turn of fresh) known.add(turn.turnId);
+    // The story as first read, after a reload too, is not news.
+    if (!known) {
+      seenTurns.current = new Set(turns.map((turn) => turn.turnId));
+      return;
+    }
+    // Only turns after the newest one already known are news: an older part of the story read in later never is, and
+    // a story with none of the known turns in it is another story, read afresh.
+    let newest = -1;
+    turns.forEach((turn, at) => {
+      if (known.has(turn.turnId)) newest = at;
+    });
+    const fresh = known.size > 0 && newest === -1 ? [] : turns.slice(newest + 1);
+    for (const turn of turns) known.add(turn.turnId);
     if (!together || !view || !hidden()) return;
     for (const turn of fresh) {
       const member = view.party.find((entry) => entry.actorId === turn.actorId);
-      if (member && playedByOther(member, view)) raise(actedWords(member));
+      if (member && playedByOther(member, view, mine)) raise(actedWords(member));
     }
-  }, [turns, ready, together, view, raise]);
+  }, [turns, ready, together, view, mine, raise]);
 
   // The count before the title, while the tab is hidden; gone again once the viewer looks.
   useEffect(() => {

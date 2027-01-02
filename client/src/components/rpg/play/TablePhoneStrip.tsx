@@ -5,7 +5,7 @@ import { HOSTILE, Token } from "./PanelPeople";
 import { fightWords, peopleHere } from "./panelWords";
 import { callName } from "./playWords";
 import { freshWords, useFreshPeople, type Fresh } from "./useFreshPeople";
-import { writingWords } from "./together/togetherWords";
+import { writingWords, type OwnHeroes } from "./together/togetherWords";
 import "./tablePanel.css";
 
 /** Above this the panel stands beside the story. The play screen's stylesheet has the same number. */
@@ -58,7 +58,16 @@ function after(view: TableView): Pill[] {
 }
 
 /** On a phone, the most pressing things beside the story, and the whole panel a press away. */
-export function TablePhoneStrip({ view, panel }: { view: TableView; panel: (close: () => void) => ReactNode }) {
+export function TablePhoneStrip({
+  view,
+  panel,
+  mine = null,
+}: {
+  view: TableView;
+  panel: (close: () => void) => ReactNode;
+  /** The heroes a player plays, so that theirs never show as somebody else's (see OwnHeroes). */
+  mine?: OwnHeroes;
+}) {
   const marks = useFreshPeople(view);
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -113,7 +122,7 @@ export function TablePhoneStrip({ view, panel }: { view: TableView; panel: (clos
 
   const hurt = me?.health && me.health.current < me.health.max ? me.health : null;
   // Only when another person plays here and is writing now.
-  const writing = writingWords(view);
+  const writing = writingWords(view, mine);
   const list: Pill[] = [
     ...pills(view, marks),
     ...(writing ? [{ id: "writing", words: writing }] : []),

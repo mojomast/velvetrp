@@ -146,3 +146,18 @@ it("offers to look again when the heroes could not be read", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Look again" }));
   expect(await screen.findByRole("heading", { name: "Choose your hero" })).toBeTruthy();
 });
+
+it("keeps the free heroes playable after the hero maker is closed", async () => {
+  const given = props({
+    creator: (_bring, close) => (
+      <button type="button" onClick={close}>
+        Back to the free heroes
+      </button>
+    ),
+  });
+  render(<SeatChooser {...given} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Make my own hero" }));
+  fireEvent.click(screen.getByRole("button", { name: "Back to the free heroes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Play this hero: Wren Ashdown" }));
+  await waitFor(() => expect(given.onSeated).toHaveBeenCalledWith("wren"));
+});

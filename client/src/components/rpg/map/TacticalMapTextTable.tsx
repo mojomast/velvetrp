@@ -17,14 +17,14 @@ export const TacticalMapTextTable = memo(function TacticalMapTextTable({
   onSelect,
 }: TacticalMapTextTableProps) {
   return (
-    <table aria-label={`${label} text equivalent`}>
-      <caption>Server-visible map cells and tokens</caption>
+    <table aria-label={`${label} as a list`}>
+      <caption>The squares you know, and who is on them</caption>
       <thead>
         <tr>
-          <th scope="col">Cell</th>
-          <th scope="col">Terrain</th>
-          <th scope="col">Visibility</th>
-          <th scope="col">Occupants</th>
+          <th scope="col">Square</th>
+          <th scope="col">Ground</th>
+          <th scope="col">In sight</th>
+          <th scope="col">Who is there</th>
         </tr>
       </thead>
       <tbody>
@@ -45,7 +45,7 @@ export const TacticalMapTextTable = memo(function TacticalMapTextTable({
               </th>
               <td>{tile.terrain}</td>
               <td>{tile.visibility}</td>
-              <td>{occupants.map((token) => token.label).join(", ") || "None"}</td>
+              <td>{occupants.map((token) => token.label).join(", ") || "Nobody"}</td>
             </tr>
           );
         })}

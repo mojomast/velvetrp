@@ -111,6 +111,23 @@ describe("TablePanel", () => {
     expect(within(region("Your party")).queryByText("Writing…")).toBeNull();
   });
 
+  it("tells a player's own second hero from somebody else's by the heroes they play, not by name", () => {
+    // Kim plays Tessel under the same name as the viewer; the viewer's own second hero shows another name.
+    const namesake = {
+      ...view,
+      party: [
+        ...view.party.map((member) => (member.you ? member : { ...member, playedBy: "Sam" })),
+        { ...view.party[1]!, actorId: "oddo", name: "Oddo", playedBy: "Sammy", place: "Rolling Furnace" },
+      ],
+    };
+    render(panel({ view: namesake, mine: new Set(["brannoch", "oddo"]) }));
+    const party = region("Your party");
+    expect(within(party).getByRole("group", { name: "Elsewhere: Slake-Head" }).textContent).toContain("Played by Sam");
+    const mineHere = within(party).getByRole("group", { name: "With you at Rolling Furnace" });
+    expect(mineHere.textContent).toContain("Oddo");
+    expect(mineHere.textContent).not.toContain("Played by");
+  });
+
   it("names whose turn it is in a fight without a goal", () => {
     render(panel({ view: { ...view, fight: { round: 2, turnOf: "Rennick Voss", yourTurn: false, goal: null } } }));
     expect(region("The fight").textContent).toBe("Rennick Voss’s turnRound 2");
