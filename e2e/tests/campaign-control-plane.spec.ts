@@ -6,6 +6,8 @@ import path from "node:path";
 import {
   campaignRoomActivationReadinessSchema,
   campaignRoomActivationResponseSchema,
+  characterDraftHttpFinalizationResultSchema,
+  characterDraftHttpMutationResultSchema,
   generatedCampaignContentProviderSchema,
   tacticalMapMoveResponseSchema,
   tacticalMapPreviewResponseSchema,
@@ -707,7 +709,7 @@ for (const device of [
       request,
     }) => {
       const name = `Control plane ${device.name} builder ${randomUUID().slice(0, 8)}`;
-      const persona = await api<{ id: string }>(request, "POST", "/characters", {
+      const persona = await api<{ id: string; name: string }>(request, "POST", "/characters", {
         name: `${device.name}-control-plane-builder-persona-with-technical-identity`,
         age: 30,
         archetype: "Coastal explorer",
@@ -739,38 +741,95 @@ for (const device of [
       await api(request, "PUT", `/rpg/v1/campaigns/${campaign.id}/rooms`, { sessionId: room.id });
       await openCampaign(page, name);
       await page.getByRole("button", { name: "Build a character", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Build a hero", exact: true })).toBeVisible();
-      await expect(page.getByRole("heading", { name: "Set your strengths", exact: true })).toBeHidden();
-      await page.getByRole("combobox", { name: "Persona", exact: true }).selectOption(persona.id);
-      await noOverflow(page);
-      await page.getByRole("button", { name: "Next: Strengths and choices", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Set your strengths", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Next: Look it over", exact: true })).toBeDisabled();
-      await page.getByRole("button", { name: "Use these strengths", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Make your choices", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Next: Look it over", exact: true })).toBeDisabled();
-      for (const kind of ["race", "background", "class"] as const) {
-        const definition = MECHANICS_STARTER_CATALOG.definitions.find((value) => value.reference.kind === kind)!;
-        const saved = page.waitForResponse(
+      const studio = page.locator(".studio");
+      const stepHeading = (heading: string) => studio.getByRole("heading", { name: heading, level: 2, exact: true });
+      // "Next: <step>" on a wide screen; a plain "Next" in the phone's bottom bar.
+      const next = studio.getByRole("button", { name: /^Next(: .+)?$/ });
+      const drafts = `/api/rpg/v1/campaigns/${campaign.id}/character-drafts`;
+      const saved = () =>
+        page.waitForResponse(
           (response) => response.request().method() === "PATCH" && response.url().includes("/character-drafts/"),
         );
-        const choice = page.getByRole("radio", { name: new RegExp(`^${definition.name}`) });
+      await expect(stepHeading("Who are you playing?")).toBeVisible();
+      // Nothing is started until a character is picked.
+      await expect(next).toBeDisabled();
+      await noOverflow(page);
+      // Picking the character starts the draft, with the fixed set of scores (the studio has no separate scores step
+      // before the draft exists).
+      const started = page.waitForResponse(
+        (response) => response.request().method() === "POST" && new URL(response.url()).pathname === drafts,
+      );
+      await studio.getByRole("button", { name: persona.name, exact: true }).click();
+      const startResponse = await started;
+      expect(startResponse.status(), await startResponse.text()).toBe(201);
+      const { draft } = characterDraftHttpMutationResultSchema.parse(await startResponse.json());
+      expect(draft).toMatchObject({ personaId: persona.id, allocation: { method: "standard-array" } });
+      // The new draft cannot be finished before its choices are made.
+      expect(draft.completion.complete).toBe(false);
+      await expect(stepHeading("How do you want to start?")).toBeVisible();
+      await studio.getByRole("button", { name: /^Build it myself/ }).click();
+      const choose = async (kind: "race" | "class", group: string) => {
+        const definition = MECHANICS_STARTER_CATALOG.definitions.find((value) => value.reference.kind === kind)!;
+        const change = saved();
+        const choice = studio
+          .getByRole("radiogroup", { name: group, exact: true })
+          .getByRole("radio", { name: definition.name, exact: true });
         await choice.click();
-        expect((await saved).status()).toBe(200);
+        expect((await change).status()).toBe(200);
         await expect(choice).toBeChecked();
-      }
-      await page.getByRole("radio", { name: /^Background kit/ }).click();
-      await expect(page.getByRole("radio", { name: /^Background kit/ })).toBeChecked();
-      await expect(page.getByRole("button", { name: "Next: Look it over", exact: true })).toBeEnabled();
+      };
+      await choose("race", "Where does your hero come from?");
+      await next.click();
+      await choose("class", "What does your hero do?");
+      await next.click();
+      await expect(stepHeading("What is your hero good at?")).toBeVisible();
+      // The pack has one background, so the studio chooses it as the step opens.
+      const background = MECHANICS_STARTER_CATALOG.definitions.find((value) => value.reference.kind === "background")!;
+      const pastChosen = saved();
+      await next.click();
+      await expect(stepHeading("What did your hero do before?")).toBeVisible();
+      const pastResponse = await pastChosen;
+      expect(pastResponse.status()).toBe(200);
+      expect(
+        characterDraftHttpMutationResultSchema.parse(await pastResponse.json()).draft.selections.background
+          ?.definitionId,
+      ).toBe(background.reference.definitionId);
+      await expect(
+        studio.getByText(`${background.name} is the one past in this game, so it is already chosen for you.`),
+      ).toBeVisible();
+      const kit = studio
+        .getByRole("radiogroup", { name: "What do you carry?", exact: true })
+        .getByRole("radio", { name: "A ready pack", exact: true });
+      const kitChosen = saved();
+      await kit.click();
+      expect((await kitChosen).status()).toBe(200);
+      await expect(kit).toBeChecked();
       await noOverflow(page);
-      await page.getByRole("button", { name: "Next: Look it over", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Look over your hero", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Make my hero", exact: true })).toBeDisabled();
+      await next.click();
+      await expect(stepHeading("Check and finish")).toBeVisible();
+      await expect(studio.getByText("Your hero is ready.")).toBeVisible();
+      const finish = studio.getByRole("button", { name: "Finish my hero", exact: true });
+      await expect(finish).toBeEnabled();
       await noOverflow(page);
-      await page.getByRole("checkbox", { name: /^I reviewed the server preview/ }).check();
-      await page.getByRole("button", { name: "Make my hero", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Your hero is ready", exact: true })).toBeVisible();
-      await expect(page.getByText(/^Authoritative sheet: level 1/)).toBeVisible();
+      const finalized = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === `${drafts}/${draft.id}/finalize`,
+      );
+      await finish.click();
+      const finalResponse = await finalized;
+      expect(finalResponse.status(), await finalResponse.text()).toBe(201);
+      const result = characterDraftHttpFinalizationResultSchema.parse(await finalResponse.json());
+      await expect(
+        studio.getByRole("heading", { name: `${persona.name} is ready to play.`, exact: true }),
+      ).toBeVisible();
+      // The real sheet: level 1, with health set to the derived maximum.
+      expect(result.sheet.classes.reduce((total, entry) => total + entry.level, 0)).toBe(1);
+      expect(result.resources[0].max).toBe(result.receipt.derived.maxHp);
+      const workspace = await request.get(
+        `/api/rpg/v1/campaigns/${campaign.id}/characters/${result.character.id}/workspace`,
+      );
+      expect(workspace.status(), await workspace.text()).toBe(200);
       const activationRequests: string[] = [];
       page.on("request", (event) => {
         if (event.url().includes("/activation-")) activationRequests.push(event.method());
