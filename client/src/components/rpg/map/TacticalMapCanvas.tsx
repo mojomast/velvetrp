@@ -83,7 +83,10 @@ const measure = (canvas: HTMLCanvasElement | null): MapSize => ({
   height: canvas?.clientHeight ?? 0,
   devicePixelRatio: window.devicePixelRatio || 1,
 });
-const currentTheme = (): MapTheme => (document.documentElement.dataset.theme === "contrast" ? "contrast" : "default");
+const currentTheme = (): MapTheme => {
+  const { theme, contrast } = document.documentElement.dataset;
+  return contrast === "more" ? "contrast" : theme === "dark" ? "night" : "default";
+};
 const prefersReducedMotion = (): boolean =>
   typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -272,7 +275,7 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
     resizesRef.current = resizes;
     if (canvasRef.current) resizes?.observe(canvasRef.current);
     const themes = new MutationObserver(sync);
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-contrast"] });
     window.addEventListener("resize", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
@@ -291,7 +294,7 @@ function useMapRenderer(frame: MapFrame, viewRef: RefObject<TacticalMapViewState
 /** Draws a server projection. It performs no visibility, pathfinding, or rules calculations. */
 export function TacticalMapCanvas({
   projection: receivedProjection,
-  label = "Tactical map",
+  label = "Map of this place",
   onSelectionChange,
   onViewChange,
   controlledTokenId = null,
@@ -486,14 +489,13 @@ export function TacticalMapCanvas({
         </button>
         <button
           type="button"
-          aria-label="Center controlled token"
           disabled={!controlledToken}
           onClick={() => {
             if (controlledToken)
               updateView(withCamera(view, centerOnToken(cameraOf(view), controlledToken, viewport())));
           }}
         >
-          Center token
+          Center on my hero
         </button>
       </div>
       <div
@@ -548,22 +550,22 @@ export function TacticalMapCanvas({
       </div>
       <p role="status">
         {view.cursor
-          ? `Map cursor: ${view.cursor.x + 1}, ${view.cursor.y + 1}. Press Enter to select.`
-          : "Select a cell to inspect or preview movement."}
+          ? `On square ${view.cursor.x + 1}, ${view.cursor.y + 1}. Press Enter to pick it.`
+          : "Press a square to see what is there and the way to it."}
       </p>
       <p role="status" aria-label="Selected cell details">
         {view.selected
           ? selectedTile
-            ? `Cell ${view.selected.x + 1}, ${view.selected.y + 1}: ${selectedTile.terrain}, ${selectedTile.visibility}.`
-            : "No projected cell details are available for this selection."
-          : "No cell selected."}
+            ? `Square ${view.selected.x + 1}, ${view.selected.y + 1}: ${selectedTile.terrain}, ${selectedTile.visibility}.`
+            : "Nothing is known about that square."
+          : "No square picked."}
       </p>
       <details className="tactical-camera-details">
-        <summary>Camera controls and movement help</summary>
+        <summary>Moving around the map</summary>
         <p id={descriptionId}>
-          Square grid, five feet per cell. Arrow keys move the map cursor; Enter selects; plus and minus zoom. Drag to
-          pan, or use the pan buttons. Selecting a cell never moves a token: review the server path and confirm
-          separately.
+          Each square is five feet. Arrow keys move from square to square, Enter picks one, and plus and minus zoom.
+          Drag to move the view, or use the pan buttons. Picking a square never moves your hero: you see the way there
+          first, then confirm.
         </p>
         <div className="button-row" role="group" aria-label="Pan map">
           {[
@@ -582,43 +584,42 @@ export function TacticalMapCanvas({
           ))}
         </div>
         <button type="button" onClick={() => updateView(INITIAL_MAP_VIEW)}>
-          Reset map view
+          Reset the view
         </button>
         <p aria-label="Map camera">
           Zoom: {Math.round(view.zoom * 100)}%. Pan: {Math.round(view.pan.x)}, {Math.round(view.pan.y)} pixels.
         </p>
       </details>
       <details className="tactical-map-legend">
-        <summary>Map legend</summary>
+        <summary>What the marks mean</summary>
         {rendererState === "canvas2d" ? (
           <>
             <p>
-              Terrain: . floor; # wall; = door; ~ water; ^ rubble; : sand; double quote grass; + stone; ? unknown.
-              Diagonal slash: previously explored, not currently visible. Blank space: no projected terrain.
+              Ground: . floor; # wall; = door; ~ water; ^ rubble; : sand; double quote grass; + stone; ? unknown.
+              Diagonal slash: seen before, not in sight now. Blank: nothing known.
             </p>
             <p>
-              Blue tokens: friendly; red: hostile; gold: neutral. Pale square: your controlled token. White cell
-              outline: cursor. Green cells: server-projected reachable cells; gold line: server-previewed path.
-              Reachability is not a confirmed move.
+              Blue markers: friends; red: foes; gold: neither. Pale square: your hero. White outline: the square you are
+              on. Green squares: where your hero can reach; gold line: the way there. Nothing moves until you confirm.
             </p>
           </>
         ) : (
           <>
             <p>
-              Terrain: flagstones, floor; raised block, wall; planks, door; ripples, water; scattered stones, rubble;
-              stipple, sand; tufts, grass; cracks, stone; small diamond on dark, unknown. Gray diagonal hatching:
-              previously explored, not currently visible. Blank space: no projected terrain.
+              Ground: flagstones, floor; raised block, wall; planks, door; ripples, water; scattered stones, rubble;
+              stipple, sand; tufts, grass; cracks, stone; small diamond on dark, unknown. Gray stripes: seen before, not
+              in sight now. Blank: nothing known.
             </p>
             <p>
-              Token rings: solid blue, friendly; notched red, hostile; dashed gold, neutral. Extra pale ring: your
-              controlled token. White corner brackets: cursor. Green cells: server-projected reachable cells; gold line:
-              server-previewed path. Reachability is not a confirmed move.
+              Rings: solid blue, friends; notched red, foes; dashed gold, neither. Extra pale ring: your hero. White
+              corners: the square you are on. Green squares: where your hero can reach; gold line: the way there.
+              Nothing moves until you confirm.
             </p>
           </>
         )}
       </details>
       <details>
-        <summary>Accessible cells and tokens</summary>
+        <summary>List of squares</summary>
         <TacticalMapTextTable projection={projection} label={label} onSelect={select} />
       </details>
     </section>

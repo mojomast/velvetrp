@@ -130,7 +130,7 @@ describe("MerchantVisitPanel", () => {
     expect(api.getNpcShop).toHaveBeenCalledWith("campaign", "npc-mara");
     expect(api.visitMerchant).not.toHaveBeenCalled();
     expect(api.getShop).toHaveBeenCalledWith("campaign", "ff-shop-existing");
-    expect(screen.getByText(/already stocked for Mara/)).toBeTruthy();
+    expect(screen.getByText(/already open for Mara/)).toBeTruthy();
     expect(screen.getByText("potion")).toBeTruthy();
   });
 
@@ -177,7 +177,7 @@ describe("MerchantVisitPanel", () => {
     renderPanel(api);
     fireEvent.change(screen.getByLabelText("Merchant to visit"), { target: { value: "npc-mara" } });
     fireEvent.click(screen.getByRole("button", { name: "Visit merchant" }));
-    await screen.findByText(/no public identity/);
+    await screen.findByText(/cannot trade with you yet/);
     expect(api.visitMerchant).toHaveBeenCalledTimes(1);
     expect(api.getShop).not.toHaveBeenCalled();
     expect((screen.getByRole("button", { name: "Visit merchant" }) as HTMLButtonElement).disabled).toBe(false);
@@ -187,7 +187,7 @@ describe("MerchantVisitPanel", () => {
     renderPanel(failing);
     fireEvent.change(screen.getByLabelText("Merchant to visit"), { target: { value: "npc-mara" } });
     fireEvent.click(screen.getByRole("button", { name: "Visit merchant" }));
-    await screen.findByText(/conflicts with current campaign state/);
+    await screen.findByText(/Something changed first/);
     expect(failing.visitMerchant).toHaveBeenCalledTimes(1);
     expect((screen.getByRole("button", { name: "Visit merchant" }) as HTMLButtonElement).disabled).toBe(false);
   });

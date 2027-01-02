@@ -121,7 +121,10 @@ import {
   getCampaignContextInspectionReferences,
   getCampaignContextInspection,
   getCampaignWorldState,
+  getTableView,
+  getPlaySheet,
   getStorySoFar,
+  getStoryReplay,
   generateSceneImage,
   getSceneImageGallery,
   getSceneImageJob,
@@ -207,6 +210,7 @@ import type { SceneImageApi } from "./api";
 import { sanitizeCampaignNarrativeMutations } from "./components/rpg/narrativeMutationRegistry";
 import { CampaignPlayPage, type CampaignPlayApi } from "./components/rpg/play/CampaignPlayPage";
 import { campaignDmApi } from "./components/rpg/play/CampaignDmPanel";
+import { createPlayerInvite, getRoomSeats, takeRoomSeat } from "./togetherApi";
 import { readNavigation, writeNavigation, type StoredNavigation, type View } from "./roleplay/navigation";
 import { navigationFromRoute, routeFromNavigation } from "./roleplay/route";
 import { CampaignShell, useCampaignShell, type CampaignDestination } from "./components/rpg/shell/CampaignShell";
@@ -352,7 +356,10 @@ const campaignExportApi: CampaignExportApi = { export: getCampaignExport };
 const campaignPlayApi: CampaignPlayApi = {
   dm: { ...campaignDmApi, getCampaignContextInspectionReferences, getCampaignContextInspection },
   getCampaignWorldState,
+  getTableView,
+  getPlaySheet,
   getStorySoFar,
+  getStoryReplay,
   campaignRewind: {
     getAdministration: getCampaignAdministration,
     listTimelines: listCampaignTimelines,
@@ -361,6 +368,9 @@ const campaignPlayApi: CampaignPlayApi = {
     restoreCheckpoint: restoreCampaignCheckpoint,
   },
   getCampaignPlayBootstrap,
+  getRoomSeats,
+  takeRoomSeat,
+  createPlayerInvite: (campaignId, expectedRevision) => createPlayerInvite(campaignId, expectedRevision),
   getReadyCheck: getCampaignReadyCheck,
   commandReadyCheck: commandCampaignReadyCheck,
   streamAdventureTurn,

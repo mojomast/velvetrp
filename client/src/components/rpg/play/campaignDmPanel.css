@@ -26,15 +26,15 @@
   gap: 0.75rem;
 }
 .dm-blocker {
-  border-left: 3px solid #b98746;
+  border-left: 3px solid var(--gold);
   padding-left: 0.75rem;
 }
 .dm-chronicle {
   padding: 1rem;
-  border-bottom: 1px solid #73664a;
+  border-bottom: 1px solid var(--border);
 }
 .dm-chronicle article {
-  border-left: 2px solid #b98746;
+  border-left: 2px solid var(--gold);
   padding-left: 1rem;
   margin: 1rem 0;
 }
@@ -58,7 +58,7 @@
   margin: 0;
   color: var(--muted);
   font:
-    700 10px/1.3 ui-monospace,
+    700 14px/1.3 ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
@@ -71,7 +71,7 @@
 }
 .dm-chronicle.is-compact article h4 {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .dm-chronicle-narration {
   margin: 0.25rem 0 0;
@@ -87,10 +87,10 @@
   min-height: 24px;
   margin-top: 4px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .dm-readiness {
-  border: 1px solid #73664a;
+  border: 1px solid var(--border);
   padding: 1rem;
   display: grid;
   gap: 0.75rem;
@@ -111,7 +111,7 @@
   gap: 1rem;
 }
 .dm-readiness-section {
-  border-top: 1px solid #73664a;
+  border-top: 1px solid var(--border);
   padding-top: 0.75rem;
   display: grid;
   gap: 0.5rem;
@@ -133,17 +133,17 @@
 }
 .dm-readiness-severity {
   text-transform: uppercase;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   letter-spacing: 0.05em;
 }
 .dm-readiness-blocker {
-  color: #a33;
+  color: var(--bad);
 }
 .dm-readiness-warning {
-  color: #8a651e;
+  color: var(--warn);
 }
 .dm-readiness-review {
-  color: #536b8a;
+  color: var(--info);
 }
 .dm-readiness-coverage {
   columns: 2 14rem;
@@ -154,7 +154,7 @@
   }
 }
 .dm-context-inspection {
-  border: 1px solid #73664a;
+  border: 1px solid var(--border);
   padding: 1rem;
   display: grid;
   gap: 0.75rem;
@@ -162,7 +162,7 @@
 .dm-context-inspection-result {
   max-height: min(34rem, 65vh);
   overflow: auto;
-  border-top: 1px solid #73664a;
+  border-top: 1px solid var(--border);
   padding-top: 0.75rem;
   display: grid;
   gap: 0.65rem;
@@ -172,7 +172,7 @@
   margin: 0;
 }
 .dm-context-inspection-section {
-  border-left: 2px solid #b98746;
+  border-left: 2px solid var(--gold);
   padding-left: 0.75rem;
   display: grid;
   gap: 0.35rem;
@@ -182,7 +182,7 @@
   overflow-wrap: anywhere;
 }
 .dm-context-withheld {
-  border-left: 3px solid #8a651e;
+  border-left: 3px solid var(--warn);
   padding-left: 0.75rem;
 }
 .dm-context-usage {
@@ -195,7 +195,7 @@
   min-width: 0;
 }
 .dm-context-usage dt {
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 .dm-context-usage dd {
   margin: 0.15rem 0 0;

@@ -7,14 +7,13 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignReadyCheckConflictError,
   CampaignReadyCheckUnavailableError,
   type CampaignReadyCheckRepository,
 } from "../../../repo/campaignReadyCheckRepo.js";
 
-// This is the trusted-local API, not an authenticated multiplayer endpoint.
-const PRINCIPAL = "local-owner";
 const json = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Params = { campaignId: string; sessionId: string };
 
@@ -26,6 +25,7 @@ type ReadyCheckRepositoryLike = {
 export const campaignReadyCheckHttpRoutes: FastifyPluginAsync<{
   readyCheckRepositoryAccessor: () => ReadyCheckRepositoryLike;
 }> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   // The production plugin is mounted under /api/rpg/v1; direct route tests mount
   // this plugin at the root and address the same public paths.
   const base = app.prefix ? "" : "/api/rpg/v1";
@@ -83,7 +83,7 @@ export const campaignReadyCheckHttpRoutes: FastifyPluginAsync<{
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Ready-check reads do not accept a body");
       try {
         const result = campaignReadyCheckStateSchema.parse(
-          options.readyCheckRepositoryAccessor().getReadyCheck(PRINCIPAL, campaign.data, session.data),
+          options.readyCheckRepositoryAccessor().getReadyCheck(principalOf(request), campaign.data, session.data),
         );
         if (result.campaignId !== campaign.data || result.sessionId !== session.data)
           throw new Error("ready-check binding mismatch");
@@ -113,7 +113,9 @@ export const campaignReadyCheckHttpRoutes: FastifyPluginAsync<{
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Ready-check command is invalid");
       try {
         const result = campaignReadyCheckCommandResponseSchema.parse(
-          options.readyCheckRepositoryAccessor().commandReadyCheck(PRINCIPAL, campaign.data, session.data, body.data),
+          options
+            .readyCheckRepositoryAccessor()
+            .commandReadyCheck(principalOf(request), campaign.data, session.data, body.data),
         );
         if (
           result.campaignId !== campaign.data ||

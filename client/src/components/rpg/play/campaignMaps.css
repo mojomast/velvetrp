@@ -19,8 +19,8 @@
 }
 .tactical-map-panel canvas {
   max-width: 100%;
-  background: #11151a;
-  border: 1px solid #62747a;
+  background: var(--board);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
 }
 .tactical-map-panel .button-row {
@@ -33,7 +33,7 @@
   min-height: 44px;
 }
 .tactical-map-panel :focus-visible {
-  outline: 3px solid #d1a64d;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 .tactical-map-legend {
@@ -119,7 +119,7 @@
   max-width: 100%;
 }
 .campaign-tabletop .tabletop-guidance {
-  border-left: 3px solid #d1a64d;
+  border-left: 3px solid var(--gold);
   padding: 0.5rem 1rem;
   margin-block: 1rem;
 }
@@ -138,9 +138,9 @@
   flex-shrink: 0;
 }
 .campaign-tabletop .tabletop-pane-nav [aria-current="page"] {
-  background: #253c43;
-  color: #fff;
-  border-color: #d1a64d;
+  background: var(--surface-3);
+  color: var(--text);
+  border-color: var(--gold);
 }
 .campaign-tabletop .tabletop-stage {
   display: grid;
@@ -157,9 +157,9 @@
 .campaign-tabletop #play-maps {
   margin: 0;
   padding: 1rem;
-  border-color: #62747a;
-  background: #16242b;
-  color: #f2efe6;
+  border-color: var(--control-border);
+  background: var(--surface-2);
+  color: var(--text);
 }
 .campaign-tabletop .campaign-play-center {
   min-width: 0;
@@ -219,7 +219,7 @@
   padding-block: 0.75rem;
 }
 .campaign-tabletop :focus-visible {
-  outline: 3px solid #d1a64d;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 .campaign-tabletop .tabletop-sheet-button {
@@ -229,9 +229,9 @@
 .campaign-tabletop .dm-scene-controls {
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid #76579d;
+  border: 1px solid var(--accent-line);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--surface) 88%, #31213f);
+  background: var(--surface-2);
 }
 .campaign-tabletop .dm-scene-controls > h2,
 .campaign-tabletop .dm-scene-controls > p {
@@ -239,9 +239,9 @@
 }
 .table-dice {
   padding: 1rem;
-  border: 1px solid #6d6178;
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 92%, #1f3440);
+  background: var(--surface-2);
 }
 .table-dice > header,
 .table-dice-roll-heading {

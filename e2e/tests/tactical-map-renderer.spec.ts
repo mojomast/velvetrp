@@ -13,7 +13,11 @@ const DESKTOP = { width: 1440, height: 1000 };
 const LAPTOP = { width: 1280, height: 720 };
 const MOBILE = { width: 390, height: 844 };
 
-const canvasOf = (page: Page) => page.locator("canvas.tactical-map-canvas");
+/** The painted scene above the map is a canvas too, so the map is always asked for by name. */
+const MAP = "canvas.tactical-map-canvas";
+const canvasOf = (page: Page) => page.locator(MAP);
+/** The scene is painted beside the page after load; what is timed should not share the machine with it. */
+const scenePainted = (page: Page) => expect(page.locator('.scene-picture[data-ready="false"]')).toHaveCount(0);
 
 async function open(page: Page, query: string, renderer: "pixi" | "canvas2d" = "pixi") {
   await page.goto(`/map-fixture.html?${query}${renderer === "canvas2d" ? "&renderer=2d" : ""}`);
@@ -114,7 +118,7 @@ test.describe("tactical map renderer", () => {
     const errors = watchErrors(page);
     await open(page, "scene=combat");
     await settled(page);
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator(MAP)).toHaveCount(1);
     expect(errors).toEqual([]);
   });
 
@@ -131,7 +135,7 @@ test.describe("tactical map renderer", () => {
     const before = await settled(page);
     await page.waitForTimeout(2_000);
     expect(await frames(page)).toBe(before);
-    await page.getByRole("button", { name: "Refresh tactical map", exact: true }).click();
+    await page.getByRole("button", { name: "Update the map", exact: true }).click();
     await page.waitForTimeout(500);
     expect(await frames(page)).toBe(before);
   });
@@ -180,7 +184,10 @@ test.describe("tactical map renderer", () => {
     const picture = await canvasOf(page).screenshot();
     const canvas = (await canvasOf(page).elementHandle())!;
     const context = await page.evaluateHandle(() =>
-      document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!,
+      document
+        .querySelector<HTMLCanvasElement>("canvas.tactical-map-canvas")!
+        .getContext("webgl2")!
+        .getExtension("WEBGL_lose_context")!,
     );
     await context.evaluate((extension) => extension.loseContext());
     await page.waitForTimeout(500);
@@ -199,10 +206,14 @@ test.describe("tactical map renderer", () => {
     await page.getByRole("button", { name: "Zoom in", exact: true }).click();
     const canvas = (await canvasOf(page).elementHandle())!;
     await page.evaluate(() =>
-      document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext(),
+      document
+        .querySelector<HTMLCanvasElement>("canvas.tactical-map-canvas")!
+        .getContext("webgl2")!
+        .getExtension("WEBGL_lose_context")!
+        .loseContext(),
     );
     await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d", { timeout: 10_000 });
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator(MAP)).toHaveCount(1);
     expect(await canvas.evaluate((element) => element.isConnected)).toBe(false);
     await expect(page.getByLabel("Map camera", { exact: true })).toContainText("Zoom: 125%.");
   });
@@ -216,10 +227,10 @@ test.describe("tactical map renderer", () => {
       return route.abort();
     });
     // Not through open(): WebGL2 is available here, and only the chunk is missing.
-    await page.goto("/map-fixture.html?scene=terrains");
+    await page.goto("/map-fixture.html?scene=terrains&theme=light");
     await expect(canvasOf(page)).toHaveAttribute("data-renderer", "canvas2d");
     expect(blocked).toBeGreaterThan(0);
-    await expect(page.locator("canvas")).toHaveCount(1);
+    await expect(page.locator(MAP)).toHaveCount(1);
     await pinCanvas(page);
     const [floor] = await cellColours(page, [[0, 0]]);
     expect(floor).toContain("#b4a58e");
@@ -282,7 +293,9 @@ test.describe("tactical map renderer", () => {
     expect(await size()).toEqual(shown);
     await page.locator("main").evaluate((main: HTMLElement) => (main.hidden = false));
     await expect.poll(() => frames(page)).toBe(before + 1);
-    expect(await canvas.evaluate((element) => element === document.querySelector("canvas"))).toBe(true);
+    expect(await canvas.evaluate((element) => element === document.querySelector("canvas.tactical-map-canvas"))).toBe(
+      true,
+    );
     expect(await size()).toEqual(shown);
     expect((await canvasOf(page).screenshot()).equals(picture)).toBe(true);
   });
@@ -292,13 +305,13 @@ test.describe("tactical map renderer", () => {
       "BUTTON Zoom in",
       "BUTTON Zoom out",
       "BUTTON Fit map",
-      "BUTTON Center controlled token",
-      "DIV Tactical map controls",
-      "SUMMARY Camera controls and movement help",
-      "SUMMARY Map legend",
-      "SUMMARY Accessible cells and tokens",
-      "SUMMARY Movement allowance and map revisions",
-      "BUTTON Refresh tactical map",
+      "BUTTON Center on my hero",
+      "DIV Map of this place controls",
+      "SUMMARY Moving around the map",
+      "SUMMARY What the marks mean",
+      "SUMMARY List of squares",
+      "SUMMARY How far you can move",
+      "BUTTON Update the map",
     ];
     for (const renderer of ["pixi", "canvas2d"] as const) {
       await open(page, "scene=idle", renderer);
@@ -307,10 +320,11 @@ test.describe("tactical map renderer", () => {
   });
 
   for (const [renderer, theme, background] of [
-    ["pixi", "default", "#11151a"],
+    ["pixi", "light", "#11151a"],
+    ["pixi", "dark", "#11151a"],
     ["pixi", "contrast", "#000000"],
-    // The fallback keeps the original look, whose background does not change with the theme.
-    ["canvas2d", "default", "#11151a"],
+    // The fallback keeps the original look. On a dark page the stylesheet turns the whole canvas down.
+    ["canvas2d", "light", "#11151a"],
     ["canvas2d", "contrast", "#11151a"],
   ] as const) {
     test(`R-MAP-01 absent cells are exactly the background (${renderer}, ${theme})`, async ({ page }) => {
@@ -387,7 +401,7 @@ test.describe("tactical map in the Adventure Table", () => {
 
       test(`R-MAP-12 the open cell table causes no horizontal overflow (${viewport.width}px)`, async ({ page }) => {
         await open(page, "scene=preview");
-        await page.getByText("Accessible cells and tokens", { exact: true }).click();
+        await page.getByText("List of squares", { exact: true }).click();
         const widths = await page.evaluate(() =>
           [document.documentElement, document.querySelector("#table-map")!].map(
             (element) => element.scrollWidth - element.clientWidth,
@@ -412,7 +426,7 @@ test.describe("tactical map in the Adventure Table", () => {
         await open(page, `scene=preview&theme=${theme}`);
         await previewMove(page);
         const confirm = confirmButton(page);
-        const cancel = await paint(page.getByRole("button", { name: "Cancel preview", exact: true }));
+        const cancel = await paint(page.getByRole("button", { name: "Stay here", exact: true }));
         const rest = await paint(confirm);
         expect(rest.background).not.toBe(cancel.background);
         expect(rest.contrast).toBeGreaterThanOrEqual(4.5);
@@ -422,7 +436,7 @@ test.describe("tactical map in the Adventure Table", () => {
         expect(hover.contrast).toBeGreaterThanOrEqual(4.5);
         await page.mouse.move(0, 0);
         // Reached by keyboard, so that :focus-visible applies.
-        await page.getByRole("button", { name: "Cancel preview", exact: true }).focus();
+        await page.getByRole("button", { name: "Stay here", exact: true }).focus();
         await page.keyboard.press("Shift+Tab");
         await expect(confirm).toBeFocused();
         const focus = await paint(confirm);
@@ -549,7 +563,7 @@ test.describe("pressing a partly scrolled map", () => {
             if (touch) await page.touchscreen.tap(cell.clientX, cell.clientY);
             else await page.mouse.click(cell.clientX, cell.clientY);
             await expect(page.getByLabel("Selected cell details", { exact: true })).toContainText(
-              `Cell ${cell.x + 1}, ${cell.y + 1}:`,
+              `Square ${cell.x + 1}, ${cell.y + 1}:`,
             );
           }
         });
@@ -621,7 +635,7 @@ test.describe("a new preview and the Confirm bar", () => {
         // More than the stylesheet's default for phones, 88px with the gap, could clear.
         if (viewport === MOBILE) expect((await confirmBar(page).boundingBox())!.height).toBeGreaterThan(84);
         await expectClear(page);
-        await tabTo(page, page.locator("summary", { hasText: "Accessible cells and tokens" }));
+        await tabTo(page, page.locator("summary", { hasText: "List of squares" }));
         const summary = (await page.locator("summary:focus").boundingBox())!;
         expect(summary.y + summary.height).toBeLessThanOrEqual((await confirmBar(page).boundingBox())!.y);
         const before = (await mapPane(page)).scrolled;
@@ -658,12 +672,12 @@ test.describe("a new preview and the Confirm bar", () => {
         await clickDestination(page);
         await expectClear(page);
         expect((await mapPane(page)).scrolled).not.toEqual(before);
-        await expect(page.getByRole("group", { name: "Tactical map controls", exact: true })).toBeFocused();
-        await expect(page.locator("canvas")).toHaveCount(1);
+        await expect(page.getByRole("group", { name: "Map of this place controls", exact: true })).toBeFocused();
+        await expect(page.locator(MAP)).toHaveCount(1);
         // Neither a refresh nor a cancel moves the page back to it.
         await scrollMap(page, -30);
         const moved = (await mapPane(page)).scrolled;
-        for (const name of ["Refresh tactical map", "Cancel preview"]) {
+        for (const name of ["Update the map", "Stay here"]) {
           await page.getByRole("button", { name, exact: true }).evaluate((button: HTMLButtonElement) => button.click());
           await page.waitForTimeout(200);
           expect((await mapPane(page)).scrolled, name).toEqual(moved);
@@ -695,7 +709,7 @@ async function tabTo(page: Page, button: Locator) {
 }
 
 test.describe("keyboard focus and the Confirm bar", () => {
-  const cancelButton = (page: Page) => page.getByRole("button", { name: "Cancel preview", exact: true });
+  const cancelButton = (page: Page) => page.getByRole("button", { name: "Stay here", exact: true });
   /** The focused element is on screen, and the bar does not cover it. */
   const focusIsClear = async (page: Page) => {
     const pane = await mapPane(page);
@@ -722,8 +736,8 @@ test.describe("keyboard focus and the Confirm bar", () => {
         expect((await mapPane(page)).scrolled, "straight to Confirm").toEqual(start);
 
         // By Tab from the map: what lies between may need to scroll, but the bar's own buttons may not.
-        await page.getByRole("group", { name: "Tactical map controls", exact: true }).focus();
-        await tabTo(page, page.locator("summary", { hasText: "Accessible cells and tokens" }));
+        await page.getByRole("group", { name: "Map of this place controls", exact: true }).focus();
+        await tabTo(page, page.locator("summary", { hasText: "List of squares" }));
         await focusIsClear(page);
         await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
         const before = (await mapPane(page)).scrolled;
@@ -767,7 +781,7 @@ test.describe("a player's own turn in a short window", () => {
         await expect(confirmButton(page)).toBeInViewport({ ratio: 1 });
         const area = await mapPane(page);
         // Really on top, and not only inside the window: a clipping ancestor or the composer could hide them.
-        for (const label of ["Confirm move", "Cancel preview"]) {
+        for (const label of ["Confirm move", "Stay here"]) {
           const covered = await page.getByRole("button", { name: label, exact: true }).evaluate((button) => {
             const { left, right, top, bottom } = button.getBoundingClientRect();
             return [top + 2, bottom - 2].some(
@@ -799,7 +813,7 @@ test.describe("a player's own turn in a short window", () => {
           await button.scrollIntoViewIfNeeded();
           await expect(button).toBeInViewport({ ratio: 1 });
         }
-        const text = page.getByPlaceholder("What are you trying to do, and how?");
+        const text = page.getByRole("textbox", { name: "What do you do?" });
         await text.focus();
         await expect(text).toBeInViewport({ ratio: 1 });
       });
@@ -848,6 +862,7 @@ test.describe("tactical map timing, 64x64 cells and 64 tokens", () => {
     test(`R-MAP-10 p95 draw over 200 pans is within 16 ms (${view})`, async ({ page }, testInfo) => {
       await timeDraws(page);
       await open(page, "scene=large");
+      await scenePainted(page);
       await settled(page);
       if (view === "whole map") {
         await page.getByRole("button", { name: "Fit map", exact: true }).click();
@@ -876,6 +891,7 @@ test.describe("tactical map timing, 64x64 cells and 64 tokens", () => {
   test("R-MAP-10 a full frame rebuild is within 150 ms", async ({ page }, testInfo) => {
     await timeDraws(page);
     await open(page, "scene=large");
+    await scenePainted(page);
     await settled(page);
     report(
       testInfo,

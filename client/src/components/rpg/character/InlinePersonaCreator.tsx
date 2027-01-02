@@ -111,7 +111,7 @@ export function InlinePersonaCreator({
       }
       if (mounted.current) {
         setLocked(false);
-        setMessage(`Persona saved: ${persona.name}. Continue to Rules choices.`);
+        setMessage(`Persona saved: ${persona.name}. Go on to Strengths and choices.`);
         onSelect(persona);
       }
     } catch (error) {

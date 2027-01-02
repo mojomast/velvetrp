@@ -9,7 +9,8 @@ import {
 } from "@velvet/contracts";
 import { getRepositoryDatabase } from "./repoContext.js";
 
-const INVITE_LIFETIME_MS = 60 * 60 * 24 * 7;
+/** Seven days. */
+const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class CampaignInviteForbiddenError extends Error {
   readonly code = "CAMPAIGN_INVITE_FORBIDDEN";
@@ -37,7 +38,7 @@ export interface CampaignInviteRepository {
     campaignId: string,
     input: CampaignInviteCreateRequest,
   ): CampaignInviteCreateResponse;
-  redeemCampaignInvite(token: string): CampaignInviteRedeemResponse;
+  redeemCampaignInvite(token: string, name?: string): CampaignInviteRedeemResponse;
   listCampaignMemberships(principalId: string, campaignId: string): unknown[];
 }
 
@@ -101,7 +102,7 @@ export function createCampaignInviteRepository(db: DatabaseDriver.Database): Cam
       return { inviteId, role, expiresAt, token };
     },
 
-    redeemCampaignInvite(token) {
+    redeemCampaignInvite(token, name) {
       const tokenDigest = createHash("sha256").update(token).digest("hex");
       const invite = db
         .prepare(
@@ -119,7 +120,7 @@ export function createCampaignInviteRepository(db: DatabaseDriver.Database): Cam
       db.transaction(() => {
         db.prepare("INSERT INTO principals (id, display_name, is_local) VALUES (?, ?, 0)").run(
           principalId,
-          `Invited ${role}`,
+          name ?? `Invited ${role}`,
         );
         db.prepare(
           "INSERT INTO campaign_memberships (campaign_id, principal_id, role, created_at) VALUES (?, ?, ?, ?)",

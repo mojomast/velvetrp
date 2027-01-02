@@ -190,7 +190,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   process.off("unhandledRejection", unhandled);
-  delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.contrast;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -274,10 +274,10 @@ describe("one canvas, one renderer", () => {
     const { container, rerender } = render(<Hero />);
     await vi.waitFor(() => expect(pixi.factory).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    fireEvent.keyDown(screen.getByRole("group", { name: "Tactical map controls" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("group", { name: "Map of this place controls" }), { key: "ArrowRight" });
     rerender(<Hero projection={heroAt(3)} />);
     resizeTo(900, 500);
-    document.documentElement.dataset.theme = "contrast";
+    document.documentElement.dataset.contrast = "more";
     finish();
     await settle();
     const [renderer] = created;
@@ -381,7 +381,7 @@ describe("choosing and losing a renderer", () => {
   it("R-MAP-03 camera, cursor, selection, input and size handling survive the replacement", async () => {
     const onViewChange = vi.fn();
     const { container, renderer, canvas } = await renderPixi({ onViewChange });
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     fireEvent.keyDown(controls, { key: "ArrowRight" });
     fireEvent.keyDown(controls, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
@@ -393,8 +393,8 @@ describe("choosing and losing a renderer", () => {
     expect(next.dataset.renderer).toBe("canvas2d");
     expect(renderer.destroy).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Map camera").textContent).toBe(camera);
-    expect(screen.getByText(/Map cursor: 2, 1/)).toBeTruthy();
-    expect(screen.getByLabelText("Selected cell details").textContent).toContain("Cell 2, 1");
+    expect(screen.getByText(/On square 2, 1/)).toBeTruthy();
+    expect(screen.getByLabelText("Selected cell details").textContent).toContain("Square 2, 1");
     // The bracket at zoom 1.25: pan -100,-50 plus one 50px cell, inset by 2px.
     expect(context.strokeRect).toHaveBeenLastCalledWith(-48, -48, 46, 46);
 
@@ -480,7 +480,7 @@ describe("frames and motion", () => {
 
   it("R-MAP-08 the cursor is set again after a map change", async () => {
     const { update, renderer } = await renderPixi();
-    fireEvent.keyDown(screen.getByRole("group", { name: "Tactical map controls" }), { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("group", { name: "Map of this place controls" }), { key: "ArrowRight" });
     renderer.log.length = 0;
     update({ projection: { ...projection, mapId: "map-2" } });
     expect(renderer.log).toEqual(["setFrame", "setCursor"]);
@@ -633,15 +633,28 @@ describe("size, theme and visibility", () => {
     expect(context.ellipse).not.toHaveBeenCalled();
   });
 
+  it("shows the night version on a dark page", async () => {
+    document.documentElement.dataset.theme = "dark";
+    try {
+      const { renderer } = await renderPixi();
+      expect(renderer.options.theme).toBe("night");
+      document.documentElement.dataset.theme = "light";
+      await settle();
+      expect(renderer.setTheme).toHaveBeenLastCalledWith("default");
+    } finally {
+      delete document.documentElement.dataset.theme;
+    }
+  });
+
   it("R-MAP-06 follows the contrast theme until unmounted", async () => {
     const { renderer, unmount } = await renderPixi();
     expect(renderer.options.theme).toBe("default");
-    document.documentElement.dataset.theme = "contrast";
+    document.documentElement.dataset.contrast = "more";
     await settle();
     expect(renderer.setTheme).toHaveBeenLastCalledWith("contrast");
     unmount();
     renderer.setTheme.mockClear();
-    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.contrast;
     await settle();
     expect(renderer.setTheme).not.toHaveBeenCalled();
   });
@@ -673,7 +686,7 @@ describe("pressing the canvas", () => {
     // (150 - 20) / 40 = 3.25 across, (45 - 30) / 40 = 0.375 down.
     expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith({ x: 3, y: 0 }, projection.tiles[3]);
     expect(renderer.setCursor).toHaveBeenLastCalledWith({ x: 3, y: 0 });
-    expect(screen.getByLabelText("Selected cell details").textContent).toContain("Cell 4, 1");
+    expect(screen.getByLabelText("Selected cell details").textContent).toContain("Square 4, 1");
   });
 
   it.each([
@@ -686,7 +699,7 @@ describe("pressing the canvas", () => {
     press(canvas, dx, dy);
     expect(onSelectionChange).not.toHaveBeenCalled();
     expect(renderer.setCamera).toHaveBeenLastCalledWith({ panX: dx, panY: dy, zoom: 1 });
-    expect(screen.getByLabelText("Selected cell details").textContent).toBe("No cell selected.");
+    expect(screen.getByLabelText("Selected cell details").textContent).toBe("No square picked.");
   });
 });
 
@@ -703,7 +716,7 @@ describe("a page that scrolls under the map", () => {
 
   it("R-MAP-04 a press focuses the controls without scrolling to them", async () => {
     const { canvas } = await renderPixi();
-    const controls = screen.getByRole("group", { name: "Tactical map controls" });
+    const controls = screen.getByRole("group", { name: "Map of this place controls" });
     const focus = vi.spyOn(controls, "focus");
     fireEvent.pointerDown(canvas, { clientX: 150, clientY: 45, pointerId: 1 });
     expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
@@ -859,7 +872,7 @@ describe("accessibility", () => {
   it("R-MAP-12 the legend names textures for Pixi and symbols for 2D", async () => {
     const { container, renderer } = await renderPixi();
     const legend = () => container.querySelector(".tactical-map-legend")!;
-    expect(legend().querySelector("summary")!.textContent).toBe("Map legend");
+    expect(legend().querySelector("summary")!.textContent).toBe("What the marks mean");
     for (const word of ["flagstones", "raised block", "planks", "ripples", "stones", "stipple", "tufts", "cracks"])
       expect(legend().textContent).toContain(word);
     act(() => renderer.options.onContextLost?.());

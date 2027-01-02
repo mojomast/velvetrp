@@ -186,14 +186,14 @@ export function LevelUpWizard({
         if (mode === "standalone") sheetRefreshedRef.current(nextSheet);
         if (authoritative) {
           publish(requestedKey, null);
-          setNotice("Authoritative progression and sheet refreshed. No advancement was retried.");
+          setNotice("Your hero is up to date. Nothing was applied twice.");
           focusStatus(generation);
         }
       } catch (loadError) {
         if (!mountedRef.current || activeRef.current !== requestedKey || generationRef.current !== generation) return;
         setLoading(false);
         setRefreshing(false);
-        setError("Character advancement could not be loaded.");
+        setError("Levelling up could not be loaded.");
         if (loadError instanceof ApiError && loadError.status === 404) unavailableRef.current();
         else if (retryFocus || authoritative) focusStatus(generation, true);
       }
@@ -222,18 +222,18 @@ export function LevelUpWizard({
     const requestedSelections = [...selections];
     const requestedKey = selectionKey(requestedSelections);
     setError("");
-    setNotice("Calculating exact changes on the server…");
+    setNotice("Working out what changes…");
     try {
       const result = await api.preview(campaignId, campaignCharacterId, { selections: requestedSelections });
       if (!mountedRef.current || generationRef.current !== generation) return;
       setPreview(result);
       setPreviewSelectionKey(requestedKey);
       setPendingChoices(result.pendingChoices);
-      setNotice("Exact advancement changes are ready for review.");
+      setNotice("Here is what changes. Look it over.");
       focusStatus(generation);
     } catch {
       if (mountedRef.current && generationRef.current === generation) {
-        setError("Choices could not be previewed. Nothing was applied.");
+        setError("What changes could not be worked out. Nothing was applied.");
         focusStatus(generation);
       }
     }
@@ -247,7 +247,7 @@ export function LevelUpWizard({
     ]);
     setPreview(null);
     setPreviewSelectionKey(null);
-    setNotice("Choices changed. Calculate a new exact preview before applying.");
+    setNotice("Your choices changed. Press Show what changes again.");
   }
 
   async function applyOnce() {
@@ -260,7 +260,7 @@ export function LevelUpWizard({
       const currentSelectionKey = selectionKey(selections);
       if (!preview || previewSelectionKey !== currentSelectionKey || applyLocks.has(key)) return;
       const token = Symbol(key);
-      const entry: ApplyLock = { token, phase: "writing", message: "Applying this reviewed advancement once…" };
+      const entry: ApplyLock = { token, phase: "writing", message: "Levelling up…" };
       publish(key, entry);
       setError("");
       setNotice("");
@@ -287,20 +287,18 @@ export function LevelUpWizard({
         setPreview(null);
         setPreviewSelectionKey(null);
         setNotice(
-          `Levels ${result.receipt.appliedLevels.map((level) => level.level).join(", ")} applied exactly once. Refreshing the authoritative sheet…`,
+          `Your hero reached level ${result.receipt.appliedLevels.map((level) => level.level).join(", ")}. Updating the sheet…`,
         );
         try {
           const freshSheet = await api.getSheet(campaignId, campaignCharacterId);
           if (!mountedRef.current || activeRef.current !== key) return;
           sheetRefreshedRef.current(freshSheet);
           setNotice(
-            `Levels ${result.receipt.appliedLevels.map((level) => level.level).join(", ")} applied exactly once. Authoritative sheet refreshed.`,
+            `Your hero reached level ${result.receipt.appliedLevels.map((level) => level.level).join(", ")}. The sheet is up to date.`,
           );
         } catch {
           if (mountedRef.current && activeRef.current === key)
-            setError(
-              "Advancement was confirmed by receipt, but the authoritative sheet refresh failed. The apply will not be repeated.",
-            );
+            setError("Your hero levelled up, but the sheet could not be updated. It will not be applied twice.");
         }
         focusStatus(generationRef.current);
       } catch (applyError) {
@@ -311,19 +309,19 @@ export function LevelUpWizard({
             token,
             phase: "uncertain",
             message:
-              "The apply outcome is uncertain. Applying again is locked until authoritative refresh; no write will be retried.",
+              "It is not clear whether your hero levelled up. Press Check again before trying more. It will not be applied twice.",
           });
         if (mountedRef.current && activeRef.current === key) {
           setError(
             knownNonCommit(applyError)
-              ? "Advancement was rejected. The reviewed preview and sheet remain unchanged."
-              : "The apply outcome is uncertain. Refresh authoritative state before continuing.",
+              ? "Levelling up was not accepted. Nothing changed."
+              : "It is not clear whether your hero levelled up. Press Check again before going on.",
           );
           focusStatus(generationRef.current);
         }
       }
     } catch {
-      if (mountedRef.current) setError("Authorization could not be refreshed. No advancement was submitted.");
+      if (mountedRef.current) setError("Your sign-in could not be checked, so nothing was applied.");
     } finally {
       checkingRef.current = false;
       if (mountedRef.current) setChecking(false);
@@ -335,13 +333,13 @@ export function LevelUpWizard({
     return (
       <section className="builder-section level-up-wizard" aria-busy="true">
         <h2>Advancement</h2>
-        <p role="status">Loading progression…</p>
+        <p role="status">Loading…</p>
       </section>
     );
   if (!state)
     return (
       <section className="builder-section level-up-wizard">
-        <h2>Advancement unavailable</h2>
+        <h2>Levelling up is not available</h2>
         <p role="alert">{error}</p>
         <button ref={retryRef} className="primary" onClick={() => void load(false, true)}>
           Retry
@@ -359,8 +357,8 @@ export function LevelUpWizard({
     >
       <div className="builder-section-heading">
         <div>
-          <p className="eyebrow">SERVER-CALCULATED ADVANCEMENT</p>
-          <h2 id="level-up-heading">Level up wizard</h2>
+          <p className="eyebrow">Advancement</p>
+          <h2 id="level-up-heading">Level up</h2>
         </div>
         <span className="status-pill">Level {state.level}</span>
       </div>
@@ -374,22 +372,22 @@ export function LevelUpWizard({
           <p>{error || lock?.message || notice}</p>
           {lock?.phase === "uncertain" && (
             <button className="primary" disabled={refreshing} onClick={() => void load(true)}>
-              {refreshing ? "Refreshing…" : "Refresh authoritative state"}
+              {refreshing ? "Checking…" : "Check again"}
             </button>
           )}
         </div>
       )}
       <dl className="progression-summary">
         <div>
-          <dt>Current level</dt>
+          <dt>Level now</dt>
           <dd>{state.level}</dd>
         </div>
         <div>
-          <dt>Eligible level</dt>
+          <dt>Can reach</dt>
           <dd>{preview?.eligibleLevel ?? state.level}</dd>
         </div>
         <div>
-          <dt>Total XP</dt>
+          <dt>Experience</dt>
           <dd>{state.totalXp}</dd>
         </div>
         <div>
@@ -399,10 +397,10 @@ export function LevelUpWizard({
       </dl>
       {pending.length > 0 && (
         <fieldset disabled={Boolean(lock)}>
-          <legend>All required choices</legend>
+          <legend>Choices to make</legend>
           {pending.map((choice) => (
             <label className="field" key={choice.choiceId}>
-              <span>Level {choice.level} · required ability</span>
+              <span>Level {choice.level}: choose an ability</span>
               <select
                 value={
                   selections.find(
@@ -433,13 +431,13 @@ export function LevelUpWizard({
         </fieldset>
       )}
       <button className="ghost" disabled={Boolean(lock) || !allSelected} onClick={() => void updatePreview()}>
-        Calculate exact changes
+        Show what changes
       </button>
       {previewCurrent && preview && (
         <section className="level-crossings" aria-labelledby="level-crossings-heading">
-          <h3 id="level-crossings-heading">Every crossed level</h3>
+          <h3 id="level-crossings-heading">What changes</h3>
           {preview.levels.length === 0 ? (
-            <p>No levels are currently ready to apply.</p>
+            <p>Your hero is not ready for a new level yet.</p>
           ) : (
             <ol>
               {preview.levels.map((level) => (
@@ -454,23 +452,23 @@ export function LevelUpWizard({
                       </dd>
                     </div>
                     <div>
-                      <dt>Proficiency</dt>
+                      <dt>Training bonus</dt>
                       <dd>
                         {level.proficiency.before} → {level.proficiency.after}
                       </dd>
                     </div>
                     <div>
-                      <dt>Maximum health derived</dt>
+                      <dt>Most health</dt>
                       <dd>
                         {level.derivedBefore.maxHp} → {level.derivedAfter.maxHp}
                       </dd>
                     </div>
                     <div>
-                      <dt>Fixed abilities</dt>
+                      <dt>Abilities gained</dt>
                       <dd>{level.fixedAbilities.map((item) => item.definitionId).join(", ") || "None"}</dd>
                     </div>
                     <div>
-                      <dt>Selected abilities</dt>
+                      <dt>Abilities chosen</dt>
                       <dd>{level.selectedAbilities.map((item) => item.definitionId).join(", ") || "None"}</dd>
                     </div>
                     <div>
@@ -498,13 +496,12 @@ export function LevelUpWizard({
           disabled={blocked || checking || Boolean(lock) || !allSelected}
           onClick={() => void applyOnce()}
         >
-          Apply reviewed levels once
+          Level up now
         </button>
       ) : null}
       {receipt && (
         <p className="builder-receipt" role="status">
-          Receipt confirmed revision {receipt.revisionBefore} → {receipt.revisionAfter} at{" "}
-          {new Date(receipt.occurredAt).toLocaleString()}.
+          Levelled up on {new Date(receipt.occurredAt).toLocaleString()}.
         </p>
       )}
     </section>

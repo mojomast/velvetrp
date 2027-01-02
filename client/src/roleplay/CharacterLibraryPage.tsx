@@ -1,5 +1,6 @@
 import { ChangeEvent, useRef, useState } from "react";
 import type { Character, ProviderSettings, Session } from "../api";
+import { ThemeControls } from "../theme/ThemeControls";
 
 export interface CharacterLibraryPageProps {
   characters: Character[];
@@ -47,6 +48,7 @@ export function CharacterLibraryPage(props: CharacterLibraryPageProps) {
             <p className="subtitle">Your characters, shared worlds, and ongoing scenes.</p>
           </div>
           <div className="button-row">
+            <ThemeControls />
             <input
               ref={inputRef}
               className="sr-only"

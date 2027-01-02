@@ -230,9 +230,9 @@ export function deriveConfirmationPolicy(input: ProposalPolicyInput): Confirmati
             : category === "important-item-gift"
               ? `Gift ${quantity} ${itemLabel} to ${recipient}.`
               : category === "purchase"
-                ? `${input.afterHours ? "The shop is shut for the night: knocking costs half as much again. " : ""}Buy from ${vendor} at ${shop}: ${quantity} ${itemLabel} for ${price} ${currency}. Inventory gains the item and the wallet is debited.`
+                ? `${input.afterHours ? "The shop is shut for the night: knocking costs half as much again. " : ""}Buy from ${vendor} at ${shop}: ${quantity} ${itemLabel} for ${price} ${currency}. You get the item and pay for it.`
                 : category === "currency-transfer"
-                  ? `Sell ${quantity} ${itemLabel} to ${vendor} at ${shop} for ${price} ${currency}. Inventory loses the item and the wallet is credited.`
+                  ? `Sell ${quantity} ${itemLabel} to ${vendor} at ${shop} for ${price} ${currency}. You hand over the item and are paid.`
                   : category === "ambiguous-limited-resource-use"
                     ? `Use ${powerName} on ${targets}. Cost: ${costs}.${input.toolName === "combat_consumable_use" || input.toolName === "combat_power_use" ? ` Consequence: ${combatConsequences || powerConsequences || "the advertised combat effect"}.` : ""}`
                     : category === "rest-timing"
@@ -242,25 +242,25 @@ export function deriveConfirmationPolicy(input: ProposalPolicyInput): Confirmati
                         : category === "quest-abandon"
                           ? `Abandon the quest ${questTitle}.`
                           : category === "quest-reward-claim"
-                            ? `Claim ${rewardLabel} from ${questTitle} for the controlled character.`
+                            ? `Claim ${rewardLabel} from ${questTitle} for your hero.`
                             : category === "character-progression"
-                              ? `Apply ${progressionClass} progression from level ${levelBefore} to level ${levelAfter}.`
+                              ? `Go up from level ${levelBefore} to level ${levelAfter} (${progressionClass}).`
                               : category === "combat-action-consequential"
-                                ? "Execute the selected consequential combat action."
+                                ? "Do the chosen action in the fight."
                                 : category === "deterministic-roll"
-                                  ? "Roll dice using authoritative mechanics."
+                                  ? "Roll the dice."
                                   : category === "gm-override"
-                                    ? "Apply a GM-authorized character value change."
-                                    : "Apply a consequential change. Human review is required because its category is ambiguous.";
+                                    ? "Change the hero as the game master allowed."
+                                    : "Make a change that a person has to check first.";
   const summary = rawSummary.slice(0, 500).trim();
   const consequence =
     category === "combat-action-consequential"
-      ? { kind: "combat-impact" as const, text: "Combat state may change" }
+      ? { kind: "combat-impact" as const, text: "The fight may change" }
       : category === "deterministic-roll"
-        ? { kind: "roll-recorded" as const, text: "A roll result will be recorded" }
+        ? { kind: "roll-recorded" as const, text: "The roll is kept in the story" }
         : category === "gm-override"
-          ? { kind: "attribute-change" as const, text: "A character value will change" }
-          : { kind: "campaign-change" as const, text: "Campaign state may change" };
+          ? { kind: "attribute-change" as const, text: "A number on the hero will change" }
+          : { kind: "campaign-change" as const, text: "This changes the game" };
   const observedDomains = [
     { domain: "campaign", revision: input.campaignRevision },
     { domain: "turn", revision: input.turnRevision },

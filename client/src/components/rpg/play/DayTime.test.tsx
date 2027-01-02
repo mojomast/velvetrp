@@ -1,7 +1,8 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorldStateProjection } from "@velvet/contracts";
-import { DayTime } from "./DayTime";
+import { useDayTime } from "./DayTime";
+import { SceneStrip } from "./SceneStrip";
 
 const state = (time?: WorldStateProjection["time"]): WorldStateProjection => ({
   facts: [],
@@ -13,7 +14,11 @@ const state = (time?: WorldStateProjection["time"]): WorldStateProjection => ({
 
 afterEach(cleanup);
 
-describe("DayTime", () => {
+function DayTime(props: Parameters<typeof useDayTime>[0]) {
+  return <SceneStrip place={null} time={useDayTime(props)} />;
+}
+
+describe("the day and time of day", () => {
   it("shows the day and the time of day, and follows the turns", async () => {
     const read = vi
       .fn()

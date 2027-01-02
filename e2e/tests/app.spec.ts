@@ -6,6 +6,7 @@ import {
 } from "../../packages/contracts/src/index.js";
 import { calculateCatalogDigest, MECHANICS_STARTER_CATALOG } from "../../server/src/repo/index.js";
 import { AxeBuilder } from "@axe-core/playwright";
+import { openTurnNumbers } from "../support/adventure-table.js";
 
 const runId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const deterministicAdventureNarration = "A concise deterministic reply from the selected character.";
@@ -2535,17 +2536,17 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   await page.getByRole("button", { name: "Open attached room 1 of 1" }).click();
   await expect(page.getByRole("heading", { name: campaignName })).toBeVisible();
   await page.getByRole("tab", { name: "Map", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Tactical map" })).toBeVisible();
-  await page.getByText("Accessible cells and tokens", { exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Map of this place" })).toBeVisible();
+  await page.getByText("List of squares", { exact: true }).click();
   await page.getByRole("button", { name: "3, 2" }).click();
-  await expect(page.getByText(/Preview: 5 feet/)).toBeVisible();
+  await expect(page.getByText(/The way there is 5 feet/)).toBeVisible();
   await page.getByRole("button", { name: "Confirm move" }).click();
-  await expect(page.getByText("Token moved and exploration refreshed from the server.")).toBeVisible();
-  await page.getByText("Movement allowance and map revisions", { exact: true }).click();
-  await expect(page.getByText(/token revision 1/)).toBeVisible();
+  await expect(page.getByText("Your hero moved.")).toBeVisible();
+  await page.getByText("How far you can move", { exact: true }).click();
+  await expect(page.getByText(/marker version 1/)).toBeVisible();
   await page.getByRole("button", { name: "Field journal", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "NPCs present now" })).toBeVisible();
-  await expect(page.getByText("No NPCs marked present.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People here now" })).toBeVisible();
+  await expect(page.getByText("Nobody else is here.")).toBeVisible();
 
   const presencePath = `/api/rpg/v1/campaigns/${campaignId}/rooms/${encodeURIComponent(room.id)}/npcs/${encodeURIComponent(npc.npc.npcId)}/presence-commands`;
   const castPath = `/api/rpg/v1/campaigns/${campaignId}/rooms/${encodeURIComponent(room.id)}/present-cast`;
@@ -2593,7 +2594,7 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   const confirmRemove = page.getByRole("button", { name: "Confirm remove" });
   await expect(confirmRemove).toBeFocused();
   await confirmRemove.click();
-  await expect(page.getByText("No NPCs marked present.")).toBeVisible();
+  await expect(page.getByText("Nobody else is here.")).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "NPC presence updated" })).toBeFocused();
   expect(presenceRequests).toEqual([
     "POST",
@@ -2687,9 +2688,9 @@ test("M5.1 CampaignPlay manages authoritative NPC presence and stopped history",
   expect(stoppedAfter).toEqual(stoppedBefore);
   await page.reload();
   await page.getByRole("button", { name: "Field journal", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Present at stop/history" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who was here" })).toBeVisible();
   await expect(page.getByText(`${npcName} - ${locationName}`, { exact: true })).toBeVisible();
-  await expect(page.getByText(/stopped and is read-only/)).toBeVisible();
+  await expect(page.getByText(/This game is paused/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^(?:Place|Move|Remove|Confirm remove)/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(
     true,
@@ -2837,7 +2838,7 @@ test("M5.4 CampaignPlay shows one provider-committed travel receipt across reloa
   const submitted = await travelStream,
     submittedBody = submitted.postDataJSON() as { actorId: string; expectedRevision: number; idempotencyKey: string };
   expect(submittedBody).toMatchObject({ actorId, expectedRevision: 3 });
-  const receiptRegion = page.getByRole("region", { name: "Committed mechanics" }),
+  const receiptRegion = await openTurnNumbers(page, `Travel → ${destinationName}`),
     receiptLine = receiptRegion.getByText(`Travel → ${destinationName}`);
   await expect(receiptLine).toBeVisible({ timeout: 15_000 });
   await expect(receiptLine).toHaveCount(1);
@@ -2851,7 +2852,7 @@ test("M5.4 CampaignPlay shows one provider-committed travel receipt across reloa
   };
   await assertSafe();
   await page.reload();
-  const reloadedReceipt = page.getByRole("region", { name: "Committed mechanics" }),
+  const reloadedReceipt = await openTurnNumbers(page, `Travel → ${destinationName}`),
     reloadedReceiptLine = reloadedReceipt.getByText(`Travel → ${destinationName}`);
   await expect(reloadedReceiptLine).toBeVisible();
   await expect(reloadedReceiptLine).toHaveCount(1);
@@ -3071,7 +3072,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await page.getByRole("tab", { name: "Map", exact: true }).click();
   await page.getByText("World routes and travel", { exact: true }).click();
   await expect(page.getByRole("img", { name: /Known routes/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Prefill travel to ${destinationName}` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Travel to ${destinationName}` })).toBeVisible();
   await audit("map-desktop", ".adventure-table");
   await page.getByRole("tab", { name: "Story", exact: true }).click();
   await audit("play-desktop", ".adventure-table");
@@ -3089,7 +3090,13 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
 
   const composer = page.getByLabel("What do you do?");
   await composer.fill("Consult my character sheet before I investigate: ");
-  await page.getByRole("button", { name: "Character", exact: true }).click();
+  const paper = page.getByRole("region", { name: "Character sheet" });
+  /** The older drawer stands behind the sheet beside the story. */
+  const openFullSheet = async () => {
+    if (!(await paper.isVisible())) await page.getByRole("button", { name: "Character", exact: true }).click();
+    await paper.getByRole("button", { name: "Full sheet" }).click();
+  };
+  await openFullSheet();
   const sheet = page.getByRole("dialog", { name: `${playerName}'s character sheet` });
   await expect(sheet).toBeVisible();
   await expect(sheet).toHaveAttribute("aria-modal", "true");
@@ -3112,19 +3119,19 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await expect(sheet.getByRole("searchbox")).toBeFocused();
   await sheet.getByRole("button", { name: "Reference Steady Strike", exact: true }).click();
   await sheet.getByRole("button", { name: "Reference Might", exact: true }).click();
-  await expect(composer).toHaveValue("Consult my character sheet before I investigate: ");
+  await expect(composer).toHaveText("Consult my character sheet before I investigate: Waylamp Steady Strike Might");
   expect(adventureRequests).toHaveLength(0);
   await audit("sheet-desktop", ".sheet-context-drawer");
   await sheet.getByRole("button", { name: "Back to draft (3)" }).click();
   await expect(composer).toBeFocused();
   await page.reload();
-  await expect(composer).toHaveValue("Consult my character sheet before I investigate: ");
-  await expect(page.getByRole("button", { name: "Remove Waylamp reference" })).toBeVisible();
+  await expect(composer).toHaveText("Consult my character sheet before I investigate: Waylamp Steady Strike Might");
+  await expect(composer.getByRole("img", { name: /^Waylamp/ })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
   await composer.scrollIntoViewIfNeeded();
   await audit("play-mobile", ".adventure-table");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  await page.getByRole("button", { name: "Add from character sheet" }).click();
+  await openFullSheet();
   await expect(sheet).toBeVisible();
   await audit("sheet-mobile", ".sheet-context-drawer");
   await sheet.getByRole("searchbox").fill("Might");
@@ -3136,23 +3143,26 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await might.press("Enter");
   await expect(might).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Add from character sheet" })).toBeFocused();
+  await expect(paper.getByRole("button", { name: "Full sheet" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Character", exact: true })).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 900 });
   for (const theme of ["light", "dark", "contrast"]) {
     await page.getByRole("button", { name: "Table tools", exact: true }).click();
     await page.getByRole("button", { name: "Display", exact: true }).click();
-    await page.getByRole("combobox", { name: "Theme", exact: true }).selectOption(theme);
+    await page.getByRole("radio", { name: theme === "light" ? "Light" : "Dark", exact: true }).check();
+    await page.getByRole("switch", { name: /High contrast/ }).setChecked(theme === "contrast");
     await page
       .getByRole("dialog", { name: "Campaign workbench" })
       .getByRole("button", { name: "Close", exact: true })
       .click();
-    await page.getByRole("button", { name: "Add from character sheet" }).click();
+    await openFullSheet();
     await audit(`sheet-${theme}`, ".sheet-context-drawer");
     await sheet.getByRole("button", { name: "Back to draft (3)" }).click();
     await audit(`play-${theme}`, ".adventure-table");
   }
 
-  const declaration = (await composer.inputValue()).trim();
+  const declaration = (await composer.innerText()).trim();
   await page.getByRole("button", { name: "Send action" }).click();
   await expect.poll(() => adventureRequests.length).toBe(1);
   const submitted = JSON.parse(adventureRequests[0]!);
@@ -3160,7 +3170,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   expect(submitted.sheetReferences).toHaveLength(3);
   expect(submitted).not.toHaveProperty("sheetContext");
   await expect(page.getByText(deterministicAdventureNarration, { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("region", { name: "Committed mechanics" })).toHaveCount(0);
+  await expect(page.locator(".mechanic-receipts")).toHaveCount(0);
   const afterStats = (await (await request.get("http://127.0.0.1:18788/stats")).json()) as typeof beforeStats;
   expect(afterStats.exactTravelSelections).toBe(beforeStats.exactTravelSelections);
   // Round 9 change A: no read tools are advertised outside combat, so the planner no longer reads the sheet.
@@ -3185,7 +3195,7 @@ test("CampaignPlay sheet references remain draft-only until one explicit declara
   await page.getByRole("tab", { name: "Story", exact: true }).click();
   await expect(page.getByText(declaration, { exact: true })).toBeVisible();
   await expect(page.getByText(deterministicAdventureNarration, { exact: true })).toBeVisible();
-  await page.getByText("Character context · 3 references", { exact: true }).click();
+  await page.getByText("From your sheet · 3 things", { exact: true }).click();
   await expect(page.locator(".sent-sheet-context").getByText("Waylamp", { exact: true })).toBeVisible();
   const visibleText = await page.locator("body").innerText();
   for (const privateId of [...Object.values(privateIds), ...privateSheetIds])
@@ -3533,7 +3543,7 @@ test("M5.3 browser reconciles one committed consumable POST without replay", asy
   await page.getByRole("button", { name: "Open combat tracker" }).click();
   await page.getByLabel("Campaign encounter").selectOption(started.combat.combatId);
   await page.getByRole("button", { name: "Load combat" }).click();
-  await expect(page.getByRole("heading", { name: "Consumables" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Items" })).toBeVisible();
   await expect(page.getByText("Quantity 1 · Cost: action.")).toBeVisible();
   const use = page.getByRole("button", { name: `Use ${consumableItem.definitionId} on ${runId}-M5.3-Actor` });
   await expect(use).toBeVisible();
@@ -3551,11 +3561,11 @@ test("M5.3 browser reconciles one committed consumable POST without replay", asy
     await route.abort("failed");
   });
   await use.click();
-  await expect(page.getByText(/Consumable outcome is ambiguous/)).toBeVisible();
+  await expect(page.getByText(/It is not clear whether the item was used/)).toBeVisible();
   expect(committedPosts).toBe(1);
   expect(commandRequests).toEqual(["POST"]);
-  await page.getByRole("button", { name: "Read exact result & refresh" }).click();
-  await expect(page.getByRole("heading", { name: "Confirmed consumable receipt" })).toBeVisible();
+  await page.getByRole("button", { name: "Check on the item" }).click();
+  await expect(page.getByRole("heading", { name: "Item used" })).toBeVisible();
   await expect(page.getByText("combat-hp-healing: 1")).toBeVisible();
   expect(committedPosts).toBe(1);
   expect(commandRequests).toEqual(["POST"]);

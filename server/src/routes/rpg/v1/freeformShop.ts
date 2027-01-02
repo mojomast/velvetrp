@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   FreeformShopAuthorizationError,
   FreeformShopConflictError,
@@ -33,7 +34,6 @@ import {
  */
 
 // Trusted-local adapter, consistent with the other RPG routes. Headers do not confer identity.
-const PRINCIPAL = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const MAX_NAME_LENGTH = 200;
 const MAX_SHOP_NAME_LENGTH = 200;
@@ -171,6 +171,7 @@ function failure(error: unknown, request: FastifyRequest, reply: FastifyReply): 
 }
 
 export const freeformShopHttpRoutes: FastifyPluginAsync<FreeformShopHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.post<{ Params: Params; Querystring: Record<string, unknown>; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/freeform-shop-commands",
     {
@@ -221,7 +222,7 @@ export const freeformShopHttpRoutes: FastifyPluginAsync<FreeformShopHttpOptions>
         const repository = options.repositoryAccessor();
         const { campaignId, sessionId, actorId } = request.params;
         const classification = repository.classifyFreeformShopIntent(
-          PRINCIPAL,
+          principalOf(request),
           campaignId,
           sessionId,
           actorId,
@@ -231,7 +232,7 @@ export const freeformShopHttpRoutes: FastifyPluginAsync<FreeformShopHttpOptions>
           return reply.code(200).send(responseSchema.parse({ classification }));
         }
         const materialization = repository.materializeFreeformShop(
-          PRINCIPAL,
+          principalOf(request),
           campaignId,
           sessionId,
           actorId,

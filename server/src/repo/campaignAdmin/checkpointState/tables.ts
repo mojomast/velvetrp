@@ -19,6 +19,8 @@ export interface TableDomain {
   extra: "delete" | "keep" | ((at: string) => Row);
   /** Rows are immutable: a differing one is removed and inserted again instead of updated. */
   replace?: true;
+  /** Written to every differing row first, so that two of them can trade places a unique index guards. */
+  release?: Row;
   /** A row equivalent to having none, so it is ignored when snapshots are compared. */
   neutral?: (row: Row) => boolean;
   /** Revision and timestamp columns written together with a restored row. */
@@ -80,6 +82,7 @@ export const TABLE_DOMAINS: readonly TableDomain[] = [
     key: ["entry_id"],
     state: ["actor_id", "quantity", "slot_key", "hand_key", "grip_key", "equipped"],
     extra: "delete",
+    release: { equipped: 0, slot_key: null, hand_key: null, grip_key: null },
   },
   { table: "actor_item_attunements_v65", key: ["actor_id", "item_key"], state: ["definition_id"], extra: "delete" },
   {

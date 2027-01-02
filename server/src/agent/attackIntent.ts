@@ -171,6 +171,17 @@ function isHarmfulObject(phrase: string): boolean {
   );
 }
 
+const ANY_ATTACK_VERB = new RegExp(
+  `(?<![\\p{L}\\p{N}-])(?:${verbAlternation([...ATTACK_VERBS, ...EXTRA_ATTACK_VERBS, "swing", "loose", "fire at"])})(?![\\p{L}\\p{N}-])`,
+  "u",
+);
+const NO_ATTACK = /\b(?:not|never|without|if|unless|would|could|might)\b|n['\u2019]t\b|[?]/u;
+/** A looser question than `declaresAttack`: whether a blow is part of what the player describes, wherever it stands. */
+export const mentionsAttack = (declaration: string): boolean => {
+  const text = normalize(declaration);
+  return ANY_ATTACK_VERB.test(text) && !NO_ATTACK.test(text);
+};
+
 const ADVERBS =
   "(?:(?:suddenly|then|now|quickly|quietly|silently|immediately|swiftly|angrily|viciously|savagely|simply|just)\\b,? )*";
 const LEADING_ADVERBS = new RegExp(`^${ADVERBS}`, "u");

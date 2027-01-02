@@ -1,0 +1,136 @@
+/* The easier start: first moves and the welcome above the composer. Theme colours only. */
+.first-moves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.first-moves .first-move {
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--text);
+  font-size: 15px;
+  text-align: start;
+}
+.first-moves .first-move:not(:disabled):hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.first-moves .first-moves-help {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+}
+/* Above the composer: one line that scrolls sideways instead of pushing the input down. */
+.first-moves[data-compact="true"] {
+  flex-wrap: nowrap;
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.first-moves[data-compact="true"] .first-move {
+  flex: none;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.first-moves-lead {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.welcome-card {
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.welcome-card :is(h2, p, ul) {
+  margin: 0;
+}
+.welcome-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.welcome-card h2 {
+  font:
+    400 18px/1.3 Georgia,
+    serif;
+}
+.welcome-card h2 strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+.welcome-card .welcome-card-close {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--text);
+}
+.welcome-card-line {
+  margin-top: 4px !important;
+  color: var(--text-story);
+  font-size: 15px;
+}
+.welcome-card-how {
+  margin-top: 8px !important;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.welcome-card .first-moves {
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .welcome-card {
+    padding: 10px 12px;
+  }
+  .welcome-card h2 {
+    font-size: 16px;
+  }
+  .welcome-card-line,
+  .welcome-card-how {
+    font-size: 14px;
+  }
+  .welcome-card .first-moves {
+    gap: 6px;
+  }
+  .welcome-card .first-moves .first-move {
+    min-height: 40px;
+    padding: 4px 12px;
+    font-size: 14px;
+  }
+}
+@media (forced-colors: active) {
+  .first-moves .first-move,
+  .welcome-card {
+    border-color: CanvasText;
+  }
+}
+
+/* A phone has room for one row of suggestions above the input. The ways to begin stay; the slim ideas give way to
+   them, and while the welcome shows its own moves, the ways to begin wait until it is put away. */
+@media (max-width: 760px) {
+  .table-action:has(.intent-row) > .first-moves[data-compact="true"] {
+    display: none;
+  }
+  .table-action:has(> .welcome-card .first-moves) .intent-row {
+    display: none;
+  }
+}

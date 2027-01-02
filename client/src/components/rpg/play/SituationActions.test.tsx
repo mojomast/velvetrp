@@ -94,7 +94,7 @@ describe("SituationActions", () => {
         onInsert={vi.fn()}
       />,
     );
-    expect(await screen.findByRole("button", { name: "Make death save" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Fight to stay alive" })).toBeTruthy();
   });
 
   it("keeps a compact affordance that collapses and restores the legal actions", async () => {

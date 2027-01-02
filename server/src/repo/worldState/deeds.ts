@@ -144,13 +144,13 @@ export interface NpcOpinion {
   remembers: string[];
 }
 
-/** What one person thinks of a hero, in words; null when there is nothing to say. */
-export function opinionOf(
+/** How somebody takes a hero, without what they remember. */
+export function attitudeOf(
   db: DatabaseDriver.Database,
   campaignId: string,
   npcId: string,
   actorId: string,
-): NpcOpinion | null {
+): { attitude: Attitude; afraid: boolean } {
   const regard = regardFor(db, campaignId, npcId, actorId);
   const attitude: Attitude =
     regard <= -50
@@ -162,6 +162,17 @@ export function opinionOf(
           : regard >= 20
             ? "friendly"
             : "neutral";
+  return { attitude, afraid: relationshipOf(db, campaignId, npcId, actorId).fear >= 20 };
+}
+
+/** What one person thinks of a hero, in words; null when there is nothing to say. */
+export function opinionOf(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  npcId: string,
+  actorId: string,
+): NpcOpinion | null {
+  const { attitude, afraid } = attitudeOf(db, campaignId, npcId, actorId);
   const remembers = db
     .prepare(
       `SELECT DISTINCT observation.text FROM agent_observations observation
@@ -173,7 +184,6 @@ export function opinionOf(
       ORDER BY command.rowid DESC LIMIT 2`,
     )
     .all(campaignId, npcId, actorId) as { text: string }[];
-  const afraid = relationshipOf(db, campaignId, npcId, actorId).fear >= 20;
   return attitude === "neutral" && !afraid && remembers.length === 0
     ? null
     : { attitude, afraid, remembers: remembers.map((row) => row.text) };

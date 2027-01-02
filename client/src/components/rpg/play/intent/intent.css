@@ -1,0 +1,356 @@
+/* The sentence, its pieces, the lists and menus that fill it, and the names that can be pressed in the story. */
+.sentence-input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: calc(6 * 1.75em + 14px);
+  padding: 7px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: 0;
+  color: var(--text);
+  caret-color: var(--text);
+  font:
+    17px/1.75 Georgia,
+    serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  cursor: text;
+  -webkit-user-modify: read-write-plaintext-only;
+}
+.adventure-table .sentence-input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+.sentence-input[aria-disabled="true"] {
+  cursor: default;
+  color: var(--muted);
+}
+.sentence-input[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset-inline: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sentence-piece {
+  --piece: var(--muted);
+  display: inline-block;
+  /* On one line; only a name longer than the whole input is shortened. Clipping keeps the baseline. */
+  max-width: calc(100% - 2px);
+  margin: 1px;
+  padding: 0 8px 1px;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 7px;
+  color: var(--piece);
+  background: color-mix(in oklab, var(--well), var(--piece) 15%);
+  font:
+    600 15px/1.5 system-ui,
+    sans-serif;
+  cursor: pointer;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.sentence-piece[data-mark]::after {
+  content: " " attr(data-mark);
+}
+.sentence-piece:is([data-kind="skill"], [data-kind="ability"]) {
+  --piece: var(--good);
+}
+.sentence-piece:is([data-kind="magic"], [data-kind="feature"]) {
+  --piece: var(--info);
+}
+.sentence-piece:is([data-kind="place"], [data-kind="aim"], [data-kind="trouble"]) {
+  --piece: var(--gold);
+}
+/* People are round and things are not, so that the colour is never the only sign. */
+.sentence-piece[data-kind="person"] {
+  padding-inline: 10px;
+  border-radius: 999px;
+}
+.sentence-piece[data-side="hostile"] {
+  --piece: var(--bad);
+}
+.sentence-piece[data-side="other"] {
+  --piece: var(--text);
+}
+.sentence-piece[data-kind="open"] {
+  color: var(--muted);
+  background: none;
+  outline: 1.5px dashed var(--line-strong);
+  outline-offset: -1.5px;
+  font-weight: 500;
+}
+.sentence-piece[data-stale="true"] {
+  color: var(--muted);
+  background: var(--surface-2);
+  text-decoration: line-through;
+}
+.sentence-piece[data-active="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.sentence-piece::selection {
+  color: inherit;
+}
+
+.piece-list,
+.intent-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface-1);
+  box-shadow: 0 10px 34px var(--shadow);
+}
+.piece-list ul {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.piece-list-group {
+  padding: 8px 10px 2px;
+  color: var(--eyebrow);
+  font:
+    400 15px/1.4 Georgia,
+    serif;
+}
+.piece-list [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.piece-list [role="option"][aria-selected="true"] {
+  background: var(--surface-3);
+}
+.piece-list [role="option"] strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.piece-list [role="option"] span {
+  flex: 0 1 auto;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: end;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.piece-list > p {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.adventure-table .piece-list > button {
+  flex: none;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  color: var(--muted);
+  background: none;
+  font-size: 14px;
+  text-align: start;
+}
+.adventure-table .piece-list > button:hover {
+  color: var(--text);
+}
+
+.intent-menu {
+  width: max-content;
+  min-width: 230px;
+  max-width: min(340px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  padding: 6px;
+  overflow: auto;
+}
+.intent-menu > p {
+  margin: 0;
+  padding: 6px 12px 8px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.intent-menu > p strong {
+  display: block;
+  font:
+    400 18px/1.25 Georgia,
+    serif;
+}
+.intent-menu > p span {
+  color: var(--muted);
+}
+.intent-menu [role="menuitem"] {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: none;
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+  text-align: start;
+  cursor: pointer;
+}
+.intent-menu [role="menuitem"]:is(:hover, :focus) {
+  outline: 0;
+  background: var(--surface-3);
+}
+.intent-menu [role="menuitem"]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.intent-menu small {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.known-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-height: 21px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.known-line[data-tone="warn"] {
+  color: var(--warn);
+}
+.adventure-table .known-line button {
+  width: auto;
+  min-height: 44px;
+  margin: -11px 0;
+  padding: 0 6px;
+  border: 0;
+  color: var(--text);
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.intent-row {
+  display: flex;
+  gap: 6px;
+  margin-inline: -4px;
+  padding: 2px 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.intent-row::-webkit-scrollbar {
+  display: none;
+}
+.adventure-table .intent-row button {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 22px;
+  color: var(--text);
+  background: var(--surface-2);
+  font-size: 14.5px;
+  font-weight: 400;
+}
+.adventure-table .intent-row button:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+/* The likeliest is marked, but only Send looks like Send. */
+.adventure-table .intent-row button[data-first="true"]:not(:disabled) {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent-line);
+  font-weight: 600;
+}
+.intent-row small {
+  font-size: 13px;
+}
+.adventure-table .intent-row .intent-row-hide {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+}
+
+/* In the story a name looks like any other word until somebody goes near it. */
+.story-name,
+.adventure-table .story-name {
+  display: inline;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  white-space: normal;
+  cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.adventure-table .story-name:hover:not(:disabled) {
+  background: none;
+}
+.story-name:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+/* While the sentence has a gap, what fits it says so; in the story that would be too much. */
+[data-fits="true"]:not(.story-name) {
+  outline: 1.5px dashed var(--line-strong);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .sentence-piece {
+    border: 1px solid ButtonText;
+  }
+  .piece-list [role="option"][aria-selected="true"],
+  .intent-menu [role="menuitem"]:focus {
+    outline: 2px solid Highlight;
+  }
+}

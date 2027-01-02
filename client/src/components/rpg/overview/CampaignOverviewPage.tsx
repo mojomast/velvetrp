@@ -4,7 +4,8 @@ import {
   type CampaignRoomActivationReadiness,
   type CampaignRoomActivationRequest,
 } from "@velvet/contracts";
-import { getCampaignDetail, listCampaignCharacters, listCampaignRooms } from "../../../api";
+import { StoryEndingButton } from "../play/ending/StoryEnding";
+import { getCampaignDetail, getStoryReplay, listCampaignCharacters, listCampaignRooms } from "../../../api";
 import { useCampaignShell } from "../shell/CampaignShell";
 import { activateRoom, ActivationHttpError, getActivationReadiness } from "./activationApi";
 import { CampaignPreparation } from "./CampaignPreparation";
@@ -258,6 +259,15 @@ export function CampaignOverviewPage({
                   <button disabled={roomPending} onClick={() => onRoom(room.sessionId)}>
                     Open room
                   </button>
+                )}
+                {mechanics && (
+                  <StoryEndingButton
+                    saving
+                    className="entry-secondary"
+                    campaignId={campaignId}
+                    sessionId={room.sessionId}
+                    getStoryReplay={getStoryReplay}
+                  />
                 )}
               </article>
             ))}

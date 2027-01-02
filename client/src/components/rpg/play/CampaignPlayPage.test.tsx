@@ -6,6 +6,7 @@ import { CampaignPlayPage as PlayPage, type CampaignPlayApi, type CampaignPlayPa
 import { CampaignQuickPanel } from "./CampaignQuickPanel";
 import type { RpgCharacterSheetApi } from "../actor/RpgCharacterSheetPage";
 import type { StudioAuthorization } from "../StudioAuthorization";
+import { writeWords } from "./intent/testing";
 import { resetNarrativeMutationRegistryForTests } from "../narrativeMutationRegistry";
 
 // Retain the legacy presentation assertions while exercising the same durable controller.
@@ -268,12 +269,12 @@ describe("CampaignPlayPage", () => {
     );
     const idea = await screen.findByRole("button", { name: "Look around" });
     await waitFor(() => expect((idea as HTMLButtonElement).disabled).toBe(false));
-    const composer = screen.getByLabelText("What do you do?") as HTMLTextAreaElement;
+    const composer = screen.getByLabelText("What do you do?");
     const log = screen.getByRole("log");
     const map = document.getElementById("table-map");
     expect(map?.hidden).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Look around" }));
-    expect(composer.value).toBe("I take a moment to look around. What stands out?");
+    expect(composer.textContent).toBe("I take a moment to look around. What stands out?");
     fireEvent.keyDown(screen.getByRole("tab", { name: "Story" }), { key: "ArrowRight" });
     expect(map?.hidden).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Map" }));
@@ -285,13 +286,14 @@ describe("CampaignPlayPage", () => {
     expect(document.getElementById("table-map")).toBe(map);
     expect(map?.hidden).toBe(true);
     expect(screen.getByRole("log")).toBe(log);
-    expect(composer.value).toBe("I take a moment to look around. What stands out?");
+    // What is picked stands in the sentence, behind the words that are there.
+    expect(composer.textContent).toBe("I take a moment to look around. What stands out? Moonlit rope ");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send action" }));
     await waitFor(() => expect(client.streamAdventureTurn).toHaveBeenCalledOnce());
     expect(client.streamAdventureTurn).toHaveBeenCalledWith(
       expect.objectContaining({
-        declaration: "I take a moment to look around. What stands out?",
+        declaration: "I take a moment to look around. What stands out? Moonlit rope",
         sheetReferences: [{ section: "inventory", key: "item:rope" }],
       }),
       expect.any(Function),
@@ -310,13 +312,188 @@ describe("CampaignPlayPage", () => {
       />,
     );
     await screen.findByRole("button", { name: "Look around" });
-    const composer = screen.getByLabelText("What do you do?") as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: "I keep watch." } });
+    const composer = screen.getByLabelText("What do you do?");
+    writeWords(composer, "I keep watch.");
     fireEvent.click(screen.getByRole("button", { name: "Look around" }));
-    expect(composer.value).toBe("I keep watch.");
-    fireEvent.click(screen.getByRole("button", { name: "Append suggestion" }));
-    expect(composer.value).toBe("I keep watch. I take a moment to look around. What stands out?");
+    expect(composer.textContent).toBe("I keep watch.");
+    fireEvent.click(screen.getByRole("button", { name: "Add to it" }));
+    expect(composer.textContent).toBe("I keep watch. I take a moment to look around. What stands out?");
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
+  });
+  describe("the easier start", () => {
+    const story = (client: CampaignPlayApi) =>
+      render(
+        <PlayPage
+          campaignId="campaign"
+          sessionId="session"
+          authorizationGeneration={1}
+          api={client}
+          onBack={vi.fn()}
+          onUnavailable={vi.fn()}
+        />,
+      );
+    const welcome = () => screen.queryByRole("heading", { name: "You are playing Aria" });
+    const view = (over: Record<string, unknown> = {}) => ({
+      scene: { place: "Slake-Head", description: "The busiest crossing.", look: "town" as const },
+      time: null,
+      here: [],
+      followers: [],
+      party: [],
+      aims: [],
+      clocks: [],
+      wanted: [],
+      fight: null,
+      ideas: [],
+      at: "2030-01-01T00:00:00.000Z",
+      ...over,
+    });
+    beforeEach(() => localStorage.clear());
+
+    it("welcomes a new player once, with one set of first moves, and remembers Got it", async () => {
+      const client = api();
+      story(client);
+      expect(await screen.findByRole("heading", { name: "You are playing Aria" })).toBeTruthy();
+      expect(screen.getByText("Say what your hero does, in your own words.")).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "Look around" })).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+      expect(welcome()).toBeNull();
+      // The moves are still there where the story begins.
+      expect(within(screen.getByRole("group", { name: "First action ideas" })).getByText("Look around")).toBeTruthy();
+      cleanup();
+      story(api());
+      await screen.findByRole("group", { name: "First action ideas" });
+      expect(welcome()).toBeNull();
+    });
+
+    it("puts a welcome move into the composer, focused and unsent", async () => {
+      const client = api();
+      client.getTableView = vi.fn().mockResolvedValue(view());
+      story(client);
+      await screen.findByRole("heading", { name: "You are playing Aria" });
+      expect(screen.getByText("You are at Slake-Head. The busiest crossing.")).toBeTruthy();
+      const move = within(screen.getByRole("group", { name: "Ways to start" })).getByRole("button", {
+        name: "Look around",
+      });
+      await waitFor(() => expect((move as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(move);
+      const composer = screen.getByLabelText("What do you do?");
+      expect(composer.textContent).toBe("I take a moment to look around Slake-Head. What stands out?");
+      await waitFor(() => expect(document.activeElement).toBe(composer));
+      expect(welcome()).toBeNull();
+      expect(client.streamAdventureTurn).not.toHaveBeenCalled();
+    });
+
+    it("keeps the welcome from watchers and from a fight", async () => {
+      const watching = api();
+      vi.mocked(watching.getCampaignPlayBootstrap).mockResolvedValue({
+        ...bootstrap,
+        principal: { role: "observer", control: "observer" },
+        dm: { mode: "human", revision: 0 },
+      } as never);
+      story(watching);
+      await waitFor(() => expect(watching.getAdventureTurnTranscript).toHaveBeenCalled());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(welcome()).toBeNull();
+      cleanup();
+      const fighting = api();
+      fighting.getTableView = vi.fn().mockResolvedValue(
+        view({
+          fight: { round: 1, turnOf: "Aria", yourTurn: true, goal: null },
+          ideas: [{ label: "Strike Voss", text: "I strike at Voss." }],
+        }),
+      );
+      story(fighting);
+      expect(await screen.findByRole("button", { name: "Strike Voss" })).toBeTruthy();
+      expect(welcome()).toBeNull();
+    });
+
+    const aria = (over: Record<string, unknown> = {}) => ({
+      actorId: "actor",
+      name: "Aria",
+      you: true,
+      playedBy: "Local owner",
+      place: null,
+      health: null,
+      conditions: [],
+      acting: false,
+      companion: null,
+      ...over,
+    });
+
+    it("takes whether the hero has played from the table, not the latest turns, so a new device says no welcome", async () => {
+      const client = api();
+      // The story read holds only other heroes' latest turns, but the table knows Aria has played here before.
+      vi.mocked(client.getAdventureTurnTranscript).mockResolvedValue({
+        campaignId: "campaign",
+        sessionId: "session",
+        turns: [
+          {
+            turnId: "latest",
+            actorId: "someone-else",
+            declaration: "I wait.",
+            narration: "Time passes.",
+            completedAt: "2030-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+      client.getTableView = vi.fn().mockResolvedValue(view({ party: [aria()], played: true }));
+      story(client);
+      await waitFor(() => expect(client.getTableView).toHaveBeenCalled());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(welcome()).toBeNull();
+    });
+
+    it("welcomes a newcomer whom the table says has not played, and keeps the recap beside the welcome", async () => {
+      const client = api();
+      client.getTableView = vi.fn().mockResolvedValue(view({ party: [aria()], played: false }));
+      client.getStorySoFar = vi.fn().mockResolvedValue({
+        // Long enough ago for the recap to come.
+        lastPlayedAt: "2020-01-01T00:00:00.000Z",
+        chapters: [],
+        latest: [{ hero: "Kim", declaration: "I open the gate.", changes: [] }],
+        heroes: [],
+        companions: [],
+        clocks: [],
+      });
+      story(client);
+      await screen.findByRole("heading", { name: "You are playing Aria" });
+      expect(await screen.findByRole("region", { name: "Previously" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+      expect(welcome()).toBeNull();
+      expect(screen.getByRole("region", { name: "Previously" })).toBeTruthy();
+    });
+
+    it("offers the moment's moves above an empty composer once the story has begun", async () => {
+      const client = api();
+      vi.mocked(client.getAdventureTurnTranscript).mockResolvedValue({
+        campaignId: "campaign",
+        sessionId: "session",
+        turns: [
+          {
+            turnId: "earlier",
+            actorId: "actor",
+            declaration: "I knock on the door.",
+            narration: "The door creaks open.",
+            completedAt: "2030-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+      client.getTableView = vi
+        .fn()
+        .mockResolvedValue(view({ ideas: [{ label: "Talk to Jory", text: "I ask Jory Rill what happened here." }] }));
+      story(client);
+      const ideas = await screen.findByRole("group", { name: "Ideas for what to do" });
+      expect(welcome()).toBeNull();
+      fireEvent.click(within(ideas).getByRole("button", { name: "Talk to Jory" }));
+      expect(screen.getByLabelText("What do you do?").textContent).toBe("I ask Jory Rill what happened here.");
+      // With words in the composer the ideas step aside.
+      expect(screen.queryByRole("group", { name: "Ideas for what to do" })).toBeNull();
+      expect(client.streamAdventureTurn).not.toHaveBeenCalled();
+    });
   });
   it("keeps Director narration in the main story and closes the tools menu before opening a drawer", async () => {
     const client = api();
@@ -862,15 +1039,15 @@ describe("CampaignPlayPage", () => {
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Character" }));
-    fireEvent.click(screen.getByRole("button", { name: "Inventory & equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Belongings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Review equip" }));
     expect(actorToolsApi.getInventory).toHaveBeenCalledWith("campaign", "actor");
     const composer = screen.getByLabelText("What do you do?") as HTMLTextAreaElement;
     expect(composer.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Close Inventory & equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Belongings" }));
     expect(composer.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Character" }));
-    fireEvent.click(screen.getByRole("button", { name: "Inventory & equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Belongings" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(composer.disabled).toBe(false));
     expect(actorToolsApi.getSheet).not.toHaveBeenCalled();
@@ -895,7 +1072,7 @@ describe("CampaignPlayPage", () => {
     expect(screen.getByLabelText("Acting character")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Exploration grid" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Combat grid" }));
-    expect(screen.getByText(/No active combat in this room/)).toBeTruthy();
+    expect(screen.getByText(/There is no fight here right now/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Character" }));
     await screen.findByRole("dialog", { name: "Aria's character sheet" });
     expect(screen.getByRole("region", { name: "Campaign maps" })).toBe(map);
@@ -921,7 +1098,7 @@ describe("CampaignPlayPage", () => {
     );
     await screen.findByRole("heading", { name: "Adventure room" });
     expect(screen.getByText("Spectator access from server")).toBeTruthy();
-    expect(screen.getByText(/Spectator \/ read-only access/)).toBeTruthy();
+    expect(screen.getByText(/You can look around the map, but not move anyone/)).toBeTruthy();
     expect(screen.queryByText(/Acting as/)).toBeNull();
     expect(client.streamAdventureTurn).not.toHaveBeenCalled();
   });
@@ -1004,9 +1181,9 @@ describe("CampaignPlayPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "Campaign narration and actions" }));
     fireEvent.keyDown(window, { key: "?" });
     expect(screen.getByRole("dialog", { name: "Help" }).getAttribute("aria-modal")).toBe("true");
-    fireEvent.change(screen.getByLabelText("Search the field guide"), { target: { value: "orchestration" } });
-    expect(screen.getByRole("heading", { name: "What the adventure agents can and cannot do" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Dice at the table" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search the guide"), { target: { value: "invite" } });
+    expect(screen.getByRole("heading", { name: "Inviting a friend" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Rolling dice" })).toBeNull();
     expect(screen.getByRole("log")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() =>
@@ -1897,7 +2074,7 @@ describe("CampaignPlayPage", () => {
     await screen.findByText("Player access from server");
     expect(screen.queryByRole("heading", { name: "Run this scene" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Dice" }));
-    expect(screen.getByText(/Table dice are not authorized/)).toBeTruthy();
+    expect(screen.getByText(/You cannot roll dice here/)).toBeTruthy();
     expect(player.getCampaignDiceHistory).not.toHaveBeenCalled();
     expect(player.rollCampaignDice).not.toHaveBeenCalled();
     first.unmount();
@@ -2039,7 +2216,7 @@ describe("CampaignPlayPage", () => {
       />,
     );
     const send = (await screen.findByRole("button", { name: "Send action" })) as HTMLButtonElement;
-    fireEvent.change(screen.getByLabelText("What do you do?"), { target: { value: "I light the beacon." } });
+    writeWords(screen.getByLabelText("What do you do?"), "I light the beacon.");
     await waitFor(() => expect(send.disabled).toBe(false));
     let resolveRead!: (value: typeof bootstrap) => void;
     vi.mocked(client.getCampaignPlayBootstrap).mockReturnValueOnce(
@@ -2069,7 +2246,7 @@ describe("CampaignPlayPage", () => {
       />,
     );
     const send = (await screen.findByRole("button", { name: "Send action" })) as HTMLButtonElement;
-    fireEvent.change(screen.getByLabelText("What do you do?"), { target: { value: "I light the beacon." } });
+    writeWords(screen.getByLabelText("What do you do?"), "I light the beacon.");
     await waitFor(() => expect(send.disabled).toBe(false));
     vi.mocked(client.getCampaignPlayBootstrap).mockRejectedValueOnce(new Error("offline"));
     fireEvent.click(send);
@@ -2141,7 +2318,7 @@ it("keeps optional voice in Table tools without submitting gameplay", async () =
         onUnavailable={vi.fn()}
       />,
     );
-    await waitFor(() => expect((screen.getByLabelText("What do you do?") as HTMLTextAreaElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByLabelText("What do you do?").getAttribute("aria-disabled")).toBe("false"));
     fireEvent.click(screen.getByRole("button", { name: "Table tools" }));
     const voice = await screen.findByRole("region", { name: "Voice playback" });
     expect(voice.closest(".table-session-controls")).not.toBeNull();

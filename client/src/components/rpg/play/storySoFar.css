@@ -4,12 +4,6 @@
   background: var(--surface-2);
   color: var(--text);
 }
-.story-so-far header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-}
 .story-so-far :is(h3, h4, p, ul) {
   margin: 0;
 }
@@ -26,4 +20,47 @@
 .story-so-far small,
 .story-so-far-away {
   color: var(--muted);
+}
+/* A page of its own for whoever comes back. */
+.story-so-far[data-returning="true"] {
+  margin-top: 34px;
+  padding: 20px 22px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-1);
+}
+.story-so-far[data-returning="true"] :is(h3, p) {
+  font-family: Georgia, serif;
+}
+.story-so-far[data-returning="true"] h3 {
+  font-size: 24px;
+  font-weight: 400;
+}
+.story-so-far[data-returning="true"] p {
+  color: var(--text-story);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.story-so-far[data-returning="true"] .story-so-far-away {
+  margin-top: 2px;
+  color: var(--muted);
+  font:
+    400 15px/1.5 system-ui,
+    sans-serif;
+}
+.story-so-far[data-returning="true"] h4 {
+  margin-top: 14px;
+  font-size: 15px;
+}
+.adventure-table .story-so-far[data-returning="true"] button {
+  min-width: 128px;
+  min-height: 44px;
+  margin-top: 16px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.adventure-table .story-so-far[data-returning="true"] button:hover:not(:disabled) {
+  background: var(--accent-hover);
 }

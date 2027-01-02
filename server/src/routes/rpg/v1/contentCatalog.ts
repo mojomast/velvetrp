@@ -16,14 +16,15 @@ import {
 } from "@velvet/contracts";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
+  ContentCatalogAuthorizationError,
   ContentCatalogConflictError,
   ContentCatalogStaleError,
   ContentCatalogValidationError,
   type ContentCatalogRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const JSON_MEDIA_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 export interface ContentCatalogHttpOptions {
   contentCatalogRepositoryAccessor: () => Pick<
@@ -54,6 +55,8 @@ function withoutCampaignId(content: { campaignId: string } & Record<string, unkn
 function failure(request: FastifyRequest, reply: FastifyReply, error: unknown, write = false) {
   if (error instanceof ContentCatalogValidationError)
     return sendApiProblem(request, reply, 422, "RPG_CONTENT_CATALOG_INVALID", "Content catalog validation failed");
+  if (error instanceof ContentCatalogAuthorizationError)
+    return sendApiProblem(request, reply, 404, "RPG_CONTENT_CATALOG_NOT_FOUND", "Content is unavailable");
   if (error instanceof ContentCatalogStaleError)
     return sendApiProblem(
       request,
@@ -107,6 +110,7 @@ function bodyError(_error: Error & { code?: string }, request: FastifyRequest, r
 }
 
 export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Querystring: Record<string, unknown> }>(
     "/content-packs",
     { exposeHeadRoute: false },
@@ -124,7 +128,7 @@ export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOpti
         };
         return reply.send(
           contentCatalogHttpPublicationsResponseSchema.parse(
-            options.contentCatalogRepositoryAccessor().listContentCatalogPublicationPage(LOCAL_OWNER, input),
+            options.contentCatalogRepositoryAccessor().listContentCatalogPublicationPage(principalOf(request), input),
           ),
         );
       } catch (error) {
@@ -147,7 +151,7 @@ export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOpti
       try {
         const catalog = options
           .contentCatalogRepositoryAccessor()
-          .getContentCatalogForOwner(LOCAL_OWNER, packId.data, packVersion.data);
+          .getContentCatalogForOwner(principalOf(request), packId.data, packVersion.data);
         return catalog === null
           ? sendApiProblem(request, reply, 404, "RPG_CONTENT_PACK_NOT_FOUND", "Content pack not found")
           : reply.send(contentCatalogHttpOwnerDetailResponseSchema.parse({ catalog }));
@@ -211,7 +215,7 @@ export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOpti
       try {
         return reply.code(201).send(
           contentCatalogHttpPublicationResponseSchema.parse({
-            catalog: options.contentCatalogRepositoryAccessor().publishContentCatalog(LOCAL_OWNER, body.data),
+            catalog: options.contentCatalogRepositoryAccessor().publishContentCatalog(principalOf(request), body.data),
           }),
         );
       } catch (error) {
@@ -231,7 +235,9 @@ export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOpti
       if (!campaignId.success)
         return sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found");
       try {
-        const content = options.contentCatalogRepositoryAccessor().resolveCampaignCatalog(LOCAL_OWNER, campaignId.data);
+        const content = options
+          .contentCatalogRepositoryAccessor()
+          .resolveCampaignCatalog(principalOf(request), campaignId.data);
         return content === null
           ? sendApiProblem(request, reply, 404, "RPG_CAMPAIGN_NOT_FOUND", "Campaign not found")
           : reply.send(
@@ -266,7 +272,7 @@ export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOpti
       try {
         const result = options
           .contentCatalogRepositoryAccessor()
-          .configureCampaignCatalog(LOCAL_OWNER, campaignId.data, body.data);
+          .configureCampaignCatalog(principalOf(request), campaignId.data, body.data);
         if (result.content.campaignId !== campaignId.data || result.receipt.campaignId !== campaignId.data)
           throw new Error("campaign content response does not match request");
         const { campaignId: _receiptCampaignId, ...receipt } = result.receipt;
@@ -307,7 +313,7 @@ export const contentCatalogHttpRoutes: FastifyPluginAsync<ContentCatalogHttpOpti
       try {
         const catalog = options
           .contentCatalogRepositoryAccessor()
-          .getCampaignContentCatalog(LOCAL_OWNER, campaignId.data, packId.data, packVersion.data);
+          .getCampaignContentCatalog(principalOf(request), campaignId.data, packId.data, packVersion.data);
         return catalog === null
           ? sendApiProblem(
               request,

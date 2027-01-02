@@ -52,6 +52,8 @@ export interface CombatCommandBarProps {
   disabled?: boolean;
   /** The story-first table uses the shared durable combat review/recovery controller. */
   reviewInTool?: boolean;
+  /** One plain line under the scene, for the play screen. */
+  slim?: boolean;
   /** Autopilot and full let the server run enemy turns and settle the encounter. */
   autonomyLevel?: CampaignAutonomyLevel;
   onOpenCombat: () => void;
@@ -74,6 +76,7 @@ export function CombatCommandBar({
   refreshKey = 0,
   disabled = false,
   reviewInTool = false,
+  slim = false,
   autonomyLevel = "assisted",
   onOpenCombat,
   onInsertDeclaration,
@@ -117,9 +120,9 @@ export function CombatCommandBar({
     // After a successful completion the next refresh clears the active combat.
     // Keep the confirmation visible until the player navigates or reloads.
     return notice === null ? null : (
-      <section className="combat-command-bar is-terminal" aria-label="Combat controls">
+      <section className={`combat-command-bar is-terminal${slim ? " is-slim" : ""}`} aria-label="Combat controls">
         <div className="combat-command-status">
-          <p className="eyebrow">COMBAT COMPLETE</p>
+          <p className="eyebrow">{slim ? "The fight is over." : "COMBAT COMPLETE"}</p>
           <p className="combat-command-hint" role="status">
             {notice}
           </p>
@@ -154,6 +157,17 @@ export function CombatCommandBar({
       : current
         ? `${current.displayName ?? (current.kind === "actor" ? current.actorId : "ENEMY")}'S TURN`
         : "COMBAT";
+  const plainStatus = terminal
+    ? livingEnemies === 0
+      ? "All enemies are down."
+      : "The party is down."
+    : `Round ${combat.round}. ${
+        ownTurn
+          ? "Your turn."
+          : current
+            ? `${current.displayName ?? (current.kind === "actor" ? "Another hero" : "An enemy")} is next.`
+            : ""
+      }`.trim();
   const hint = terminal
     ? "Complete the encounter to mark it finished and settle rewards."
     : ownTurn
@@ -247,7 +261,7 @@ export function CombatCommandBar({
       setClockRefresh((value) => value + 1);
       onChanged();
     } catch {
-      setNotice("Play could not be resumed. Refresh combat state before retrying.");
+      setNotice("Play could not be resumed. Reload the page and try again.");
     } finally {
       setPending(null);
     }
@@ -273,18 +287,24 @@ export function CombatCommandBar({
   }
 
   return (
-    <section className={`combat-command-bar${terminal ? " is-terminal" : ""}`} aria-label="Combat controls">
+    <section
+      className={`combat-command-bar${terminal ? " is-terminal" : ""}${slim ? " is-slim" : ""}`}
+      aria-label="Combat controls"
+    >
       <div className="combat-command-status">
-        <p className="eyebrow">
-          ROUND {combat.round} · {statusText}
-        </p>
-        <p className="combat-command-hint">{hint}</p>
+        <p className="eyebrow">{slim ? plainStatus : `ROUND ${combat.round} · ${statusText}`}</p>
+        {!slim && <p className="combat-command-hint">{hint}</p>}
         {remainingLabel && (
-          <p className="combat-command-hint" role="status">
-            {remainingLabel}
+          // Said aloud every second, the clock would drown out the story.
+          <p className="combat-command-hint" role={slim ? undefined : "status"}>
+            {slim ? remainingLabel.replace(" remaining", " left") : remainingLabel}
           </p>
         )}
-        {(playedByGm || controlledHandoff) && <p className="combat-command-hint">played by GM until they return</p>}
+        {(playedByGm || controlledHandoff) && (
+          <p className="combat-command-hint">
+            {slim ? "The game master plays for them until they return." : "played by GM until they return"}
+          </p>
+        )}
       </div>
       <div className="combat-command-actions">
         {ownTurn && (
@@ -322,7 +342,7 @@ export function CombatCommandBar({
             Resume play
           </button>
         )}
-        {canManage && autonomous && (enemyTurn || terminal) && (
+        {canManage && autonomous && !slim && (enemyTurn || terminal) && (
           <p className="combat-command-auto" role="status">
             Enemies act automatically
           </p>

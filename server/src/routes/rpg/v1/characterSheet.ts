@@ -2,10 +2,9 @@ import { characterSheetHttpResponseSchema, resourceIdSchema } from "@velvet/cont
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import type { CampaignCharacterSheetSnapshot } from "../../../repo/index.js";
 import { rulesetIdentityForProfile } from "../../../rulesets/campaignBinding.js";
-
-const LOCAL_OWNER = "local-owner";
 
 export interface CharacterSheetHttpOptions {
   /** Supplied by the application; this plugin never opens or constructs a repository. */
@@ -25,6 +24,7 @@ function invalidQuery(request: FastifyRequest): boolean {
 }
 
 export const characterSheetHttpRoutes: FastifyPluginAsync<CharacterSheetHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string; campaignCharacterId: string }; Querystring: Record<string, unknown> }>(
     "/campaigns/:campaignId/characters/:campaignCharacterId/sheet",
     { exposeHeadRoute: false },
@@ -53,7 +53,7 @@ export const characterSheetHttpRoutes: FastifyPluginAsync<CharacterSheetHttpOpti
       try {
         const snapshot = options
           .characterSheetRepositoryAccessor()
-          .getCampaignCharacterSheetSnapshot(LOCAL_OWNER, campaignId.data, campaignCharacterId.data);
+          .getCampaignCharacterSheetSnapshot(principalOf(request), campaignId.data, campaignCharacterId.data);
         if (snapshot === null) {
           return sendApiProblem(
             request,

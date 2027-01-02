@@ -629,17 +629,19 @@ export function CharacterBuilderPage({
             <button className="back-link" type="button" disabled={busy} onClick={onBack}>
               ← Back to campaign
             </button>
-            <p className="eyebrow">PLAYABLE MECHANICS · PERSONA SEPARATE</p>
+            <p className="eyebrow">Make your hero</p>
             <h1 ref={headingRef} tabIndex={-1} className="title" id="character-builder-heading">
-              Character builder
+              Build a hero
             </h1>
-            <p className="subtitle">Build a server-validated sheet without changing the persona.</p>
+            <p className="subtitle">
+              Give your saved character a hero’s sheet for this game. The character itself stays as it is.
+            </p>
           </div>
           {draft && <span className="status-pill">Revision {draft.revision}</span>}
         </header>
-        <section className="character-journey" aria-label="Character building stages">
+        <section className="character-journey" aria-label="Steps">
           <ol>
-            {["Concept / persona", "Rules choices", "Review", "Ready"].map((label, index) => {
+            {["Who they are", "Strengths and choices", "Look it over", "Ready"].map((label, index) => {
               return (
                 <li key={label} aria-current={index === currentStage ? "step" : undefined}>
                   <span>{index + 1}</span>
@@ -650,12 +652,12 @@ export function CharacterBuilderPage({
           </ol>
           <p>
             {currentStage === 0
-              ? "Choose a persona for identity and story. Next, assign attributes and make campaign rules choices. A draft is not yet a playable sheet."
+              ? "Choose who your hero is. Next you pick their strengths and a few choices."
               : currentStage === 1
-                ? "Allocate attributes, then complete the campaign's required choices. Each accepted choice is saved; Review opens only after the server confirms completion."
+                ? "Set your hero’s strengths, then make the choices below. Each choice is saved as you go."
                 : currentStage === 2
-                  ? "Review the saved server preview and exact starter grants. Nothing is finalized until you explicitly confirm."
-                  : "Your draft is finalized. Open the created sheet when available, or return to the campaign roster to find your character."}
+                  ? "Look over your hero and what they start with. Nothing is final until you say so."
+                  : "Your hero is ready. Open their sheet, or find them with the other heroes."}
           </p>
           <p>
             Players and DMs use the same server-validated builder. New drafts belong to the local campaign owner; this
@@ -723,21 +725,17 @@ export function CharacterBuilderPage({
           </section>
         )}
         <section hidden={currentStage !== 0 || loading} className="builder-section persona-selection">
-          <h2>Choose or create a persona</h2>
+          <h2>Who is your hero?</h2>
           <p className="builder-help">
-            Create the essential RPG concept here. The separate persona editor remains available for richer history and
-            memories.
+            Choose a saved character, or make a new one here. You can add more of their story later.
           </p>
           {draft ? (
             <>
               <p>
-                Selected persona:{" "}
+                Your hero:{" "}
                 <strong>{personas.find((persona) => persona.id === draft.personaId)?.name ?? draft.personaId}</strong>
               </p>
-              <p>
-                This saved draft is bound to its persona and allocation method. Back and Next preserve all saved
-                choices; changing the persona requires a separate draft.
-              </p>
+              <p>Back and Next keep every choice you have saved. To build a different character, start a new hero.</p>
             </>
           ) : (
             <>
@@ -784,14 +782,11 @@ export function CharacterBuilderPage({
                       disabled={!personaId || busy || Boolean(lock)}
                       onClick={() => onEditPersona(personaId)}
                     >
-                      Edit selected persona separately
+                      Change this character elsewhere
                     </button>
                   </>
                 ) : (
-                  <p>
-                    No personas supplied yet. Choose Create new persona to build a concept or recover an unresolved
-                    creation.
-                  </p>
+                  <p>You have no saved characters yet. Choose Create new persona to make one.</p>
                 ))}
             </>
           )}
@@ -812,7 +807,7 @@ export function CharacterBuilderPage({
             disabled={busy || (!draft && (newPersona || !personas.some((persona) => persona.id === personaId)))}
             onClick={() => goToStage(1)}
           >
-            Next: Rules choices
+            Next: Strengths and choices
           </button>
         </section>
         {!draft && (
@@ -825,12 +820,12 @@ export function CharacterBuilderPage({
         )}
         {loading && !draft && (
           <section className="builder-section" aria-busy="true">
-            <p role="status">Loading draft…</p>
+            <p role="status">Loading your hero…</p>
           </section>
         )}
         {error && !draft && initialDraftId && (
           <button ref={retryRef} className="primary" onClick={() => void load()}>
-            Retry draft
+            Try again
           </button>
         )}
         {draft && currentStage === 1 && (
@@ -838,10 +833,10 @@ export function CharacterBuilderPage({
             <section className="builder-section attribute-review" aria-labelledby="attribute-review-heading">
               <div className="builder-section-heading">
                 <div>
-                  <p className="eyebrow">BASE ATTRIBUTES</p>
+                  <p className="eyebrow">Strengths</p>
                   <h2 id="attribute-review-heading">
                     {draft.allocation.method === "server-roll"
-                      ? "Server roll"
+                      ? "Rolled by the game"
                       : draft.allocation.method.replace("-", " ")}
                   </h2>
                 </div>
@@ -852,7 +847,7 @@ export function CharacterBuilderPage({
                     disabled={busy || Boolean(lock) || draft.status !== "active"}
                     onClick={() => void reroll()}
                   >
-                    Reroll all stats
+                    Roll them all again
                   </button>
                 )}
               </div>
@@ -866,7 +861,7 @@ export function CharacterBuilderPage({
               </div>
               {draft.allocation.method === "server-roll" && (
                 <details>
-                  <summary>Show auditable dice</summary>
+                  <summary>Show the dice</summary>
                   <ul className="roll-term-list">
                     {draft.allocation.terms.map((term) => (
                       <li key={term.attributeId}>
@@ -891,7 +886,7 @@ export function CharacterBuilderPage({
             />
             {!draft.completion.complete && (
               <section className="builder-section completion-issues" aria-labelledby="completion-heading">
-                <h2 id="completion-heading">Complete required choices</h2>
+                <h2 id="completion-heading">Still to choose</h2>
                 <ul>
                   {draft.completion.issues.map((issue, index) => (
                     <li key={`${issue.code}-${index}`}>
@@ -900,10 +895,7 @@ export function CharacterBuilderPage({
                           {issue.message}
                         </button>
                       ) : (
-                        <span>
-                          {issue.message} Return to the campaign to resolve eligibility or content changes, then refresh
-                          this draft.
-                        </span>
+                        <span>{issue.message} Ask whoever runs the game about this, then load your hero again.</span>
                       )}
                     </li>
                   ))}
@@ -916,24 +908,24 @@ export function CharacterBuilderPage({
           <section className="builder-section builder-stage-navigation" aria-label="Rules navigation">
             <p id="review-prerequisites">
               {busy
-                ? "Wait for the current request to finish before continuing."
+                ? "Wait a moment for the last step to finish."
                 : lock
-                  ? "Resolve the request outcome above before continuing to Review."
+                  ? "Deal with the message above first."
                   : !draft
-                    ? "Create a draft with valid attributes before choosing rules and opening Review."
+                    ? "Set your hero’s strengths first."
                     : draft.status !== "active"
-                      ? "This draft is no longer active. Return to the campaign to start another draft."
+                      ? "This hero can no longer be changed. Start a new hero to build another."
                       : !draft.completion.complete
-                        ? "Complete the required choices listed above to unlock Review."
+                        ? "Make the choices above to go on."
                         : !draft.derivedPreview
-                          ? "The server preview is unavailable. Refresh the authoritative draft before reviewing."
+                          ? "Your hero could not be worked out. Load it again to go on."
                           : saveState !== "saved"
-                            ? "The last selection was not confirmed. Save a valid choice or refresh the authoritative draft before reviewing."
-                            : `Revision ${draft.revision} is saved and ready to review.`}
+                            ? "Your last choice was not saved. Choose again, or load your hero again."
+                            : "Saved. Ready to look over."}
             </p>
             <div className="button-row">
               <button className="ghost" type="button" disabled={busy} onClick={() => goToStage(0)}>
-                Back: Concept / persona
+                Back: Who they are
               </button>
               <button
                 className="primary"
@@ -942,7 +934,7 @@ export function CharacterBuilderPage({
                 disabled={!canReview}
                 onClick={() => goToStage(2)}
               >
-                Next: Review
+                Next: Look it over
               </button>
               {draft?.completion.complete && !draft.derivedPreview && !lock && saveState !== "failed" && (
                 <button className="ghost" disabled={busy} onClick={() => void load(true)}>
@@ -955,7 +947,7 @@ export function CharacterBuilderPage({
         {draft && currentStage === 2 && (
           <div className="character-builder-layout">
             <section className="builder-section">
-              <h2>Review saved character</h2>
+              <h2>Look over your hero</h2>
               <p>
                 Persona: {personas.find((persona) => persona.id === draft.personaId)?.name ?? draft.personaId}. Saved
                 revision {draft.revision}.
@@ -999,10 +991,8 @@ export function CharacterBuilderPage({
               <DerivedStatsReview derived={draft.derivedPreview} startingGrants={draft.startingGrants} />
             )}
             <section className="builder-section finalization-review">
-              <h2>Explicit finalization confirmation</h2>
-              <p>
-                Review every server-derived value and exact grant above. Finalization creates the playable sheet once.
-              </p>
+              <h2>Ready to play?</h2>
+              <p>Check everything above. Once you confirm, your hero is made and ready to play.</p>
               <label className="builder-confirm">
                 <input
                   type="checkbox"
@@ -1014,10 +1004,10 @@ export function CharacterBuilderPage({
               </label>
               <div className="button-row">
                 <button className="ghost" type="button" disabled={busy} onClick={() => goToStage(1)}>
-                  Back: Rules choices
+                  Back: Strengths and choices
                 </button>
                 <button className="primary" disabled={!confirmed || !canReview} onClick={() => void finalize()}>
-                  Finalize playable character once
+                  Make my hero
                 </button>
               </div>
             </section>
@@ -1025,21 +1015,19 @@ export function CharacterBuilderPage({
         )}
         {draft?.status === "finalized" && !finalResult && (
           <section className="builder-section finalized-character">
-            <h2>Draft already finalized</h2>
-            <p>
-              This saved draft cannot be changed or finalized again. Find the playable character in the campaign roster.
-            </p>
+            <h2>This hero is already made</h2>
+            <p>It cannot be changed now. You will find them with the other heroes.</p>
             <button className="primary" onClick={onReviewCampaignRoster}>
               Review authoritative campaign roster
             </button>
             <button className="ghost" onClick={startNewDraft}>
-              Start a new draft
+              Start a new hero
             </button>
           </section>
         )}
         {finalResult && (
           <section className="builder-section finalized-character">
-            <h2>Playable character finalized</h2>
+            <h2>Your hero is ready</h2>
             <p className="builder-receipt">
               Receipt revision {finalResult.receipt.revisionBefore} → {finalResult.receipt.revisionAfter} at{" "}
               {new Date(finalResult.receipt.occurredAt).toLocaleString()}.
@@ -1060,7 +1048,7 @@ export function CharacterBuilderPage({
             )}
             <div className="button-row">
               <button className="primary" onClick={() => onOpenCharacter(finalResult.character.id)}>
-                Open created character
+                Open my hero
               </button>
               {!finalSheet && (
                 <button className="ghost" onClick={() => void retryFinalSheet()}>
@@ -1068,7 +1056,7 @@ export function CharacterBuilderPage({
                 </button>
               )}
               <button className="ghost" onClick={startNewDraft}>
-                Build another character
+                Build another hero
               </button>
             </div>
           </section>

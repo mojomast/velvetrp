@@ -95,7 +95,10 @@ function spoken(name: string): string {
   return normal(detail ? `${detail} ${head}` : head!);
 }
 
-const goldOf = (db: DatabaseDriver.Database, price: { amount: number; currency: Record<string, unknown> }): number => {
+export const goldOf = (
+  db: DatabaseDriver.Database,
+  price: { amount: number; currency: Record<string, unknown> },
+): number => {
   const row = db
     .prepare(
       `SELECT json_extract(definition_json,'$.mechanics.minorPerMajor') minor FROM rpg_catalog_definitions

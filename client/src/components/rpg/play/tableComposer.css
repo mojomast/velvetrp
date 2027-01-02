@@ -1,0 +1,91 @@
+.adventure-table form.table-composer {
+  position: static;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.table-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 5px 5px 5px 14px;
+  border: 1.5px solid light-dark(var(--control-border), color-mix(in oklab, var(--surface-1), var(--gold) 55%));
+  border-radius: 12px;
+  background: var(--well);
+  /* The lamp on the table: in the dark this is the one thing that glows. */
+  box-shadow:
+    0 0 0 4px light-dark(transparent, color-mix(in srgb, var(--gold) 9%, transparent)),
+    0 0 34px light-dark(transparent, color-mix(in srgb, var(--gold) 10%, transparent));
+}
+.table-composer-box:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1.5px var(--focus);
+}
+.adventure-table .table-composer-box button {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  border: 0;
+}
+.adventure-table .table-composer-box .primary {
+  padding: 0 18px;
+  color: var(--on-accent);
+  background: var(--accent);
+  font-size: 15px;
+  font-weight: 650;
+}
+.adventure-table .table-composer-box .primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+/* Nothing written yet: it waits for words, it is not out of order. */
+.adventure-table .table-composer-box[data-empty="true"] .primary:disabled {
+  opacity: 1;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.adventure-table .table-composer-box .table-composer-add {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+}
+.table-composer svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.adventure-table .table-composer .table-composer-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.adventure-table .table-composer .table-composer-hero select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--table-paper);
+  font-size: 14px;
+}
+.table-composer-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}

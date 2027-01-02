@@ -415,7 +415,7 @@ function OutcomeReceipt({ result, labels }: { result: CombatActionCommandRespons
   return (
     <section className="combat-receipt" aria-labelledby="combat-receipt-heading">
       <div className="combat-panel-heading">
-        <h2 id="combat-receipt-heading">Confirmed action receipt</h2>
+        <h2 id="combat-receipt-heading">What happened</h2>
         <span>{resolution.kind}</span>
       </div>
       <dl>
@@ -424,12 +424,12 @@ function OutcomeReceipt({ result, labels }: { result: CombatActionCommandRespons
           <dd>{resolution.kind}</dd>
         </div>
         <div>
-          <dt>Acting</dt>
+          <dt>Who</dt>
           <dd>{name(resolution.actingCombatantId)}</dd>
         </div>
         <div>
-          <dt>Targets</dt>
-          <dd>{resolution.targetIds.length ? resolution.targetIds.map(name).join(", ") : "None"}</dd>
+          <dt>Aimed at</dt>
+          <dd>{resolution.targetIds.length ? resolution.targetIds.map(name).join(", ") : "Nobody"}</dd>
         </div>
         <div>
           <dt>Revision</dt>
@@ -444,7 +444,7 @@ function OutcomeReceipt({ result, labels }: { result: CombatActionCommandRespons
           </dd>
         </div>
         <div>
-          <dt>Occurred</dt>
+          <dt>When</dt>
           <dd>{receipt.occurredAt}</dd>
         </div>
       </dl>
@@ -457,20 +457,20 @@ function OutcomeReceipt({ result, labels }: { result: CombatActionCommandRespons
               </strong>{" "}
               {outcome.kind === "damage" ? (
                 <>
-                  Damage: {outcome.applied} {outcome.damageType} · HP {outcome.hitPointsBefore} →{" "}
+                  Hurt: {outcome.applied} {outcome.damageType} · health {outcome.hitPointsBefore} →{" "}
                   {outcome.hitPointsAfter} · {outcome.statusBefore} → {outcome.statusAfter}
                   {outcome.rulesetId && (
                     <>
                       {" "}
-                      · {outcome.rulesetId} @ {outcome.rulesetVersion} · attack {outcome.attackRoll} + modifiers ={" "}
-                      {outcome.attackTotal} vs AC {outcome.armorClass}
+                      · {outcome.rulesetId} @ {outcome.rulesetVersion} · rolled {outcome.attackRoll} + bonus ={" "}
+                      {outcome.attackTotal}, needed {outcome.armorClass}
                       {outcome.critical ? " · critical" : outcome.hit ? " · hit" : " · miss"}
                     </>
                   )}
                 </>
               ) : outcome.kind === "survival" ? (
                 <>
-                  Survival: {outcome.roll ? `d20 ${outcome.roll} · ` : ""}
+                  Fight to stay alive: {outcome.roll ? `d20 ${outcome.roll} · ` : ""}
                   {outcome.successes} successes, {outcome.failures} failures · {outcome.statusAfter}
                 </>
               ) : outcome.kind === "status" ? (
@@ -478,7 +478,7 @@ function OutcomeReceipt({ result, labels }: { result: CombatActionCommandRespons
                   Status: {outcome.statusBefore} → {outcome.statusAfter}
                 </>
               ) : outcome.kind === "stand-up" ? (
-                <>Stand up: {outcome.movementCostFeet} ft of movement · prone cleared</>
+                <>Back on their feet: used {outcome.movementCostFeet} feet of moving</>
               ) : (
                 <>
                   Contest: {outcome.contest} · {outcome.success ? "success" : "failure"} · {outcome.attackerRoll} vs{" "}
@@ -490,7 +490,7 @@ function OutcomeReceipt({ result, labels }: { result: CombatActionCommandRespons
         </ul>
       )}
       <details>
-        <summary>Complete strict server response</summary>
+        <summary>Full details</summary>
         <pre>{JSON.stringify(result, null, 2)}</pre>
       </details>
     </section>
@@ -500,7 +500,7 @@ function ConsumableReceipt({ result }: { result: UseConsumableCommandResult }) {
   return (
     <section className="combat-receipt" aria-labelledby="consumable-receipt-heading">
       <div className="combat-panel-heading">
-        <h2 id="consumable-receipt-heading">Confirmed consumable receipt</h2>
+        <h2 id="consumable-receipt-heading">Item used</h2>
         <span>use-consumable</span>
       </div>
       <dl>
@@ -509,7 +509,7 @@ function ConsumableReceipt({ result }: { result: UseConsumableCommandResult }) {
           <dd>{result.resolution.consumed.item.definitionId}</dd>
         </div>
         <div>
-          <dt>Quantity</dt>
+          <dt>How many</dt>
           <dd>{result.resolution.consumed.quantity}</dd>
         </div>
         <div>
@@ -701,18 +701,18 @@ export function CombatTrackerPage({
         setCombat(stateRead.value);
         setPhase("ready");
       } else {
-        setStateError("Combat state could not be refreshed.");
+        setStateError("The fight could not be brought up to date.");
         setPhase(combat ? "ready" : "failed");
         if (focusFailure) queueMicrotask(() => retryRef.current?.focus());
       }
       if (logRead.status === "fulfilled") {
         setEntries(logRead.value.entries);
         setNextSequence(logRead.value.nextAfterSequence);
-      } else setLogError("Combat log could not be refreshed. Existing events are preserved.");
+      } else setLogError("What happened could not be loaded again. What is shown is unchanged.");
       if (consumableRead.status === "fulfilled") setConsumableActions(consumableRead.value);
       else {
         setConsumableActions([]);
-        setStateError("Combat state loaded, but consumable actions could not be refreshed.");
+        setStateError("The fight loaded, but the items you can use could not.");
       }
       if (powerRead.status === "fulfilled") setCombatPowerActions(powerRead.value);
       else setCombatPowerActions([]);
@@ -725,7 +725,7 @@ export function CombatTrackerPage({
           new Set(rewardRead.value.map((reward) => reward.rewardBundleId)).size !== rewardRead.value.length;
         if (duplicateBundles || rewardRead.value.some((reward) => !actorIds.has(reward.recipientActorId))) {
           setRewardError(
-            "Reward state failed its combat and recipient binding checks. Existing reward state is preserved.",
+            "The rewards did not match this fight, so they are not shown. What was shown before is unchanged.",
           );
         } else {
           setRewards(rewardRead.value);
@@ -742,12 +742,12 @@ export function CombatTrackerPage({
             clearRewardMarker(id);
             setRewardStatus(
               bound.claim.rewardClaimId === pending.command.rewardClaimId
-                ? "Claim settlement confirmed by authoritative reward state."
-                : "The bundle was already settled by a different claim; no claim was replayed.",
+                ? "The reward is yours."
+                : "Someone already took that reward.",
             );
           }
         }
-      } else setRewardError("Combat rewards could not be refreshed. Existing claimed state is preserved.");
+      } else setRewardError("The rewards could not be loaded again. What is shown is unchanged.");
       setLogLoading(false);
       return (
         stateRead.status === "fulfilled" &&
@@ -775,9 +775,9 @@ export function CombatTrackerPage({
       ] as const);
       if (!mountedRef.current || generation !== actorGenerationRef.current || id !== actorIdRef.current) return false;
       if (powerRead.status === "fulfilled") setPowers(powerRead.value);
-      else setPowerError("Powers could not be refreshed. Existing power data is preserved.");
+      else setPowerError("Your powers could not be loaded again. What is shown is unchanged.");
       if (effectRead.status === "fulfilled") setEffects(effectRead.value);
-      else setEffectError("Effects could not be refreshed. Existing effect data is preserved.");
+      else setEffectError("What is affecting your hero could not be loaded again. What is shown is unchanged.");
       if (walletRead.status === "fulfilled") setWallet(walletRead.value);
       setActorLoading(false);
       return (
@@ -814,7 +814,7 @@ export function CombatTrackerPage({
       })
       .catch(() => {
         if (mountedRef.current) {
-          setStateError("Campaign encounters could not be loaded.");
+          setStateError("The fights could not be loaded.");
           setPhase("failed");
         }
       });
@@ -953,7 +953,7 @@ export function CombatTrackerPage({
       setEncounters(value.encounters.filter((entry) => entry.sessionId === sessionId && entry.combatId !== null));
       if (combatId) await loadCombat(combatId);
     } catch {
-      if (mountedRef.current) setStateError("Room encounters could not be refreshed. No command was sent.");
+      if (mountedRef.current) setStateError("The fights here could not be loaded again.");
     }
   }
   async function loadMoreLog() {
@@ -970,7 +970,7 @@ export function CombatTrackerPage({
       ]);
       setNextSequence(page.nextAfterSequence);
     } catch {
-      if (mountedRef.current) setLogError("Later combat events could not be loaded.");
+      if (mountedRef.current) setLogError("Later moves could not be loaded.");
     } finally {
       if (mountedRef.current) setLogLoading(false);
     }
@@ -1012,19 +1012,19 @@ export function CombatTrackerPage({
     };
     if (!setMarker(pending)) {
       setCommandStatus(
-        "Action was not submitted because its durable safety lock could not be stored. Enable local storage and try again.",
+        "Your move was not sent: this browser could not save a safety note. Allow this site to store data and try again.",
       );
       return;
     }
     setConfirmed(null);
-    setCommandStatus("Submitting once. Automatic replay is disabled.");
+    setCommandStatus("Sending your move…");
     try {
       const result = await api.resolveAction(combatId, command);
       const complete: ActionMarker = { ...pending, phase: "confirmed", result };
       if (!setMarker(complete)) {
         if (mountedRef.current)
           setCommandStatus(
-            "Action response arrived, but durable confirmation could not be stored. No POST will be retried; use exact result reconciliation.",
+            "Your move was answered, but this browser could not save that. It will not be sent again. Press Check on my move.",
           );
         return;
       }
@@ -1032,26 +1032,24 @@ export function CombatTrackerPage({
       setMarkerState(complete);
       setConfirmed(result);
       setCombat(publicRead(result));
-      setCommandStatus("Action confirmed. Refreshing authoritative combat state and log…");
+      setCommandStatus("Done. Bringing the fight up to date…");
       const refreshed = await loadCombat(combatId);
       if (!mountedRef.current) return;
       if (refreshed && setMarker(null)) {
-        setCommandStatus("Action confirmed; authoritative state and log refreshed.");
+        setCommandStatus("Done. The fight is up to date.");
       } else if (refreshed)
-        setCommandStatus(
-          "Action confirmed, but the durable lock could not be cleared. Use exact result reconciliation before another action.",
-        );
-      else setCommandStatus("Action confirmed, but refresh was partial. The receipt and write lock are preserved.");
+        setCommandStatus("Done, but this browser still holds your move. Press Check on my move before the next one.");
+      else setCommandStatus("Done, but the fight is not fully up to date. Press Check on my move before the next one.");
     } catch {
       if (mountedRef.current)
         setCommandStatus(
-          "Action outcome is uncertain or stale. It will not be replayed. Use authoritative refresh before another action.",
+          "It is not clear whether your move went through. It will not be sent again. Press Check on my move.",
         );
     }
   }
   async function reconcile() {
     if (!combatId || !marker) return;
-    setCommandStatus("Reading the exact immutable command result; no action will be replayed.");
+    setCommandStatus("Checking on your move…");
     try {
       const found = await api.getCommandResult(campaignId, combatId, marker.command.idempotencyKey);
       if (!mountedRef.current || found.operation !== "action") return;
@@ -1060,16 +1058,13 @@ export function CombatTrackerPage({
       const refreshed = await loadCombat(combatId, true);
       if (!mountedRef.current) return;
       if (refreshed && setMarker(null)) {
-        setCommandStatus("Exact command result confirmed; authoritative state and log refreshed.");
+        setCommandStatus("Your move went through. The fight is up to date.");
       } else if (refreshed)
-        setCommandStatus("Exact result is confirmed, but the durable lock could not be cleared. It remains locked.");
-      else
-        setCommandStatus("Exact result is confirmed, but refresh is partial. The response and lock remain preserved.");
+        setCommandStatus("Your move went through, but this browser still holds it. Try again in a moment.");
+      else setCommandStatus("Your move went through, but the fight is not fully up to date. Check again in a moment.");
     } catch {
       if (mountedRef.current)
-        setCommandStatus(
-          "No exact authorized command result is available. Generic state/log reads cannot clear this lock.",
-        );
+        setCommandStatus("It is still not clear whether your move went through. Check again in a moment.");
     }
   }
 
@@ -1166,7 +1161,7 @@ export function CombatTrackerPage({
       target = combat.combatants.find((entry) => entry.combatantId === action.target.combatantId);
     if (acting?.kind !== "actor" || !target || action.target.actorBacked !== (target.kind === "actor")) return;
     setPreparingCommand(true);
-    setConsumableStatus("Reading authoritative actor revisions before one committed submission.");
+    setConsumableStatus("Getting ready…");
     try {
       const actingState = await api.getResources(campaignId, acting.actorId);
       const targetState =
@@ -1197,20 +1192,20 @@ export function CombatTrackerPage({
       };
       if (!writeConsumableMarker(campaignId, combatId, pending)) {
         setConsumableStatus(
-          "Consumable was not submitted because the durable safety lock could not be stored. Enable local storage and try again.",
+          "The item was not used: this browser could not save a safety note. Allow this site to store data and try again.",
         );
         return;
       }
       setConsumableMarkerState(pending);
       setConsumableResult(null);
-      setConsumableStatus("Consumable command submitted once. Automatic replay is disabled.");
+      setConsumableStatus("Using the item…");
       try {
         const result = await api.useConsumable(combatId, command),
           confirmedMarker: ConsumableMarker = { ...pending, phase: "confirmed", result };
         if (!writeConsumableMarker(campaignId, combatId, confirmedMarker)) {
           if (mountedRef.current)
             setConsumableStatus(
-              "Consumable response arrived, but its durable confirmation could not be stored. No POST will be retried; use exact result reconciliation.",
+              "The item was answered, but this browser could not save that. It will not be used again. Press Check on the item.",
             );
           return;
         }
@@ -1222,25 +1217,22 @@ export function CombatTrackerPage({
         if (refreshed) {
           writeConsumableMarker(campaignId, combatId, null);
           setConsumableMarkerState(null);
-          setConsumableStatus("Consumable confirmed; authoritative combat, log, and actions refreshed.");
-        } else setConsumableStatus("Consumable confirmed, but refresh is partial. The receipt and lock are preserved.");
+          setConsumableStatus("Item used. The fight is up to date.");
+        } else setConsumableStatus("Item used, but the fight is not fully up to date. Press Check on the item.");
       } catch (error) {
         if (!mountedRef.current) return;
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
           writeConsumableMarker(campaignId, combatId, null);
           setConsumableMarkerState(null);
-          setConsumableStatus(
-            "Consumable was rejected before commitment. The lock was cleared and authoritative state is refreshing.",
-          );
+          setConsumableStatus("The item could not be used. Nothing changed.");
           void loadCombat(combatId);
         } else
           setConsumableStatus(
-            "Consumable outcome is ambiguous. It will not be replayed; read the exact result to reconcile.",
+            "It is not clear whether the item was used. It will not be used again. Press Check on the item.",
           );
       }
     } catch {
-      if (mountedRef.current)
-        setConsumableStatus("Actor revisions could not be loaded. No consumable command was submitted.");
+      if (mountedRef.current) setConsumableStatus("Your hero could not be loaded, so the item was not used.");
     } finally {
       if (mountedRef.current) setPreparingCommand(false);
     }
@@ -1283,52 +1275,49 @@ export function CombatTrackerPage({
     };
     if (!writeCombatPowerMarker(campaignId, combatId, pending)) {
       setCommandStatus(
-        "Combat power was not submitted because its durable safety lock could not be stored. Enable local storage and try again.",
+        "The power was not used: this browser could not save a safety note. Allow this site to store data and try again.",
       );
       return;
     }
     setCombatPowerMarkerState(pending);
     setCombatPowerResult(null);
-    setCommandStatus("Combat power submitted once. Automatic replay is disabled.");
+    setCommandStatus("Using the power…");
     try {
       const result = await api.useCombatPower(combatId, command),
         complete: CombatPowerMarker = { ...pending, phase: "confirmed", result };
       if (!writeCombatPowerMarker(campaignId, combatId, complete)) {
         if (mountedRef.current)
           setCommandStatus(
-            "Combat power response arrived, but durable confirmation could not be stored. No POST will be retried; use exact result reconciliation.",
+            "The power was answered, but this browser could not save that. It will not be used again. Press Check on the power.",
           );
         return;
       }
       if (!mountedRef.current) return;
       setCombatPowerMarkerState(complete);
       setCombatPowerResult(result);
-      setCommandStatus("Combat power confirmed. Refreshing authoritative combat state and actions.");
+      setCommandStatus("Power used. Bringing the fight up to date…");
       const refreshed = await loadCombat(combatId);
       if (!mountedRef.current) return;
       if (refreshed && writeCombatPowerMarker(campaignId, combatId, null)) {
         setCombatPowerMarkerState(null);
-        setCommandStatus("Combat power confirmed; authoritative combat state and actions refreshed.");
-      } else
-        setCommandStatus("Combat power confirmed, but refresh is partial. The receipt and durable lock are preserved.");
+        setCommandStatus("Power used. The fight is up to date.");
+      } else setCommandStatus("Power used, but the fight is not fully up to date. Press Check on the power.");
     } catch (error) {
       if (!mountedRef.current) return;
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
         writeCombatPowerMarker(campaignId, combatId, null);
         setCombatPowerMarkerState(null);
-        setCommandStatus(
-          "Combat power was rejected before commitment. The lock was cleared and authoritative state is refreshing.",
-        );
+        setCommandStatus("The power could not be used. Nothing changed.");
         void loadCombat(combatId);
       } else
         setCommandStatus(
-          "Combat power outcome is uncertain. It will not be replayed; read the exact result to reconcile.",
+          "It is not clear whether the power was used. It will not be used again. Press Check on the power.",
         );
     }
   }
   async function reconcileCombatPower() {
     if (!combatPowerMarker || observerWorkspace) return;
-    setCommandStatus("Reading the exact immutable combat-power result; no POST will be replayed.");
+    setCommandStatus("Checking on the power…");
     try {
       const result = await api.getCombatPowerResult(combatId, combatPowerMarker.command);
       if (!mountedRef.current || combatIdRef.current !== combatId) return;
@@ -1337,21 +1326,16 @@ export function CombatTrackerPage({
       if (!mountedRef.current) return;
       if (refreshed && writeCombatPowerMarker(campaignId, combatId, null)) {
         setCombatPowerMarkerState(null);
-        setCommandStatus("Exact combat-power result confirmed; authoritative combat state and actions refreshed.");
-      } else
-        setCommandStatus(
-          "Exact combat-power result confirmed, but refresh is partial. The durable lock remains preserved.",
-        );
+        setCommandStatus("The power was used. The fight is up to date.");
+      } else setCommandStatus("The power was used, but the fight is not fully up to date. Check again in a moment.");
     } catch {
       if (mountedRef.current)
-        setCommandStatus(
-          "No exact authorized combat-power result is available. The persistent lock remains and no POST was replayed.",
-        );
+        setCommandStatus("It is still not clear whether the power was used. Check again in a moment.");
     }
   }
   async function reconcileConsumable() {
     if (!consumableMarker) return;
-    setConsumableStatus("Reading the exact immutable consumable result; no POST will be replayed.");
+    setConsumableStatus("Checking on the item…");
     try {
       const result = await api.getConsumableResult(combatId, consumableMarker.command);
       if (!mountedRef.current) return;
@@ -1361,19 +1345,18 @@ export function CombatTrackerPage({
       if (refreshed) {
         writeConsumableMarker(campaignId, combatId, null);
         setConsumableMarkerState(null);
-        setConsumableStatus("Exact consumable result confirmed; authoritative combat, log, and actions refreshed.");
-      } else
-        setConsumableStatus("Exact consumable result confirmed, but refresh is partial. The lock remains preserved.");
+        setConsumableStatus("The item was used. The fight is up to date.");
+      } else setConsumableStatus("The item was used, but the fight is not fully up to date. Check again in a moment.");
     } catch {
       if (mountedRef.current)
-        setConsumableStatus("No exact authorized consumable result is available. The persistent lock remains.");
+        setConsumableStatus("It is still not clear whether the item was used. Check again in a moment.");
     }
   }
 
   async function reconcileRewardClaim(definitiveRejection = false) {
     const pending = rewardMarkerRef.current;
     if (!pending || pending.combatId !== combatId) return;
-    setRewardStatus("Reading the exact immutable claim result; the claim POST will not be replayed.");
+    setRewardStatus("Checking on the reward…");
     try {
       const exact = await api.getRewardClaimResult(
         campaignId,
@@ -1387,7 +1370,7 @@ export function CombatTrackerPage({
       setRewards((currentRewards) =>
         currentRewards.map((reward) => (reward.rewardBundleId === exact.reward.rewardBundleId ? exact.reward : reward)),
       );
-      setRewardStatus("Exact settlement confirmed. Refreshing authoritative reward state and recipient wallet…");
+      setRewardStatus("The reward is yours. Bringing your purse up to date…");
       const [combatRefreshed, walletRefreshed] = await Promise.all([
         loadCombat(combatId, true),
         actorIdRef.current === pending.recipientActorId
@@ -1404,22 +1387,18 @@ export function CombatTrackerPage({
       );
       setRewardStatus(
         combatRefreshed && walletRefreshed
-          ? "Exact claim result confirmed; authoritative rewards and recipient wallet refreshed."
-          : "Exact claim result confirmed, but an authoritative reward or wallet refresh was partial. The claim lock was cleared without replay.",
+          ? "The reward is yours, and your purse is up to date."
+          : "The reward is yours, but your purse may not be up to date yet.",
       );
       return;
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) {
         if (mountedRef.current)
-          setRewardStatus(
-            "Exact authorized claim result is unavailable. The claim stays locked and no POST will be replayed.",
-          );
+          setRewardStatus("It is still not clear whether you got the reward. Check again in a moment.");
         return;
       }
     }
-    setRewardStatus(
-      "No exact committed result was found. Reading authoritative reward state without replaying the claim POST.",
-    );
+    setRewardStatus("Still checking on the reward…");
     try {
       const [currentCombat, currentRewards] = await Promise.all([api.getCombat(combatId), api.listRewards(combatId)]);
       if (!mountedRef.current || combatIdRef.current !== combatId) return;
@@ -1443,22 +1422,17 @@ export function CombatTrackerPage({
           actorIdRef.current === pending.recipientActorId ? await loadActor(pending.recipientActorId) : false;
         if (!mountedRef.current) return;
         setRewardStatus(
-          `${bound.claim.rewardClaimId === pending.command.rewardClaimId ? "Claim settlement confirmed" : "Bundle settlement conflict confirmed"} by authoritative reward state.${actorIdRef.current === pending.recipientActorId ? (walletRefreshed ? " Wallet refreshed." : " Wallet refresh was partial.") : ""}`,
+          `${bound.claim.rewardClaimId === pending.command.rewardClaimId ? "The reward is yours." : "Someone already took that reward."}${actorIdRef.current === pending.recipientActorId ? (walletRefreshed ? " Your purse is up to date." : " Your purse may not be up to date yet.") : ""}`,
         );
       } else if (definitiveRejection) {
         clearRewardMarker(combatId);
-        setRewardStatus(
-          "The claim was rejected before settlement. Authoritative state remains unclaimed; review and explicitly start a new claim intent.",
-        );
+        setRewardStatus("The reward could not be taken. It is still there: you can try again.");
       } else
         setRewardStatus(
-          "The bundle remains authoritatively unclaimed, but the prior delivery is still ambiguous. The claim stays locked and will not be replayed.",
+          "The reward is still there, but it is not clear what happened to your try. Check again in a moment.",
         );
     } catch {
-      if (mountedRef.current)
-        setRewardStatus(
-          "Authoritative reward reconciliation is unavailable. The claim stays locked and no POST will be replayed.",
-        );
+      if (mountedRef.current) setRewardStatus("The reward could not be checked just now. Check again in a moment.");
     }
   }
 
@@ -1495,20 +1469,20 @@ export function CombatTrackerPage({
     };
     if (!writeRewardMarker(campaignId, combatId, pending)) {
       setRewardStatus(
-        "The reward was not claimed because its durable safety lock could not be stored. Enable local storage and try again.",
+        "The reward was not taken: this browser could not save a safety note. Allow this site to store data and try again.",
       );
       return;
     }
     rewardMarkerRef.current = pending;
     setRewardMarkerState(pending);
-    setRewardStatus("Claim submitted once. The bundle remains unclaimed in this UI until settlement is confirmed.");
+    setRewardStatus("Taking the reward…");
     try {
       const result = await api.claimReward(combatId, reward.rewardBundleId, reward.recipientActorId, command);
       const confirmedMarker: RewardClaimMarker = { ...pending, phase: "confirmed", result };
       if (!writeRewardMarker(campaignId, combatId, confirmedMarker)) {
         if (mountedRef.current)
           setRewardStatus(
-            "A claim response arrived, but durable confirmation could not be stored. No POST will be retried; reconcile from reward state.",
+            "The reward was answered, but this browser could not save that. It will not be tried again. Press Check on the reward.",
           );
         return;
       }
@@ -1518,7 +1492,7 @@ export function CombatTrackerPage({
       setRewards((currentRewards) =>
         currentRewards.map((value) => (value.rewardBundleId === result.reward.rewardBundleId ? result.reward : value)),
       );
-      setRewardStatus("Settlement response confirmed. Refreshing authoritative reward state and recipient wallet…");
+      setRewardStatus("The reward is yours. Bringing your purse up to date…");
       const [combatRefreshed, walletRefreshed] = await Promise.all([
         loadCombat(combatId),
         loadActor(reward.recipientActorId),
@@ -1526,24 +1500,19 @@ export function CombatTrackerPage({
       if (!mountedRef.current) return;
       setRewardStatus(
         combatRefreshed && walletRefreshed
-          ? "Claim settlement confirmed; authoritative rewards and recipient wallet refreshed."
-          : "Claim settlement is confirmed, but an authoritative refresh was partial. Use reward reconciliation before another claim.",
+          ? "The reward is yours, and your purse is up to date."
+          : "The reward is yours, but the rewards are not fully up to date. Press Check on the reward before taking another.",
       );
     } catch (error) {
       if (!mountedRef.current) return;
       if (error instanceof ApiError && error.status === 409) {
-        setRewardStatus(
-          "The claim was stale or conflicted. Reconciling authoritative reward state without replaying the POST…",
-        );
+        setRewardStatus("Something changed just then. Checking on the reward…");
         await reconcileRewardClaim(true);
       } else if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
         clearRewardMarker(combatId);
-        setRewardStatus("The claim was rejected before settlement. Refreshing rewards; no POST was replayed.");
+        setRewardStatus("The reward could not be taken. Loading the rewards again…");
         void loadCombat(combatId);
-      } else
-        setRewardStatus(
-          "Claim delivery is ambiguous. The bundle is not presented as owned; the claim stays locked until authoritative reconciliation.",
-        );
+      } else setRewardStatus("It is not clear whether you got the reward. Press Check on the reward.");
     }
   }
 
@@ -1567,7 +1536,7 @@ export function CombatTrackerPage({
     writePowerMarker(campaignId, actorId, pending);
     setPowerMarkerState(pending);
     setPowerResult(null);
-    setPowerStatus("Power command submitted once. It is separate from combat and will not be replayed automatically.");
+    setPowerStatus("Using the power…");
     try {
       const result = await api.usePower(actorId, command);
       const complete: PowerMarker = { ...pending, phase: "confirmed", result };
@@ -1580,14 +1549,10 @@ export function CombatTrackerPage({
       if (refreshed) {
         writePowerMarker(campaignId, actorId, null);
         setPowerMarkerState(null);
-        setPowerStatus("Power response confirmed; powers, effects, and resources refreshed.");
-      } else
-        setPowerStatus("Power response confirmed, but actor refresh is partial. The response and lock are preserved.");
+        setPowerStatus("Power used. Your hero is up to date.");
+      } else setPowerStatus("Power used, but your hero is not fully up to date. Press Check on my hero.");
     } catch {
-      if (mountedRef.current)
-        setPowerStatus(
-          "Power outcome is ambiguous. Authoritative actor lanes may be refreshed, but this persistent lock cannot be cleared by generic reads.",
-        );
+      if (mountedRef.current) setPowerStatus("It is not clear whether the power was used. It will not be used again.");
     }
   }
 
@@ -1644,12 +1609,12 @@ export function CombatTrackerPage({
           <div>
             {!embedded && (
               <button type="button" className="back-link" onClick={onReturnToRoom ?? onBack}>
-                ← {onReturnToRoom ? "Return to room" : "Back"}
+                ← {onReturnToRoom ? "Back to the story" : "Back"}
               </button>
             )}
-            <p className="eyebrow">LIVE SERVER COMBAT</p>
+            <p className="eyebrow">{embedded ? "Combat & rewards" : "LIVE SERVER COMBAT"}</p>
             <Heading ref={headingRef} tabIndex={-1} id="combat-heading">
-              Combat tracker
+              {embedded ? "The fight" : "Combat tracker"}
             </Heading>
           </div>
           {combat && (
@@ -1657,20 +1622,20 @@ export function CombatTrackerPage({
               <span>Round</span>
               <strong>{combat.round}</strong>
               {combat.goal && <small className="combat-goal">At stake: {combat.goal}</small>}
-              <small>Revision {combat.revision}</small>
+              {!embedded && <small>Revision {combat.revision}</small>}
             </div>
           )}
         </header>
         {embedded && (
           <p>
             {blocked
-              ? "Combat controls are locked while the room is read-only or another operation needs completion."
-              : "Actions and rewards stay in this room. Use the main map's Combat grid for movement; the lifecycle panel prepares, starts, and completes encounters without leaving the table."}
+              ? "You cannot act in the fight right now. Something else must finish first, or you are only watching."
+              : "Choose moves and take rewards here. To move your hero, use the Map."}
           </p>
         )}
         {embedded && (
           <button type="button" onClick={() => void refreshRoomEncounters()}>
-            Refresh room encounters
+            Look for fights again
           </button>
         )}
         {(embedded || gmWorkspace) && (!initialCombatId || !combatId) && (
@@ -1678,7 +1643,7 @@ export function CombatTrackerPage({
             <label>
               Campaign encounter
               <select value={combatDraft} onChange={(event) => setCombatDraft(event.target.value)}>
-                <option value="">Choose a combat</option>
+                <option value="">Choose a fight</option>
                 {encounters.map((encounter) => (
                   <option key={encounter.encounterId} value={encounter.combatId ?? ""}>
                     {encounter.name} · {encounter.status}
@@ -1713,15 +1678,15 @@ export function CombatTrackerPage({
             <p>
               <strong>
                 {marker.phase === "confirmed"
-                  ? "Confirmed action awaiting complete refresh"
-                  : "Action outcome unresolved"}
+                  ? "Your move went through. The fight is catching up"
+                  : "Not sure your move went through"}
                 .
               </strong>{" "}
-              {marker.actionKind} was issued once at {marker.startedAt}. Controls remain locked and no automatic replay
-              is allowed.
+              {marker.actionKind} was sent once, at {marker.startedAt}. Check on it before your next move: it will not
+              be sent again.
             </p>
             <button type="button" className="ghost" onClick={() => void reconcile()}>
-              Refresh authoritative state & log
+              Check on my move
             </button>
           </section>
         )}
@@ -1754,15 +1719,15 @@ export function CombatTrackerPage({
             <p>
               <strong>
                 {consumableMarker.phase === "confirmed"
-                  ? "Confirmed consumable awaiting complete refresh"
-                  : "Consumable outcome unresolved"}
+                  ? "The item was used. The fight is catching up"
+                  : "Not sure the item was used"}
                 .
               </strong>{" "}
-              The command was issued once at {consumableMarker.startedAt}. Controls remain locked and no automatic
-              replay is allowed.
+              It was sent once, at {consumableMarker.startedAt}. Check on it before you act again: it will not be sent
+              again.
             </p>
             <button type="button" className="ghost" onClick={() => void reconcileConsumable()}>
-              Read exact result & refresh
+              Check on the item
             </button>
           </section>
         )}
@@ -1780,21 +1745,21 @@ export function CombatTrackerPage({
             <p>
               <strong>
                 {combatPowerMarker.phase === "confirmed"
-                  ? "Confirmed combat power awaiting complete refresh"
-                  : "Combat power outcome unresolved"}
+                  ? "The power was used. The fight is catching up"
+                  : "Not sure the power was used"}
                 .
               </strong>{" "}
-              The exact request was issued once at {combatPowerMarker.startedAt}. It will not be replayed automatically.
+              It was sent once, at {combatPowerMarker.startedAt}. It will not be sent again.
             </p>
             <button type="button" className="ghost" onClick={() => void reconcileCombatPower()}>
-              Read exact combat-power result &amp; refresh
+              Check on the power
             </button>
           </section>
         )}
         {!observerWorkspace && combatPowerResult && (
           <section className="combat-receipt" aria-labelledby="combat-power-receipt-heading">
             <div className="combat-panel-heading">
-              <h2 id="combat-power-receipt-heading">Confirmed combat-power receipt</h2>
+              <h2 id="combat-power-receipt-heading">Power used</h2>
               <span>{combatPowerResult.result.powerName}</span>
             </div>
             <p>
@@ -1807,15 +1772,14 @@ export function CombatTrackerPage({
             <p>
               <strong>
                 {rewardMarker.phase === "confirmed"
-                  ? "Confirmed claim awaiting authoritative refresh"
-                  : "Reward claim outcome unresolved"}
+                  ? "The reward is yours. The rewards are catching up"
+                  : "Not sure you got the reward"}
                 .
               </strong>{" "}
-              Bundle <code>{rewardMarker.rewardBundleId}</code> was submitted once at {rewardMarker.startedAt}. It is
-              not presented as owned unless an exact result or authoritative state says claimed.
+              You asked for it once, at {rewardMarker.startedAt}. It only shows as yours once that is certain.
             </p>
             <button type="button" className="ghost" onClick={() => void reconcileRewardClaim()}>
-              Read exact claim result &amp; refresh
+              Check on the reward
             </button>
           </section>
         )}
@@ -1826,13 +1790,13 @@ export function CombatTrackerPage({
         )}
         {phase === "idle" && (
           <section className="combat-welcome">
-            <h2>Connect a combat</h2>
-            <p>Combat state and paginated events will load without issuing an action.</p>
+            <h2>Choose a fight</h2>
+            <p>Opening a fight only shows it. Nothing happens until you act.</p>
           </section>
         )}
         {phase === "loading" && !combat && (
           <section className="combat-welcome" role="status">
-            Loading authoritative combat state…
+            Loading the fight…
           </section>
         )}
         {phase === "failed" && !combat && (
@@ -1840,11 +1804,11 @@ export function CombatTrackerPage({
             <p>{stateError}</p>
             <div className="button-row">
               <button ref={retryRef} type="button" className="ghost" onClick={() => void loadCombat(combatId, true)}>
-                Retry combat
+                Try again
               </button>
               {onUnavailable && (
                 <button type="button" className="ghost" onClick={onUnavailable}>
-                  Leave combat
+                  Leave the fight
                 </button>
               )}
             </div>
@@ -1861,12 +1825,12 @@ export function CombatTrackerPage({
             <section className="combat-main-column">
               <section className="combat-panel current-turn" aria-live="polite">
                 <div>
-                  <span>Current turn</span>
+                  <span>Whose turn</span>
                   <strong>
                     <bdi dir="auto">
                       {combat.currentCombatant
-                        ? (labels.get(combat.currentCombatant) ?? "Current combatant")
-                        : "Combat complete"}
+                        ? (labels.get(combat.currentCombatant) ?? "Someone")
+                        : "The fight is over"}
                     </bdi>
                   </strong>
                 </div>
@@ -1874,53 +1838,53 @@ export function CombatTrackerPage({
                 {inspectedCombatant && (
                   <dl>
                     <div>
-                      <dt>Team</dt>
+                      <dt>Side</dt>
                       <dd>{inspectedCombatant.team}</dd>
                     </div>
                     <div>
-                      <dt>Status</dt>
+                      <dt>State</dt>
                       <dd>{inspectedCombatant.status}</dd>
                     </div>
                     <div>
-                      <dt>Hit points</dt>
+                      <dt>Health</dt>
                       <dd>
                         {inspectedCombatant.hitPoints} / {inspectedCombatant.maximumHitPoints}
                         {(inspectedCombatant.temporaryHitPoints ?? 0) > 0
-                          ? ` · ${inspectedCombatant.temporaryHitPoints} temporary`
+                          ? ` · ${inspectedCombatant.temporaryHitPoints} extra`
                           : ""}
                       </dd>
                     </div>
                     {combatantConditions(inspectedCombatant).length > 0 && (
                       <div>
-                        <dt>Conditions</dt>
+                        <dt>Affected by</dt>
                         <dd>{combatantConditions(inspectedCombatant).join(", ")}</dd>
                       </div>
                     )}
                     {inspectedCombatant.kind === "actor" && inspectedCombatant.deathSaves && (
                       <div>
-                        <dt>Death saves</dt>
+                        <dt>Fighting to stay alive</dt>
                         <dd>
-                          {inspectedCombatant.deathSaves.successes} successes / {inspectedCombatant.deathSaves.failures}{" "}
-                          failures
+                          {inspectedCombatant.deathSaves.successes} good rolls /{" "}
+                          {inspectedCombatant.deathSaves.failures} bad rolls
                         </dd>
                       </div>
                     )}
                     {inspectedCombatant.status === "unconscious" && (
                       <div>
-                        <dt>Recovery</dt>
-                        <dd>Await a server-authorized death save or stabilization.</dd>
+                        <dt>What now</dt>
+                        <dd>Down. On their turn they fight to stay alive, or a friend can tend them.</dd>
                       </div>
                     )}
                     {inspectedCombatant.status === "stable" && (
                       <div>
-                        <dt>Recovery</dt>
-                        <dd>Stable. This combatant is no longer making death saves.</dd>
+                        <dt>What now</dt>
+                        <dd>Out of danger, but still down.</dd>
                       </div>
                     )}
                     {inspectedCombatant.status === "dead" && (
                       <div>
-                        <dt>Recovery</dt>
-                        <dd>Dead. No recovery action is available in this combat.</dd>
+                        <dt>What now</dt>
+                        <dd>Dead. Nothing in this fight can bring them back.</dd>
                       </div>
                     )}
                   </dl>
@@ -1939,10 +1903,7 @@ export function CombatTrackerPage({
                 onClaim={observerWorkspace ? undefined : (reward) => void submitRewardClaim(reward)}
               />
               {!observerWorkspace && actorId && wallet && (
-                <p className="combat-authority-note">
-                  Loaded actor wallet revision {wallet.revision}. Wallet balances refresh after this actor's confirmed
-                  reward settlement.
-                </p>
+                <p className="combat-authority-note">Your purse updates once a reward is yours.</p>
               )}
               <CombatLog
                 entries={entries}
@@ -1992,14 +1953,14 @@ export function CombatTrackerPage({
                   <p>
                     <strong>
                       {powerMarker.phase === "confirmed"
-                        ? "Confirmed power awaiting complete actor refresh"
-                        : "Power outcome unresolved"}
+                        ? "The power was used. Your hero is catching up"
+                        : "Not sure the power was used"}
                       .
                     </strong>{" "}
-                    No automatic replay is allowed. Generic actor refresh does not prove an ambiguous result.
+                    It will not be used again.
                   </p>
                   <button type="button" className="ghost" onClick={() => void loadActor(actorId)}>
-                    Refresh actor powers, effects & resources
+                    Check on my hero
                   </button>
                 </section>
               )}

@@ -323,7 +323,12 @@ for (const viewport of [
         ).toBeVisible();
         await expect(table.getByRole("tab", { name: "Story", exact: true })).toHaveAttribute("aria-selected", "true");
         await expect(table.locator("#table-map")).toBeHidden();
-        await expect(page.getByLabel("Acting character")).toHaveValue(actorId);
+        // One hero to play, so there is nothing to choose: the input names them.
+        await expect(page.getByLabel("Acting character")).toHaveCount(0);
+        await expect(page.getByRole("textbox", { name: "What do you do?", exact: true })).toHaveAttribute(
+          "aria-placeholder",
+          "What does Aster do?",
+        );
         // Encounter start generated the authoritative combat map. Verify that
         // automatic map directly: same room, mode, encounter, and both combatant
         // tokens, with the controlled token bound to the acting character.
@@ -366,17 +371,17 @@ for (const viewport of [
         await menu.getByRole("button", { name: "Close table tools", exact: true }).click();
         await expect(menu).toBeHidden();
         await expect(table.getByRole("button", { name: "Table tools", exact: true })).toBeFocused();
-        await expect(page.getByRole("region", { name: "Tactical map", exact: true })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Map of this place", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Zoom in", exact: true }).click();
-        await page.getByText("Camera controls and movement help", { exact: true }).click();
+        await page.getByText("Moving around the map", { exact: true }).click();
         await page.getByRole("button", { name: "Pan right", exact: true }).click();
         const camera = page.getByLabel("Map camera", { exact: true });
         const cameraBefore = await camera.innerText();
         expect(cameraBefore).toContain("Zoom: 125%.");
-        await page.getByText("Movement allowance and map revisions", { exact: true }).click();
-        await expect(page.getByText(/0 feet available by combat-current-turn-speed/)).toBeVisible();
-        await page.getByText("Accessible cells and tokens", { exact: true }).click();
-        const cells = page.getByRole("table", { name: "Tactical map text equivalent", exact: true });
+        await page.getByText("How far you can move", { exact: true }).click();
+        await expect(page.getByText(/0 feet left to move this turn/)).toBeVisible();
+        await page.getByText("List of squares", { exact: true }).click();
+        const cells = page.getByRole("table", { name: "Map of this place as a list", exact: true });
         await expect(cells.getByRole("row").filter({ hasText: actorToken.label })).toContainText(
           `${actorToken.position.x + 1}, ${actorToken.position.y + 1}`,
         );
@@ -397,7 +402,7 @@ for (const viewport of [
         await expect(page.getByText(`Verified selected combatant: ${combatantId}.`, { exact: false })).toContainText(
           "Your character has the current turn",
         );
-        await expect(page.getByText(/30 feet available by combat-current-turn-speed/)).toBeVisible();
+        await expect(page.getByText(/30 feet left to move this turn/)).toBeVisible();
         const before = tacticalMapSnapshotSchema.parse(await http(request, snapshotPath));
         expect(before.movement).toMatchObject({ policy: "combat-current-turn-speed", budgetFeet: 30 });
         expect(before.projection.reachable.length).toBeGreaterThan(1);
@@ -459,8 +464,8 @@ for (const viewport of [
         await expect(
           page.getByText(new RegExp(`${30 - preview.pathCostFeet} feet available by combat-current-turn-speed`)),
         ).toBeVisible();
-        await page.getByRole("button", { name: "Refresh tactical map", exact: true }).click();
-        await expect(page.getByText("Authoritative tactical map refreshed.", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Update the map", exact: true }).click();
+        await expect(page.getByText("The map is up to date.", { exact: true })).toBeVisible();
         await expect(camera).toHaveText(cameraBefore);
         const persisted = tacticalMapSnapshotSchema.parse(await http(request, snapshotPath));
         expect(persisted.projection.tokens.find((token) => token.tokenId === combatantId)?.position).toEqual(
@@ -484,7 +489,7 @@ for (const viewport of [
         const bounds = (await panel.boundingBox())!;
         for (const control of [
           panel.locator("canvas"),
-          panel.getByRole("button", { name: "Refresh tactical map", exact: true }),
+          panel.getByRole("button", { name: "Update the map", exact: true }),
         ]) {
           const box = (await control.boundingBox())!;
           expect(box.x).toBeGreaterThanOrEqual(bounds.x);

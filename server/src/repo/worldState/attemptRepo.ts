@@ -1,5 +1,12 @@
+import { changeKindOf } from "./changeKinds.js";
 import type DatabaseDriver from "better-sqlite3";
-import type { ActorCondition, WorldEffect, WorldStateProjection, WorldSubjectKind } from "@velvet/contracts";
+import type {
+  ChangeKind,
+  ActorCondition,
+  WorldEffect,
+  WorldStateProjection,
+  WorldSubjectKind,
+} from "@velvet/contracts";
 import { isAutonomousCampaign } from "../encounter/enemyTactics.js";
 import { WorldAuthorizationError } from "../world/worldErrors.js";
 import {
@@ -72,9 +79,11 @@ export interface AttemptNarrationReceipt {
   effects: string[];
   /** Kinds of the committed effects that have a player-safe summary. */
   effectKinds: WorldEffect["kind"][];
+  /** What each line of `effects` is about, in the same order. */
+  lineKinds?: ChangeKind[];
   occurredAt: string;
 }
-export type AttemptPublicReceipt = Omit<AttemptNarrationReceipt, "effectKinds">;
+export type AttemptPublicReceipt = Omit<AttemptNarrationReceipt, "effectKinds" | "lineKinds">;
 
 /** Something a player must not learn from a ruling, and the subject it belongs to. */
 export interface AttemptSecret {
@@ -106,7 +115,7 @@ export interface AttemptRepository {
   getPlanningMaterial(principalId: string, campaignId: string, sessionId: string): PlanningMaterial | null;
   /**
    * Applies fact.set effects only where no active fact exists; an existing fact is never superseded. One person and
-   * one place may be introduced along with them.
+   * one place may be introduced along with them, and the hero may be moved to where the narration took them.
    */
   recordMinorFacts(
     principalId: string,
@@ -173,7 +182,7 @@ export function createAttemptRepository(
     if (!row) return null;
     if (!isMember(db, principalId, campaignId)) throw new WorldAuthorizationError("campaign membership is required");
     const stored = JSON.parse(row.json) as {
-      result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check"> & { night?: string };
+      result: Pick<AttemptNarrationReceipt, "summary" | "ruling" | "check"> & { night?: string; noted?: string };
       applied: ApplyWorldEffectsResult["applied"];
       rejected?: ApplyWorldEffectsResult["rejected"];
     };
@@ -186,10 +195,16 @@ export function createAttemptRepository(
       check: stored.result.check,
       effects: [
         ...(stored.result.night ? [stored.result.night] : []),
+        ...(stored.result.noted ? [stored.result.noted] : []),
         ...visible.map((entry) => entry.summary!),
         ...refused,
       ],
       effectKinds: visible.map((entry) => entry.effect.kind),
+      lineKinds: [
+        ...(stored.result.night ? ["time" as const] : []),
+        ...visible.map((entry) => changeKindOf(entry.effect)),
+        ...refused.map(() => "world" as const),
+      ],
       occurredAt: row.at,
     };
   }
@@ -393,7 +408,10 @@ export function createAttemptRepository(
             AND superseded_at IS NULL`,
           );
           const seen = new Set<string>();
-          const effects = input.effects.slice(0, 4).filter((effect) => {
+          // A journey the prose made comes on top of the details.
+          const journey = input.actorId ? input.effects.filter((effect) => effect.kind === "party.travel") : [];
+          const details = input.effects.filter((effect) => effect.kind !== "party.travel");
+          const kept = details.slice(0, 4).filter((effect) => {
             if (effect.kind === "npc.introduce" || effect.kind === "place.introduce") {
               if (!input.actorId || seen.has(effect.kind)) return false;
               seen.add(effect.kind);
@@ -405,6 +423,7 @@ export function createAttemptRepository(
             seen.add(identity);
             return !known.get(input.campaignId, effect.subjectKind, effect.subjectId, effect.predicate);
           });
+          const effects = [...journey.slice(0, 1), ...kept];
           if (effects.length === 0) return null;
           return applyWorldEffectsInTransaction(db, deps, principalId, {
             campaignId: input.campaignId,
@@ -422,7 +441,7 @@ export function createAttemptRepository(
     getAttemptPublicReceipt(principalId, campaignId, commandId) {
       const receipt = getAttemptNarrationReceipt(principalId, campaignId, commandId);
       if (!receipt) return null;
-      const { effectKinds: _kinds, ...visible } = receipt;
+      const { effectKinds: _kinds, lineKinds: _lines, ...visible } = receipt;
       return visible;
     },
   };

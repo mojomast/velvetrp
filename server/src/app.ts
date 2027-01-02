@@ -6,6 +6,7 @@ import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "./features.js";
 import { hostGuardProblem } from "./hostGuard.js";
+import { legacyApiGate } from "./http/legacyApiGate.js";
 import { createApiProblem, sendApiProblem } from "./http/problem.js";
 import { createRepository } from "./repo/index.js";
 import { roleplayCharacterRoutes } from "./routes/roleplay/characters.js";
@@ -1056,6 +1057,8 @@ export function buildApp(
       message: problem.message,
     });
   });
+  // The routes from the single-user app act as the owner whoever asks: keep them for the owner.
+  app.addHook("onRequest", legacyApiGate);
 
   app.addHook("onRequest", async (request, reply) => {
     const rawUrl = request.raw.url ?? request.url;

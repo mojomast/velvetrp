@@ -25,11 +25,13 @@ import {
 } from "@velvet/contracts";
 import type { M16Dependencies } from "./effectRepo.js";
 import type { PowerRepository } from "./powerRepo.js";
+import { advertisedCandidatesBindToBatch } from "./adventureInventoryRepo.js";
 import type { RestRepository } from "./restRepo.js";
+import { isAutonomousCampaign } from "./encounter/enemyTactics.js";
 import { actorHasActiveEncounter } from "./encounter/activeEncounterPolicy.js";
 import type { EncounterRepository } from "./encounterRepo.js";
 import { buildCombatPowerLegalActions } from "./encounter/combatPowerRuntime.js";
-import { exactPairParameters, stripCandidateLabels } from "../agent/providerCandidateProjection.js";
+import { exactPairParameters } from "../agent/providerCandidateProjection.js";
 
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 const label = (value: string) =>
@@ -405,7 +407,10 @@ function combatPowerSpecs(db: DatabaseDriver.Database, value: Scope): Spec[] {
     )
     .get(value.campaignId, value.sessionId, value.actorId) as any;
   if (!combat) return [];
+  // One reaction spell used to make the whole list unreadable, so a wizard who knows Shield had no spells at all.
+  const autonomous = isAutonomousCampaign(db, value.campaignId);
   return buildCombatPowerLegalActions(db, value.principalId, combat.encounterId).flatMap((action) => {
+    if (autonomous && action.definition.mechanics.actionCost === "reaction") return [];
     const target = combatantLabel(db, action.targetCombatantId);
     if (!target) return [];
     const effects = action.definition.mechanics.effects as any[];
@@ -745,7 +750,7 @@ export function createAdventurePowerRestRepository(
               sha(response.response_json) !== response.response_digest ||
               sha(response.request_json) !== response.request_digest ||
               sha(batch.projection_json) !== batch.projection_digest ||
-              canonicalAgentJson(stripCandidateLabels(requestProjection) as never) !== batch.projection_json ||
+              !advertisedCandidatesBindToBatch(requestProjection, batch.projection_json) ||
               !request?.advertisedTools?.includes(toolName) ||
               canonicalAgentJson(tool?.parameters as never) !== canonicalAgentJson(expectedParameters as never) ||
               call?.toolName !== toolName ||

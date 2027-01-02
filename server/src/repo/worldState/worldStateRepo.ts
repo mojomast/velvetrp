@@ -5,10 +5,14 @@ import {
   worldStateProjectionSchema,
   type CampaignAutonomy,
   type SetCampaignAutonomyRequest,
+  type PlaySheet,
+  type RoomSeats,
+  type TakeSeatRequest,
   type StorySoFar,
   type WorldEffect,
   type WorldStateProjection,
   type WorldSubjectKind,
+  type TableView,
 } from "@velvet/contracts";
 import {
   WorldAuthorizationError,
@@ -21,12 +25,17 @@ import { createAttemptRepository, type AttemptRepository } from "./attemptRepo.j
 import type { DeedInput } from "./deeds.js";
 import { isClueFact } from "./clues.js";
 import { isFateFact } from "./fates.js";
+import { tableView } from "./tableView.js";
 import { isDefeatFact } from "./defeat.js";
 import { isLawFact, isWantedFact } from "./law.js";
 import { isPlanFact } from "./plans.js";
 import { isFightGoalFact } from "./fightGoals.js";
 import { isCompanionFact, isPrincipleFact, partyCards } from "./companions.js";
+import { playsHere, roomSeats, takeSeatInTransaction } from "./seats.js";
+import { turnPlaces } from "./turnPlaces.js";
+import { playSheet } from "./playSheet.js";
 import { storySoFar } from "./storySoFar.js";
+import { storyRecord, type StoryRecord, type ToldTurn } from "./storyReplay.js";
 import { publicNameOf } from "./worldStateNames.js";
 import {
   activeTimelineId,
@@ -121,6 +130,29 @@ export interface WorldStateRepository extends AttemptRepository {
   getRoomWorldState(principalId: string, campaignId: string, sessionId: string): WorldStateProjection;
   /** A player-safe recap for whoever comes back to this room; null when there is nothing to recap. */
   getStorySoFar(principalId: string, campaignId: string, sessionId: string): StorySoFar | null;
+  /** Where everybody was and how they fared after each of these turns; null for whoever has no part in this room. */
+  getStoryRecord(
+    principalId: string,
+    campaignId: string,
+    sessionId: string,
+    told: readonly ToldTurn[],
+  ): StoryRecord | null;
+  /** Everything the play screen shows beside the story; null when this principal may not see it as this hero. */
+  getTableView(principalId: string, campaignId: string, sessionId: string, actorId: string): TableView | null;
+  /** The sheet to play from, for whoever plays this hero or runs the game; null for everybody else. */
+  getPlaySheet(principalId: string, campaignId: string, sessionId: string, actorId: string): PlaySheet | null;
+  /** What this member can play here; null for everybody else. */
+  getRoomSeats(principalId: string, campaignId: string, sessionId: string): RoomSeats | null;
+  /** Gives a player without a hero one that nobody plays, or one they made. */
+  takeRoomSeat(principalId: string, campaignId: string, sessionId: string, input: TakeSeatRequest): { actorId: string };
+  /** Whether this principal plays this hero here themselves. */
+  playsHeroHere(principalId: string, campaignId: string, sessionId: string, actorId: string): boolean;
+  /** Names where a hero was at a moment, for a member; null where players do not know it. */
+  getTurnPlaces(
+    principalId: string,
+    campaignId: string,
+    sessionId: string,
+  ): (actorId: string, at: string) => string | null;
   isNpcAvailable(campaignId: string, npcId: string): boolean;
   recordTurnAttemptRuling(principalId: string, input: RecordTurnAttemptRulingInput): TurnAttempt;
   commitTurnAttempt(
@@ -251,6 +283,8 @@ export function createWorldStateRepository(
     sessionId: string,
     audience: "player" | "gm",
     focus: { locationId: string | null; actorId: string | null },
+    /** For the players' journal: newest first, each fact saying whether it is about a person or a place. */
+    journal = false,
   ): WorldStateProjection {
     guard();
     requireMember(principalId, campaignId);
@@ -326,7 +360,7 @@ export function createWorldStateRepository(
     )
       .map((fact) => ({
         fact,
-        rank: near.has(`${fact.kind}:${fact.id}`) ? 0 : fact.significance === "major" ? 1 : 2,
+        rank: journal ? 0 : near.has(`${fact.kind}:${fact.id}`) ? 0 : fact.significance === "major" ? 1 : 2,
       }))
       .sort((a, b) => a.rank - b.rank);
     for (const { fact } of facts) {
@@ -350,6 +384,11 @@ export function createWorldStateRepository(
               ? "principle"
               : fact.predicate,
         value: fact.value,
+        ...(journal && (fact.kind === "npc" || fact.kind === "actor")
+          ? { about: "person" as const }
+          : journal && fact.kind === "location"
+            ? { about: "place" as const }
+            : {}),
       });
     }
     return worldStateProjectionSchema.parse(state);
@@ -385,6 +424,34 @@ export function createWorldStateRepository(
       requireSession(db, campaignId, sessionId);
       return storySoFar(db, campaignId, sessionId, summaryRows(campaignId, sessionId, null, 200));
     },
+    getTableView(principalId, campaignId, sessionId, actorId) {
+      guard();
+      // One transaction, so the whole picture is of one moment.
+      return db.transaction(() => tableView(db, principalId, campaignId, sessionId, actorId, nowOf(deps)))();
+    },
+    getStoryRecord(principalId, campaignId, sessionId, told) {
+      guard();
+      return db.transaction(() => storyRecord(db, principalId, campaignId, sessionId, told))();
+    },
+    getRoomSeats(principalId, campaignId, sessionId) {
+      guard();
+      return db.transaction(() => roomSeats(db, principalId, campaignId, sessionId))();
+    },
+    takeRoomSeat(principalId, campaignId, sessionId, input) {
+      guard();
+      return db
+        .transaction(() => takeSeatInTransaction(db, principalId, campaignId, sessionId, input, nowOf(deps)))
+        .immediate();
+    },
+    playsHeroHere(principalId, campaignId, sessionId, actorId) {
+      guard();
+      return playsHere(db, principalId, campaignId, sessionId, actorId);
+    },
+    getTurnPlaces(principalId, campaignId, sessionId) {
+      guard();
+      requireMember(principalId, campaignId);
+      return turnPlaces(db, campaignId, sessionId);
+    },
     getRoomWorldState(principalId, campaignId, sessionId) {
       guard();
       const focus = db
@@ -395,12 +462,20 @@ export function createWorldStateRepository(
           ORDER BY location.actor_id LIMIT 1`,
         )
         .get(campaignId, sessionId, principalId) as { actorId: string; locationId: string } | undefined;
-      const state = getWorldStateForPrompt(principalId, campaignId, sessionId, "player", {
-        actorId: focus?.actorId ?? null,
-        locationId: focus?.locationId ?? null,
-      });
+      const state = getWorldStateForPrompt(
+        principalId,
+        campaignId,
+        sessionId,
+        "player",
+        { actorId: focus?.actorId ?? null, locationId: focus?.locationId ?? null },
+        true,
+      );
       const companions = partyCards(db, campaignId, sessionId, principalId);
       return companions.length ? { ...state, companions } : state;
+    },
+    getPlaySheet(principalId, campaignId, sessionId, actorId) {
+      guard();
+      return db.transaction(() => playSheet(db, principalId, campaignId, sessionId, actorId, nowOf(deps))).deferred();
     },
     isNpcAvailable(campaignId, npcId) {
       guard();

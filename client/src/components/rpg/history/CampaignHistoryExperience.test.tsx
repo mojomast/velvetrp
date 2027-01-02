@@ -166,7 +166,7 @@ describe("campaign history experience", () => {
     expect(screen.getByText(/Recaps are unavailable/)).toBeTruthy();
     expect(screen.getByText(/Checkpoints are unavailable/)).toBeTruthy();
     expect(screen.queryByText("No public events on this timeline.")).toBeNull();
-    expect(screen.queryByText("No recaps are available for your role.")).toBeNull();
+    expect(screen.queryByText("There are no recaps for you yet.")).toBeNull();
     expect(screen.queryByText(/No checkpoints yet/)).toBeNull();
   });
 

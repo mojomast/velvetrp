@@ -10,18 +10,18 @@ const statisticLabels: Record<string, string> = {
   "defense-guard": "Guard",
   "defense-evasion": "Evasion",
   "defense-will": "Will",
-  initiative: "Initiative",
+  initiative: "Quickness",
   speed: "Speed",
   "carrying-limit": "Carrying limit",
   "spell-attack": "Spell attack",
-  "save-dc": "Save DC",
+  "save-dc": "Others must roll",
 };
 
 /** Displays authoritative server preview values; no statistic is calculated in the browser. */
 export function DerivedStatsReview({ derived, startingGrants }: DerivedStatsReviewProps) {
   const defenses: Array<readonly [string, number | undefined]> =
     derived.rulesetId === "dnd-5e"
-      ? [["Armor Class", derived.armorClass]]
+      ? [["Armour", derived.armorClass]]
       : [
           ["Guard", derived.defenses.guard],
           ["Evasion", derived.defenses.evasion],

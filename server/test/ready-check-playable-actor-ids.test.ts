@@ -48,6 +48,7 @@ function seedWithDistinctActorIds(): { campaignId: string; sessionId: string } {
       at,
     );
     db.prepare("INSERT INTO campaign_memberships VALUES (?, 'local-owner', 'owner', ?)").run(campaignId, at);
+    db.prepare("INSERT INTO campaign_sessions VALUES (?, ?, ?)").run(sessionId, campaignId, at);
     db.prepare("INSERT INTO rpg_rules_profiles VALUES ('profile','profile','Rules','[]')").run();
     db.prepare("INSERT INTO rpg_content_packs VALUES ('pack','1',?,'Pack','Pack','[]',0)").run("profile");
     db.prepare(

@@ -1,5 +1,5 @@
 import {
-  gmCampaignQuestsHttpResponseSchema,
+  campaignQuestsHttpResponseSchema,
   createCampaignQuestHttpRequestSchema,
   createCampaignQuestHttpResponseSchema,
   questCommandHttpRequestSchema,
@@ -9,6 +9,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   QuestAuthorizationError,
   QuestConflictError,
@@ -18,7 +19,6 @@ import {
   type QuestRepository,
 } from "../../../repo/questRepo.js";
 
-const OWNER = "local-owner";
 const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Repo = Pick<QuestRepository, "listCampaignQuests" | "createCampaignQuest" | "executeQuestCommand">;
 export interface QuestHttpRoutesOptions {
@@ -70,6 +70,7 @@ const hasQuery = (request: FastifyRequest) =>
   (request.raw.url ?? request.url).includes("?") || Object.keys(request.query as Record<string, unknown>).length > 0;
 
 export const questHttpRoutes: FastifyPluginAsync<QuestHttpRoutesOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string }; Querystring: Record<string, unknown> }>(
     "/campaigns/:campaignId/quests",
     {
@@ -94,7 +95,7 @@ export const questHttpRoutes: FastifyPluginAsync<QuestHttpRoutesOptions> = async
       const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
       if (!campaignId.success) return missing(request, reply);
       try {
-        const result = options.questRepositoryAccessor().listCampaignQuests(OWNER, campaignId.data);
+        const result = options.questRepositoryAccessor().listCampaignQuests(principalOf(request), campaignId.data);
         if (result === null) return missing(request, reply);
         const keys = new Set(["campaignId", "revision", "quests", "objectives", "journal"]);
         if (
@@ -110,7 +111,7 @@ export const questHttpRoutes: FastifyPluginAsync<QuestHttpRoutesOptions> = async
           throw new Error("quest list binding is invalid");
         reply.header("x-quest-revision", String(result.revision));
         return reply.send(
-          gmCampaignQuestsHttpResponseSchema.parse({
+          campaignQuestsHttpResponseSchema.parse({
             quests: result.quests,
             objectives: result.objectives,
             journal: result.journal,
@@ -165,7 +166,9 @@ export const questHttpRoutes: FastifyPluginAsync<QuestHttpRoutesOptions> = async
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Quest creation request is invalid");
       try {
-        const result = options.questRepositoryAccessor().createCampaignQuest(OWNER, campaignId.data, body.data);
+        const result = options
+          .questRepositoryAccessor()
+          .createCampaignQuest(principalOf(request), campaignId.data, body.data);
         if (
           result.campaignId !== campaignId.data ||
           result.quest.campaignId !== campaignId.data ||
@@ -253,7 +256,9 @@ export const questHttpRoutes: FastifyPluginAsync<QuestHttpRoutesOptions> = async
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Quest command request is invalid");
       try {
-        const result = options.questRepositoryAccessor().executeQuestCommand(OWNER, questId.data, body.data);
+        const result = options
+          .questRepositoryAccessor()
+          .executeQuestCommand(principalOf(request), questId.data, body.data);
         let claimIsBound = true;
         if (body.data.kind === "claim-reward") {
           const { rewardId, actorId } = body.data;

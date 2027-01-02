@@ -12,6 +12,33 @@ function rangedProfileRange(weapon: NonNullable<ReturnType<typeof resolveSrdEqui
   return property?.range ?? null;
 }
 
+/** What a hero has to shoot with: how many shots, or no count at all. Null when there is nothing left. */
+export function shotsLeft(
+  db: DatabaseDriver.Database,
+  campaignId: string,
+  attackerId: string,
+): { resourceId: string | null; left: number | null } | null {
+  const ammunition = db
+    .prepare(
+      `SELECT ammo.resource_name,ammo.current_ammunition FROM rpg_actor_resource_ammunition_v25 ammo
+    JOIN rpg_actor_resource_bindings_v25 binding ON binding.campaign_id=ammo.campaign_id AND binding.actor_id=ammo.actor_id AND binding.resource_name=ammo.resource_name
+    WHERE ammo.campaign_id=? AND ammo.actor_id=? AND ammo.current_ammunition>0
+      AND json_extract(binding.binding_json,'$.kind')='ammunition' ORDER BY ammo.resource_name`,
+    )
+    .all(campaignId, attackerId) as Array<{ resource_name: string; current_ammunition: number }>;
+  if (ammunition.length === 1)
+    return { resourceId: ammunition[0]!.resource_name, left: ammunition[0]!.current_ammunition };
+  // Nothing hands out ammunition to count when the server runs the game, so a hero whose shots were never
+  // counted has enough. Once somebody does count them, they run out as usual.
+  const uncounted =
+    ammunition.length === 0 &&
+    isAutonomousCampaign(db, campaignId) &&
+    !db
+      .prepare("SELECT 1 FROM rpg_actor_resource_ammunition_v25 WHERE campaign_id=? AND actor_id=?")
+      .get(campaignId, attackerId);
+  return uncounted ? { resourceId: null, left: null } : null;
+}
+
 /** Reads tactical state only when the combat map and both exact tokens are authoritative. */
 export function buildRangedCombatCandidate(
   db: DatabaseDriver.Database,
@@ -95,23 +122,8 @@ export function buildRangedCombatCandidate(
   const legal = targetEvidence
     .filter((evidence) => rangeFeetByTarget[evidence.targetCombatantId]! <= range.longFeet && evidence.cover !== "full")
     .map((evidence) => evidence.targetCombatantId);
-  const ammunition = db
-    .prepare(
-      `SELECT ammo.resource_name FROM rpg_actor_resource_ammunition_v25 ammo
-    JOIN rpg_actor_resource_bindings_v25 binding ON binding.campaign_id=ammo.campaign_id AND binding.actor_id=ammo.actor_id AND binding.resource_name=ammo.resource_name
-    WHERE ammo.campaign_id=? AND ammo.actor_id=? AND ammo.current_ammunition>0
-      AND json_extract(binding.binding_json,'$.kind')='ammunition' ORDER BY ammo.resource_name`,
-    )
-    .all(campaignId, attackerId) as Array<{ resource_name: string }>;
-  // Nothing hands out ammunition to count when the server runs the game, so a hero whose shots were never
-  // counted has enough. Once somebody does count them, they run out as usual.
-  const uncounted =
-    ammunition.length === 0 &&
-    isAutonomousCampaign(db, campaignId) &&
-    !db
-      .prepare("SELECT 1 FROM rpg_actor_resource_ammunition_v25 WHERE campaign_id=? AND actor_id=?")
-      .get(campaignId, attackerId);
-  if (ammunition.length !== 1 && !uncounted) return null;
+  const shots = shotsLeft(db, campaignId, attackerId);
+  if (!shots) return null;
   const attackId = `attack:ranged:${createHash("sha256")
     .update(JSON.stringify({ actorId: attackerId, revision: equipment.revision, weapon, targetEvidence }))
     .digest("hex")
@@ -122,7 +134,7 @@ export function buildRangedCombatCandidate(
     attackAbility: weapon.attackAbility,
     normalRangeFeet: range.normalFeet,
     longRangeFeet: range.longFeet,
-    ammunitionResourceId: ammunition[0]?.resource_name ?? null,
+    ammunitionResourceId: shots.resourceId,
     targetIds: legal,
     rangeFeetByTarget,
     targetEvidence,

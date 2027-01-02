@@ -16,6 +16,8 @@ export const sheetReferenceSectionSchema = z.enum([
   "powers",
   "effects",
   "calculations",
+  "story",
+  "people",
 ]);
 /** A selector only: clients cannot supply sheet facts, values or another actor. */
 export const sheetReferenceSchema = z
@@ -23,6 +25,13 @@ export const sheetReferenceSchema = z
   .strict();
 export const sheetReferenceKey = (reference: SheetReference): string =>
   JSON.stringify([reference.section, reference.key]);
+/** Somebody the hero can see, by the public name the screen shows. The server looks up who that is. */
+export const personReference = (name: string): SheetReference => ({ section: "people", key: name });
+/** Any skill can be picked, trained or not, by its id, such as "sleight-of-hand". */
+export const skillReference = (skillId: string): SheetReference => ({
+  section: "proficiencies",
+  key: JSON.stringify(["skill", skillId]),
+});
 export const sheetReferencesSchema = z
   .array(sheetReferenceSchema)
   .max(MAX_SHEET_REFERENCES)
@@ -62,6 +71,8 @@ export const sheetSectionLabels: Record<SheetReferenceSection, string> = {
   powers: "Powers & spells",
   effects: "Active effects",
   calculations: "Stat calculations",
+  story: "Aims & story",
+  people: "People",
 };
 const words = (value: string) => value.replace(/[-_]/g, " ");
 const signed = (value: number) => (value >= 0 ? `+${value}` : String(value));

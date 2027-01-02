@@ -19,11 +19,11 @@ export function CombatRewards({
   return (
     <section className="combat-panel combat-rewards" aria-labelledby="combat-rewards-heading">
       <div className="combat-panel-heading">
-        <h2 id="combat-rewards-heading">Combat rewards</h2>
-        <span>Explicit settlement</span>
+        <h2 id="combat-rewards-heading">Rewards</h2>
+        <span>Yours once you take them</span>
       </div>
       {rewards.length === 0 ? (
-        <p className="combat-empty">No reward bundles are visible to this recipient.</p>
+        <p className="combat-empty">There are no rewards for you here.</p>
       ) : (
         <ul>
           {rewards.map((reward) => {
@@ -46,28 +46,21 @@ export function CombatRewards({
                       )
                       .join(", ")}
                   </strong>
-                  <span className="combat-reward-state">
-                    {reward.claim.state === "claimed" ? "Claimed" : "Unclaimed"}
-                  </span>
+                  <span className="combat-reward-state">{reward.claim.state === "claimed" ? "Taken" : "Waiting"}</span>
                 </div>
                 <p>
-                  Recipient <code>{reward.recipientActorId}</code>
+                  For <code>{reward.recipientActorId}</code>
                 </p>
                 {reward.claim.state === "claimed" ? (
                   <p>
-                    Settled <time dateTime={reward.claim.claimedAt}>{reward.claim.claimedAt}</time>
+                    Taken on <time dateTime={reward.claim.claimedAt}>{reward.claim.claimedAt}</time>
                   </p>
                 ) : (
                   <>
-                    {!actorBound && (
-                      <p className="combat-authority-note">
-                        Load this exact recipient actor before claiming. This bundle is not owned until settlement is
-                        confirmed.
-                      </p>
-                    )}
+                    {!actorBound && <p className="combat-authority-note">Choose this hero first to take the reward.</p>}
                     {onClaim && (
                       <button type="button" disabled={!actorBound || locked || busy} onClick={() => onClaim(reward)}>
-                        {busy ? "Claiming once…" : "Claim reward"}
+                        {busy ? "Taking…" : "Take reward"}
                       </button>
                     )}
                   </>

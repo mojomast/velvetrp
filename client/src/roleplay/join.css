@@ -1,0 +1,67 @@
+.join-page {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: var(--surface-0);
+}
+.join-card {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 420px);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.join-card h1 {
+  margin: 0;
+  font-size: 24px;
+}
+.join-kicker {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.join-card form {
+  display: grid;
+  gap: 8px;
+}
+.join-card label {
+  font-weight: 600;
+}
+.join-card input {
+  min-height: 44px;
+  font-size: 16px;
+}
+.join-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.join-card [role="alert"] {
+  margin: 0;
+  color: var(--bad);
+}
+.join-card button.primary {
+  min-height: 44px;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.join-already {
+  display: grid;
+  gap: 12px;
+}
+.join-card .join-already [role="alert"] {
+  color: var(--text);
+}
+.join-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.join-choices button {
+  min-height: 44px;
+}

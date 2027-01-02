@@ -175,8 +175,8 @@ export function CampaignReplay({
   const visible = beats.slice(0, position);
 
   return (
-    <section className="campaign-replay" aria-label="Session replay">
-      <header className="campaign-replay-controls" role="group" aria-label="Session replay controls">
+    <section className="campaign-replay" aria-label="Story replay">
+      <header className="campaign-replay-controls" role="group" aria-label="Replay controls">
         <div className="button-row">
           <button
             type="button"
@@ -248,13 +248,9 @@ export function CampaignReplay({
         ref={logRef}
         className="campaign-conversation-log campaign-replay-log"
         role="log"
-        aria-label="Replayed session"
+        aria-label="The story so far"
       >
-        {total === 0 && (
-          <p className="quick-empty">
-            No replayable history yet. Open scenes and record adventure turns, then return to replay them.
-          </p>
-        )}
+        {total === 0 && <p className="quick-empty">Nothing to replay yet. Come back after the first few turns.</p>}
         {visible.map((beat) =>
           beat.kind === "turn" ? (
             <article className="conversation-turn" key={beat.id}>

@@ -5,13 +5,13 @@
   gap: 0.75rem;
   flex-wrap: wrap;
   padding: 0.55rem 0.7rem;
-  border: 1px solid #73664a;
+  border: 1px solid var(--warn-line);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--surface-2) 88%, #3b2b52);
+  background: var(--surface-2);
 }
 .combat-command-bar.is-terminal {
-  border-color: var(--accent, #b58cff);
-  box-shadow: inset 3px 0 var(--accent, #b58cff);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
 }
 .combat-command-status {
   display: grid;
@@ -35,6 +35,70 @@
 .combat-command-notice {
   flex-basis: 100%;
   margin: 0;
-  font-size: 0.82rem;
+  font-size: 0.875rem;
   color: var(--muted);
+}
+/* The play screen's one line: what round it is, whose turn, and what can be done about it. */
+.combat-command-bar.is-slim {
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-height: 48px;
+  padding: 2px 24px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text);
+  background: light-dark(var(--surface-3), var(--surface-2));
+}
+.combat-command-bar.is-slim .combat-command-status {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+.combat-command-bar.is-slim .combat-command-status .eyebrow {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.is-slim :is(.combat-command-hint, .combat-command-notice, .combat-command-auto) {
+  margin: 0;
+  font-size: 14px;
+  opacity: 1;
+}
+.is-slim .combat-command-notice {
+  flex-basis: auto;
+}
+.is-slim .combat-command-actions {
+  flex: none;
+}
+.adventure-table .is-slim button {
+  border-color: transparent;
+  background: transparent;
+  font-size: 14px;
+}
+.adventure-table .is-slim button.primary {
+  color: var(--on-accent);
+  background: var(--accent);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .combat-command-bar.is-slim {
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding-inline: 16px 8px;
+  }
+  .is-slim .combat-command-actions {
+    gap: 0;
+  }
 }

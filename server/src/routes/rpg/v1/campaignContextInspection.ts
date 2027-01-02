@@ -12,8 +12,8 @@ import {
 } from "../../../repo/campaign/campaignContextInspectionReadRepo.js";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 
-const PRINCIPAL = "local-owner";
 type InspectionParams = { campaignId: string; sessionId: string; lane: string; dispatchId: string };
 type ReferenceParams = { campaignId: string; sessionId: string; sourceKind: string; sourceId: string };
 
@@ -23,6 +23,7 @@ const notFound = (request: FastifyRequest, reply: FastifyReply) =>
 export const campaignContextInspectionHttpRoutes: FastifyPluginAsync<{
   repositoryAccessor: () => CampaignContextInspectionReadRepository;
 }> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {
     reply.header("cache-control", "private, no-store");
     const flags = readRpgFeatureFlags();
@@ -49,7 +50,7 @@ export const campaignContextInspectionHttpRoutes: FastifyPluginAsync<{
       const identity = campaignContextInspectionIdentitySchema.safeParse(request.params);
       if (!identity.success) return notFound(request, reply);
       try {
-        const candidate = options.repositoryAccessor().inspectCampaignContext(PRINCIPAL, identity.data);
+        const candidate = options.repositoryAccessor().inspectCampaignContext(principalOf(request), identity.data);
         const rawIdentity = (candidate as { identity?: Partial<typeof identity.data> }).identity;
         if (
           rawIdentity?.campaignId !== identity.data.campaignId ||
@@ -95,7 +96,7 @@ export const campaignContextInspectionHttpRoutes: FastifyPluginAsync<{
       try {
         const candidate = options
           .repositoryAccessor()
-          .resolveCampaignContextInspectionDispatchReferences(PRINCIPAL, identity);
+          .resolveCampaignContextInspectionDispatchReferences(principalOf(request), identity);
         const rawIdentity = (
           candidate as {
             identity?: { campaignId?: unknown; sessionId?: unknown; source?: { kind?: unknown; sourceId?: unknown } };

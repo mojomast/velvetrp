@@ -35,6 +35,7 @@ function seed(): void {
       "INSERT INTO campaign_timelines (id, campaign_id, created_at) VALUES ('timeline-one', 'campaign-one', ?)",
     ).run(at);
     db.prepare("INSERT INTO campaign_memberships VALUES ('campaign-one', 'local-owner', 'owner', ?)").run(at);
+    db.prepare("INSERT INTO campaign_sessions VALUES ('session-one', 'campaign-one', ?)").run(at);
   });
   insertCampaign();
   db.close();

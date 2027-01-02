@@ -9,6 +9,7 @@ import {
 } from "../api";
 import { QUICK_ADVENTURE_OPTIONS, type CampaignLifecycleStatus, type QuickAdventureId } from "@velvet/contracts";
 import { WorldbuildingAgentPanel } from "../components/rpg/campaign/WorldbuildingAgentPanel";
+import { ThemeControls } from "../theme/ThemeControls";
 import "./campaign-library.css";
 
 export interface CampaignLibraryPageProps {
@@ -238,11 +239,14 @@ export function CampaignLibraryPage({
               Find your next adventure. Create a world, shape its story, then bring it to life in play.
             </p>
           </div>
-          {onContentPacks && (
-            <button ref={contentPacksRef} className="ghost" onClick={onContentPacks}>
-              Content packs
-            </button>
-          )}
+          <div className="button-row">
+            <ThemeControls />
+            {onContentPacks && (
+              <button ref={contentPacksRef} className="ghost" onClick={onContentPacks}>
+                Content packs
+              </button>
+            )}
+          </div>
         </header>
         <section className="world-library-start" aria-labelledby="world-library-start-heading">
           <div>

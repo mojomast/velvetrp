@@ -610,11 +610,11 @@ export function createTacticalMapRepository(
         .transaction(() => {
           const row = activeRow(campaignId, sessionId, mode);
           if (!row) throw new TacticalMapUnavailableError();
-          if (row.map_revision !== input.expectedMapRevision || row.token_revision !== input.expectedTokenRevision)
-            throw new TacticalMapStaleError();
           const actorRole = role(principalId, campaignId);
           if (!actorRole || !mayControl(principalId, campaignId, input.actorId, actorRole))
             throw new TacticalMapAuthorizationError();
+          if (row.map_revision !== input.expectedMapRevision || row.token_revision !== input.expectedTokenRevision)
+            throw new TacticalMapStaleError();
           const { map, tokens } = load(row);
           const token = tokens.find((value) => value.actor_id === input.actorId);
           if (!token) throw new TacticalMapUnavailableError();

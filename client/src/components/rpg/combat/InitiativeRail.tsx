@@ -39,7 +39,7 @@ export function InitiativeRail({
   return (
     <nav className="initiative-rail" aria-labelledby="initiative-heading">
       <div className="combat-panel-heading">
-        <h2 id="initiative-heading">Turn order</h2>
+        <h2 id="initiative-heading">Who goes when</h2>
         <span>{combatants.length}</span>
       </div>
       <ol aria-label="Combat turn order">
@@ -56,7 +56,7 @@ export function InitiativeRail({
                 type="button"
                 aria-current={current ? "step" : undefined}
                 aria-pressed={selected}
-                aria-label={`Inspect ${label}`}
+                aria-label={`Look at ${label}`}
                 onClick={() => onInspect?.(combatant.combatantId)}
               >
                 <span className="initiative-position" aria-hidden="true">
@@ -79,7 +79,7 @@ export function InitiativeRail({
                     {(combatant.temporaryHitPoints ?? 0) > 0 ? ` · +${combatant.temporaryHitPoints} temp` : ""}
                   </small>
                 </span>
-                {current && <span className="sr-only">Current turn</span>}
+                {current && <span className="sr-only">Their turn now</span>}
               </button>
             </li>
           );

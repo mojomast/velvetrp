@@ -8,7 +8,7 @@
 import path from "node:path";
 import DatabaseDriver from "better-sqlite3";
 import { expect } from "vitest";
-import type { WorldEffect } from "@velvet/contracts";
+import type { SheetReference, WorldEffect } from "@velvet/contracts";
 import { buildApp } from "../../src/app.js";
 import { resolveNpcCombatProfile } from "../../src/repo/encounter/npcCombatProfile.js";
 import type { AdventureAgentDependencies } from "../../src/agent/adventureOrchestrator.js";
@@ -272,13 +272,14 @@ export class LongrunGame {
   }
 
   /** Plays one declaration as a full HTTP turn with its scripted provider answers, then settles. */
-  async play(declaration: string, spec: TurnSpec): Promise<Turn> {
+  async play(declaration: string, spec: TurnSpec, sheetReferences: readonly SheetReference[] = []): Promise<Turn> {
     this.turnNumber += 1;
     const payload = {
       campaignId: this.campaignId,
       sessionId: this.sessionId,
       actorId: this.actorId,
       declaration,
+      ...(sheetReferences.length ? { sheetReferences } : {}),
       expectedRevision: this.revision(),
       idempotencyKey: `longrun-${this.turnNumber}`,
     };

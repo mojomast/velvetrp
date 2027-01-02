@@ -182,7 +182,13 @@ export const equipInventoryItemCommandSchema = z
   })
   .strict();
 export const unequipInventoryItemCommandSchema = z
-  .object({ ...inventoryCommandBase, type: z.literal("unequip_inventory_item"), slot: equipmentSlotSchema })
+  .object({
+    ...inventoryCommandBase,
+    type: z.literal("unequip_inventory_item"),
+    slot: equipmentSlotSchema,
+    /** Which of the things in that slot, when both hands are full. */
+    entryId: resourceIdSchema.optional(),
+  })
   .strict();
 export const setInventoryCapacityCommandSchema = z
   .object({ ...inventoryCommandBase, type: z.literal("set_inventory_capacity"), capacity: inventoryCapacitySchema })

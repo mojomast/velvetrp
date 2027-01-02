@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { MECHANICS_STARTER_CATALOG } from "../../server/src/repo/index.js";
+import { openTurnNumbers } from "../support/adventure-table.js";
 
 const runId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -187,7 +188,7 @@ async function assertIndirectOffer(page: Page, finalName: string) {
   await page.getByText("World routes and travel", { exact: true }).click();
   await expect(page.getByRole("img", { name: /Known routes/ })).toBeVisible();
   const destinations = page.getByRole("region", { name: "Reachable destinations" });
-  await expect(destinations.getByRole("button", { name: `Prefill travel to ${finalName}` })).toBeVisible();
+  await expect(destinations.getByRole("button", { name: `Travel to ${finalName}` })).toBeVisible();
   await expect(destinations.getByText("2 legs")).toBeVisible();
   await page.getByRole("tab", { name: "Story", exact: true }).click();
 }
@@ -263,7 +264,7 @@ test("JourneyTravel completes an indirect two-leg journey through the composer a
 
   const selectionsBefore = await providerExactTravelSelections(request);
   const submitted = await submitDeclaration(page, `Travel to ${setup.finalName}.`);
-  const region = page.getByRole("region", { name: "Committed mechanics" });
+  const region = await openTurnNumbers(page, `Travel → ${setup.finalName}`);
   await expect(region.getByText(`Travel → ${setup.finalName}`, { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(region.getByText(`Travel → ${setup.finalName}`, { exact: true })).toHaveCount(1);
 
@@ -303,7 +304,9 @@ test("JourneyTravel completes an indirect two-leg journey through the composer a
 
   await page.reload();
   await expect(
-    page.getByRole("region", { name: "Committed mechanics" }).getByText(`Travel → ${setup.finalName}`, { exact: true }),
+    (await openTurnNumbers(page, `Travel → ${setup.finalName}`)).getByText(`Travel → ${setup.finalName}`, {
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 15_000 });
   await assertNoPrivateLeak(page, [setup.actualFinalLocationId, setup.finalConnectionId]);
 });
@@ -324,9 +327,9 @@ test("JourneyTravel interrupts a 100% risky final leg, resumes on continue, and 
   const selectionsBefore = await providerExactTravelSelections(request);
   const first = await submitDeclaration(page, `Travel to ${setup.finalName}.`);
   const interruptedLine = `Travel interrupted at ${setup.intermediateName}`;
-  await expect(
-    page.getByRole("region", { name: "Committed mechanics" }).getByText(interruptedLine, { exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect((await openTurnNumbers(page, interruptedLine)).getByText(interruptedLine, { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
   const interrupted = await journeyReceipt(request, setup, first.idempotencyKey);
   expect(interrupted).toMatchObject({
     kind: "journey",
@@ -344,13 +347,15 @@ test("JourneyTravel interrupts a 100% risky final leg, resumes on continue, and 
   ]);
 
   await page.reload();
-  await expect(
-    page.getByRole("region", { name: "Committed mechanics" }).getByText(interruptedLine, { exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect((await openTurnNumbers(page, interruptedLine)).getByText(interruptedLine, { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
 
   const second = await submitDeclaration(page, "Continue journey");
   await expect(
-    page.getByRole("region", { name: "Committed mechanics" }).getByText(`Travel → ${setup.finalName}`, { exact: true }),
+    (await openTurnNumbers(page, `Travel → ${setup.finalName}`)).getByText(`Travel → ${setup.finalName}`, {
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 15_000 });
   const resumed = await journeyReceipt(request, setup, second.idempotencyKey);
   expect(resumed).toMatchObject({
@@ -373,7 +378,9 @@ test("JourneyTravel interrupts a 100% risky final leg, resumes on continue, and 
 
   await page.reload();
   await expect(
-    page.getByRole("region", { name: "Committed mechanics" }).getByText(`Travel → ${setup.finalName}`, { exact: true }),
+    (await openTurnNumbers(page, `Travel → ${setup.finalName}`)).getByText(`Travel → ${setup.finalName}`, {
+      exact: true,
+    }),
   ).toBeVisible({ timeout: 15_000 });
   await assertNoPrivateLeak(page, [setup.actualFinalLocationId, setup.finalConnectionId]);
 });

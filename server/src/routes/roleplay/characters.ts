@@ -3,6 +3,8 @@ import { personaProfileSchema } from "@velvet/contracts";
 import { checkCharacter } from "../../policy.js";
 import { createCharacter, deleteCharacter, getCharacter, listCharacters, updateCharacter } from "../../repo/index.js";
 import type { Character, CreateCharacterInput } from "../../types.js";
+import { personasPlayedBy } from "../../http/legacyApiGate.js";
+import { getRequestPrincipal, LOCAL_OWNER_PRINCIPAL_ID } from "../../http/requestPrincipal.js";
 
 type ParsedCharacter = { ok: true; value: CreateCharacterInput } | { ok: false; error: string };
 
@@ -54,8 +56,13 @@ function candidateFromInput(value: CreateCharacterInput): Character {
 }
 
 export const roleplayCharacterRoutes: FastifyPluginAsync = async (app) => {
-  app.get("/characters", async () => {
-    return { characters: await listCharacters() };
+  app.get("/characters", async (request) => {
+    const characters = await listCharacters();
+    const principalId = getRequestPrincipal(request);
+    if (principalId === LOCAL_OWNER_PRINCIPAL_ID) return { characters };
+    // An invited player sees the personas of their own heroes, never the owner's library or other players'.
+    const own = principalId === null ? new Set<string>() : personasPlayedBy(principalId);
+    return { characters: characters.filter(({ id }) => own.has(id)) };
   });
 
   app.post("/characters", async (request, reply) => {

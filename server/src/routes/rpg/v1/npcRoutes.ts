@@ -10,6 +10,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   WorldAuthorizationError,
   WorldConflictError,
@@ -17,8 +18,7 @@ import {
   WorldUnavailableError,
   type WorldRepository,
 } from "../../../repo/worldRepo.js";
-const LOCAL_OWNER = "local-owner",
-  JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
+const JSON_TYPE = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type NpcRepository = Pick<WorldRepository, "listCampaignNpcs" | "createCampaignNpc" | "changeNpcRelationship">;
 export interface NpcHttpOptions {
   npcRepositoryAccessor: () => NpcRepository;
@@ -64,6 +64,7 @@ function failure(
   );
 }
 export const npcHttpRoutes: FastifyPluginAsync<NpcHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { campaignId: string }; Querystring: Record<string, unknown> }>(
     "/campaigns/:campaignId/npcs",
     {
@@ -82,7 +83,7 @@ export const npcHttpRoutes: FastifyPluginAsync<NpcHttpOptions> = async (app, opt
       const campaignId = resourceIdSchema.safeParse(request.params.campaignId);
       if (!campaignId.success) return missing(request, reply);
       try {
-        const result = options.npcRepositoryAccessor().listCampaignNpcs(LOCAL_OWNER, campaignId.data);
+        const result = options.npcRepositoryAccessor().listCampaignNpcs(principalOf(request), campaignId.data);
         if (result === null) return missing(request, reply);
         const allowed = new Set(["campaignId", "revision", "audience", "npcs", "relationships"]);
         if (
@@ -132,7 +133,9 @@ export const npcHttpRoutes: FastifyPluginAsync<NpcHttpOptions> = async (app, opt
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "NPC creation request is invalid");
       try {
-        const result = options.npcRepositoryAccessor().createCampaignNpc(LOCAL_OWNER, campaignId.data, body.data);
+        const result = options
+          .npcRepositoryAccessor()
+          .createCampaignNpc(principalOf(request), campaignId.data, body.data);
         if (
           !("privateState" in result.npc) ||
           !("personaId" in result.npc) ||
@@ -205,7 +208,9 @@ export const npcHttpRoutes: FastifyPluginAsync<NpcHttpOptions> = async (app, opt
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "NPC relationship request is invalid");
       try {
-        const result = options.npcRepositoryAccessor().changeNpcRelationship(LOCAL_OWNER, npcId.data, body.data);
+        const result = options
+          .npcRepositoryAccessor()
+          .changeNpcRelationship(principalOf(request), npcId.data, body.data);
         if (
           result.npcId !== npcId.data ||
           result.relationship.npcId !== npcId.data ||

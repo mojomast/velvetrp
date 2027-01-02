@@ -6,20 +6,20 @@ import {
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   CampaignRoomParticipantConflictError,
   CampaignRoomParticipantUnavailableError,
   type CampaignRoomParticipantRepository,
 } from "../../../repo/campaignRoomParticipantRepo.js";
 
-// This is the trusted-local API, not an authenticated multiplayer endpoint.
-const PRINCIPAL = "local-owner";
 const json = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 type Params = { campaignId: string; sessionId: string };
 
 export const campaignRoomParticipantHttpRoutes: FastifyPluginAsync<{
   participantRepositoryAccessor: () => CampaignRoomParticipantRepository;
 }> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   function gate(request: FastifyRequest, reply: FastifyReply, write: boolean) {
     reply.header("cache-control", "private, no-store");
     const flags = readRpgFeatureFlags();
@@ -84,7 +84,7 @@ export const campaignRoomParticipantHttpRoutes: FastifyPluginAsync<{
         const result = campaignRoomParticipantResponseSchema.parse(
           options
             .participantRepositoryAccessor()
-            .addCampaignRoomParticipant(PRINCIPAL, campaign.data, session.data, body.data),
+            .addCampaignRoomParticipant(principalOf(request), campaign.data, session.data, body.data),
         );
         if (
           result.campaignId !== campaign.data ||

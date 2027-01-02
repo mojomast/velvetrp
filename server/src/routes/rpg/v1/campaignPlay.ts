@@ -21,7 +21,7 @@ export interface CampaignPlayHttpOptions {
 const hasQuery = (request: FastifyRequest): boolean =>
   (request.raw.url ?? request.url).includes("?") || Object.keys(request.query as Record<string, unknown>).length > 0;
 
-/** Registers the fixed-local-principal campaign play bootstrap read. */
+/** Registers the campaign play bootstrap read, for whoever is asking. */
 export const campaignPlayHttpRoutes: FastifyPluginAsync<CampaignPlayHttpOptions> = async (app, options) => {
   app.get<{
     Params: { campaignId: string; sessionId: string };

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listCharacters } from "../../../api";
+import { ApiError, listCharacters } from "../../../api";
 import { createClientId } from "../../../utils/clientId";
 import { CharacterBuilderPage, type CharacterBuilderApi } from "../character/CharacterBuilderPage";
 import { addCampaignRoomParticipant } from "../overview/activationApi";
@@ -13,6 +13,8 @@ export interface CampaignCharacterCreatorProps {
   onJoined?: (actorId: string) => void | Promise<void>;
   onOpenCharacter?: (campaignCharacterId: string) => void;
   onExit: () => void;
+  /** Optional: how a player who just joined brings the finished hero into the room, instead of the GM's roster join. */
+  join?: (campaignCharacterId: string) => Promise<{ actorId: string }>;
 }
 
 /**
@@ -28,10 +30,14 @@ export function CampaignCharacterCreator({
   onJoined,
   onOpenCharacter,
   onExit,
+  join,
 }: CampaignCharacterCreatorProps) {
   const [personas, setPersonas] = useState<Array<{ id: string; name: string }> | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  /** A player who just joined may not make characters in this game: they can still play a free hero. */
+  const [notOpen, setNotOpen] = useState(false);
+  const joining = Boolean(join);
 
   useEffect(() => {
     let active = true;
@@ -39,21 +45,37 @@ export function CampaignCharacterCreator({
       .then(({ characters }) => {
         if (active) setPersonas(characters.map((character) => ({ id: character.id, name: character.name })));
       })
-      .catch(() => {
-        if (active) {
-          setPersonas([]);
-          setError("Personas could not be loaded. Close and reopen this tool.");
+      .catch((failure: unknown) => {
+        if (!active) return;
+        setPersonas([]);
+        if (!joining) {
+          setError("Your saved characters could not be loaded. Close this and open it again.");
+          return;
         }
+        // Somebody who has just joined has nothing saved yet: with no list, they make a new character straight away.
+        if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) setNotOpen(true);
+        else setNotice("Your saved characters couldn’t be looked up just now, so start a new one below.");
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [joining]);
 
   const api: CharacterBuilderApi = {
     ...builderApi,
     finalize: async (id, draftId, input) => {
       const result = await builderApi.finalize(id, draftId, input);
+      if (join) {
+        try {
+          const seat = await join(result.character.id);
+          setError("");
+          await onJoined?.(seat.actorId);
+        } catch {
+          setNotice("");
+          setError("Your hero is ready, but couldn’t join the room just now. Close this to try again.");
+        }
+        return result;
+      }
       try {
         const revision = await expectedRevision();
         const joined = await addCampaignRoomParticipant(campaignId, sessionId, {
@@ -74,10 +96,22 @@ export function CampaignCharacterCreator({
     },
   };
 
+  if (notOpen)
+    return (
+      <div className="campaign-character-creator">
+        <p role="alert">
+          Making your own hero isn’t open to you in this game yet. Pick one of the free heroes, or ask whoever runs the
+          game.
+        </p>
+        <button type="button" className="primary" onClick={onExit}>
+          Back to the free heroes
+        </button>
+      </div>
+    );
   if (!personas)
     return (
       <div className="campaign-character-creator">
-        {error ? <p role="alert">{error}</p> : <p role="status">Loading personas…</p>}
+        {error ? <p role="alert">{error}</p> : <p role="status">Loading your saved characters…</p>}
       </div>
     );
   return (
@@ -93,7 +127,7 @@ export function CampaignCharacterCreator({
         onUnavailable={onExit}
         onReviewCampaignRoster={onExit}
         onEditPersona={() =>
-          setError("Persona editing stays in the campaign workspace; this draft keeps the selected persona.")
+          setError("Saved characters are changed outside the game. This hero keeps the one you chose.")
         }
         onOpenCharacter={(campaignCharacterId) => onOpenCharacter?.(campaignCharacterId)}
       />

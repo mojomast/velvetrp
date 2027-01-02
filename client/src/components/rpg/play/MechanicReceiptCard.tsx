@@ -23,6 +23,8 @@ export interface MechanicReceiptCardProps {
   api: MechanicReceiptApi;
   /** Renders each committed mechanic as one dense line instead of a full definition list. */
   compact?: boolean;
+  /** Titles and messages in the words of the play screen. */
+  plain?: boolean;
 }
 
 type Receipt = CampaignHistoryHttpPublicReceiptResponse["receipt"];
@@ -911,6 +913,17 @@ function combatOutcomeLine(outcome: CombatReceipt["outcome"]): string {
 }
 
 /** One dense, factual line per committed mechanic for compact surfaces such as the replay. */
+/** The same line for a player: the few rule words a newcomer would not know, said plainly. */
+const plainNumbers = (line: string): string =>
+  line
+    .replace(/^Committed mechanic$/u, "Something in the game changed.")
+    .replace(/^Campaign administration metadata\.$/u, "The game's setup changed.")
+    .replace(/\btemp HP\b/gu, "extra health")
+    .replace(/\bHP\b/gu, "health")
+    .replace(/ \+(\d+) prof\b/gu, " +$1 training")
+    .replace(/\bvs DC (\d+)/gu, "needing $1")
+    .replace(/\bDC (\d+)/gu, "needs $1");
+
 function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
   if ((receipt as { kind?: unknown }).kind === "attempt" && !isAttemptReceipt(receipt)) return "Attempt unavailable.";
   if (isAttemptReceipt(receipt))
@@ -957,7 +970,13 @@ function compactReceiptLine(receipt: Receipt | AttemptReceipt): string {
 }
 
 /** Loads and renders authoritative role-safe receipts, deduplicated by command and proposal identity. */
-export function MechanicReceiptCard({ campaignId, links, api, compact = false }: MechanicReceiptCardProps) {
+export function MechanicReceiptCard({
+  campaignId,
+  links,
+  api,
+  compact = false,
+  plain = false,
+}: MechanicReceiptCardProps) {
   const unique = useMemo(
     () => [...new Map(links.map((link) => [`${link.commandId}\0${link.proposalId}`, link])).values()],
     [links],
@@ -1022,19 +1041,30 @@ export function MechanicReceiptCard({ campaignId, links, api, compact = false }:
   };
   if (compact)
     return (
-      <section className="mechanic-receipts mechanic-receipts-compact" aria-label="Committed mechanics">
-        <h2>
-          <span aria-hidden="true">✓ </span>Committed mechanics
-        </h2>
+      <section
+        className="mechanic-receipts mechanic-receipts-compact"
+        aria-label={plain ? "The numbers" : "Committed mechanics"}
+      >
+        {!plain && (
+          <h2>
+            <span aria-hidden="true">✓ </span>Committed mechanics
+          </h2>
+        )}
         {unique.map((link) => {
           const load = loadOf(link);
           return (
             <p className="mechanic-receipt-line" key={`${link.commandId}:${link.proposalId}`}>
               {!load || load.state === "loading"
-                ? "Resolving…"
+                ? plain
+                  ? "Loading…"
+                  : "Resolving…"
                 : load.state === "error"
-                  ? "Committed mechanic unavailable."
-                  : compactReceiptLine(load.receipt)}
+                  ? plain
+                    ? "These numbers could not be loaded."
+                    : "Committed mechanic unavailable."
+                  : plain
+                    ? plainNumbers(compactReceiptLine(load.receipt))
+                    : compactReceiptLine(load.receipt)}
             </p>
           );
         })}

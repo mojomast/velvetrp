@@ -8,6 +8,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   EncounterAuthorizationError,
   EncounterConflictError,
@@ -15,8 +16,7 @@ import {
   EncounterTurnError,
   type EncounterRepository,
 } from "../../../repo/index.js";
-const OWNER = "local-owner",
-  json = /^application\/json(?:\s*;.*)?$/i;
+const json = /^application\/json(?:\s*;.*)?$/i;
 type Repository = Pick<
   EncounterRepository,
   "getCombatPowerLegalActions" | "useCombatPower" | "getCombatPowerResultByKey"
@@ -33,6 +33,7 @@ const missing = (request: FastifyRequest, reply: Parameters<typeof sendApiProble
 const clean = (request: FastifyRequest) =>
   !(request.raw.url ?? request.url).includes("?") && Object.keys(request.query as object).length === 0;
 export const combatPowersHttpRoutes: FastifyPluginAsync<CombatPowersHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { combatId: string }; Querystring: Record<string, unknown> }>(
     "/combats/:combatId/power-actions",
     { exposeHeadRoute: false },
@@ -52,7 +53,7 @@ export const combatPowersHttpRoutes: FastifyPluginAsync<CombatPowersHttpOptions>
       try {
         const candidates = options
           .combatPowerRepositoryAccessor()
-          .getCombatPowerLegalActions(OWNER, combatId.data)
+          .getCombatPowerLegalActions(principalOf(request), combatId.data)
           .map((action) => ({
             legalActionId: action.legalActionId,
             powerName: action.definition.name,
@@ -91,7 +92,9 @@ export const combatPowersHttpRoutes: FastifyPluginAsync<CombatPowersHttpOptions>
           "RPG_INVALID_REQUEST",
           "Combat power result does not accept query parameters",
         );
-      const value = options.combatPowerRepositoryAccessor().getCombatPowerResultByKey(OWNER, combatId.data, key.data);
+      const value = options
+        .combatPowerRepositoryAccessor()
+        .getCombatPowerResultByKey(principalOf(request), combatId.data, key.data);
       if (!value) return missing(request, reply);
       const { powerRef: _, targetCombatantId: __, ...requestBody } = value.request;
       return reply.send(directCombatPowerCommandResponseSchema.parse({ request: requestBody, result: value.result }));
@@ -125,7 +128,7 @@ export const combatPowersHttpRoutes: FastifyPluginAsync<CombatPowersHttpOptions>
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Combat power command is invalid");
       try {
         const repository = options.combatPowerRepositoryAccessor(),
-          prior = repository.getCombatPowerResultByKey(OWNER, combatId.data, body.data.idempotencyKey);
+          prior = repository.getCombatPowerResultByKey(principalOf(request), combatId.data, body.data.idempotencyKey);
         if (prior) {
           const { powerRef: _, targetCombatantId: __, ...priorRequest } = prior.request;
           if (JSON.stringify(priorRequest) !== JSON.stringify(body.data))
@@ -133,10 +136,10 @@ export const combatPowersHttpRoutes: FastifyPluginAsync<CombatPowersHttpOptions>
           return reply.send(directCombatPowerCommandResponseSchema.parse({ request: body.data, result: prior.result }));
         }
         const action = repository
-          .getCombatPowerLegalActions(OWNER, combatId.data)
+          .getCombatPowerLegalActions(principalOf(request), combatId.data)
           .find((value) => value.legalActionId === body.data.legalActionId);
         if (!action) return missing(request, reply);
-        const result = repository.useCombatPower(OWNER, {
+        const result = repository.useCombatPower(principalOf(request), {
           legalActionId: body.data.legalActionId,
           powerRef: action.powerRef,
           targetCombatantId: action.targetCombatantId,

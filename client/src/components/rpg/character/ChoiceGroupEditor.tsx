@@ -25,13 +25,11 @@ export function ChoiceGroupEditor({ groups, selections, disabled = false, onSele
     <section className="builder-section choice-group-editor" aria-labelledby="choices-heading">
       <div className="builder-section-heading">
         <div>
-          <p className="eyebrow">STEP 2</p>
-          <h2 id="choices-heading">Required choices</h2>
+          <p className="eyebrow">Choices</p>
+          <h2 id="choices-heading">Make your choices</h2>
         </div>
       </div>
-      <p className="builder-help">
-        Each choice saves automatically. Definitions come from the campaign's exact pinned content.
-      </p>
+      <p className="builder-help">Each choice is saved as soon as you make it.</p>
       {groups.map((group) => (
         <fieldset key={group.id} id={`builder-choice-${group.id}`} tabIndex={-1} disabled={disabled}>
           <legend>
@@ -51,8 +49,8 @@ export function ChoiceGroupEditor({ groups, selections, disabled = false, onSele
                       <strong>{option === "kit" ? "Background kit" : "Starting currency"}</strong>
                       <small>
                         {option === "kit"
-                          ? "Receive the exact item bundle shown in review."
-                          : "Receive the exact currency grant shown in review."}
+                          ? "Start with the things shown when you look it over."
+                          : "Start with the money shown when you look it over."}
                       </small>
                     </span>
                   </label>

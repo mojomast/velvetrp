@@ -3,6 +3,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   MAX_FREEFORM_QUEST_LEAD_LENGTH,
   FreeformQuestAuthorizationError,
@@ -31,7 +32,6 @@ import {
  */
 
 // Trusted-local adapter, consistent with the other RPG routes. Headers do not confer identity.
-const PRINCIPAL = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 const MAX_TEXT_LENGTH = 2_000;
 const MAX_ARTIFACT_KEY_LENGTH = 128;
@@ -187,6 +187,7 @@ function failure(error: unknown, request: FastifyRequest, reply: FastifyReply): 
 }
 
 export const freeformQuestHttpRoutes: FastifyPluginAsync<FreeformQuestHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.post<{ Params: Params; Querystring: Record<string, unknown>; Body: unknown }>(
     "/campaigns/:campaignId/rooms/:sessionId/actors/:actorId/freeform-quest-commands",
     {
@@ -237,7 +238,7 @@ export const freeformQuestHttpRoutes: FastifyPluginAsync<FreeformQuestHttpOption
         const repository = options.repositoryAccessor();
         const { campaignId, sessionId, actorId } = request.params;
         const classification = repository.classifyFreeformQuestIntent(
-          PRINCIPAL,
+          principalOf(request),
           campaignId,
           sessionId,
           actorId,
@@ -247,7 +248,7 @@ export const freeformQuestHttpRoutes: FastifyPluginAsync<FreeformQuestHttpOption
           return reply.code(200).send(responseSchema.parse({ classification }));
         }
         const materialization = repository.materializeFreeformQuest(
-          PRINCIPAL,
+          principalOf(request),
           campaignId,
           sessionId,
           actorId,

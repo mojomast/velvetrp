@@ -52,7 +52,7 @@ export function AtlasAdvancement({
         if (current) setCharacters(value.characters);
       })
       .catch(() => {
-        if (current) setError("The authorized character roster could not be loaded.");
+        if (current) setError("The heroes could not be loaded.");
       });
     return () => {
       current = false;
@@ -125,15 +125,12 @@ export function AtlasAdvancement({
   }
   return (
     <section className="atlas-advancement">
-      <p>
-        Choose the campaign character to advance. The public roster does not identify its play actor; names are not used
-        to guess that binding. The server checks your control before applying levels.
-      </p>
+      <p>Choose the hero who gains the level. Only a hero you play can gain one.</p>
       {error && <p role="alert">{error}</p>}
       <label>
         Advancement character
         <select value={selected} disabled={blocked || locked} onChange={(event) => setSelected(event.target.value)}>
-          <option value="">Choose a roster character</option>
+          <option value="">Choose a hero</option>
           {characters.map((character) => (
             <option key={character.id} value={character.id}>
               {character.name} ({character.id})
@@ -142,7 +139,7 @@ export function AtlasAdvancement({
         </select>
       </label>
       <button type="button" disabled={locked} onClick={() => setRetry((value) => value + 1)}>
-        Refresh character roster
+        Look again
       </button>
       {selected && progression && (
         <section className="grant-xp" aria-labelledby="grant-xp-heading">
@@ -188,9 +185,7 @@ export function AtlasAdvancement({
           reauthorize={reauthorize}
           onLockChange={setLocked}
           onSheetRefreshed={onStateChange}
-          onUnavailable={() =>
-            setError("Advancement is unavailable for this roster character with your current access.")
-          }
+          onUnavailable={() => setError("You cannot level up this hero.")}
         />
       )}
     </section>

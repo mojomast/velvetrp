@@ -1,0 +1,51 @@
+name: looks
+
+# Pictures of the play screen on a desktop and a phone, light and dark, kept for a week as a download.
+on:
+  pull_request:
+    paths:
+      - client/**
+      - e2e/tests/*.looks.ts
+      - playwright.looks.config.ts
+      - .github/workflows/looks.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npx playwright test --config=playwright.looks.config.ts
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-screen-looks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      # Artifacts are kept too, but a branch of pictures can be read with git alone.
+      - name: Put the pictures on the looks-pictures branch
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          dir=$(mktemp -d)
+          cp test-results/looks/*.png "$dir"/
+          cd "$dir"
+          git init -q -b looks-pictures
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add .
+          git commit -qm "Pictures of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" looks-pictures

@@ -46,7 +46,7 @@ describe("CampaignDicePanel", () => {
   it("fails closed and never reads or writes without capability", () => {
     const api: CampaignDiceApi = { getCampaignDiceHistory: vi.fn(), rollCampaignDice: vi.fn() };
     render(<CampaignDicePanel campaignId="campaign" api={api} canView={false} canRoll={false} actorNames={[]} />);
-    expect(screen.getByText(/not authorized for this role/)).toBeTruthy();
+    expect(screen.getByText(/You cannot roll dice here/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Roll dice" })).toBeNull();
     expect(api.getCampaignDiceHistory).not.toHaveBeenCalled();
     expect(api.rollCampaignDice).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ describe("CampaignDicePanel", () => {
     );
     await screen.findByRole("button", { name: "Roll dice" });
     expect(api.rollCampaignDice).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Dice expression"), { target: { value: "1d20+2" } });
+    fireEvent.change(screen.getByLabelText("Dice to roll"), { target: { value: "1d20+2" } });
     fireEvent.click(screen.getByRole("button", { name: "Roll dice" }));
     await waitFor(() =>
       expect(api.rollCampaignDice).toHaveBeenCalledWith("campaign", {

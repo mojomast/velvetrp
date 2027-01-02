@@ -57,12 +57,12 @@ export function RecapViewer({
     <section className="history-panel" aria-labelledby="recaps-heading">
       <div className="admin-section-heading">
         <div>
-          <p className="eyebrow">ROLE-SAFE SUMMARY</p>
-          <h2 id="recaps-heading">Campaign recaps</h2>
+          <p className="eyebrow">The story so far</p>
+          <h2 id="recaps-heading">Recaps</h2>
         </div>
       </div>
       {visible.length === 0 ? (
-        <p className="empty-state">No recaps are available for your role.</p>
+        <p className="empty-state">There are no recaps for you yet.</p>
       ) : (
         <div className="recap-layout">
           <label className="field">
@@ -78,7 +78,7 @@ export function RecapViewer({
           {active && (
             <article className="recap-copy" tabIndex={0}>
               <p className="meta-text">
-                {active.visibility === "gm-only" ? "GM-only recap" : "Campaign member recap"} ·{" "}
+                {active.visibility === "gm-only" ? "For the game master only" : "For everyone in the game"} ·{" "}
                 <time dateTime={active.createdAt}>{new Date(active.createdAt).toLocaleString()}</time>
               </p>
               <p>{active.text}</p>
@@ -99,12 +99,12 @@ export function RecapViewer({
               value={visibility}
               onChange={(event) => setVisibility(event.target.value as CampaignRecapVisibility)}
             >
-              <option value="members">All campaign members</option>
-              <option value="gm-only">Owners and GMs only</option>
+              <option value="members">Everyone in the game</option>
+              <option value="gm-only">Only whoever runs the game</option>
             </select>
           </label>
           <label>
-            Exact recap text
+            What happened
             <textarea
               required
               maxLength={50_000}

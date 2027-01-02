@@ -18,6 +18,8 @@ export interface SituationActionsProps {
   refreshKey?: number;
   disabled?: boolean;
   onInsert: (declaration: string) => void;
+  /** One button until the player asks for more: the fight line above the story already says whose turn it is. */
+  compact?: boolean;
 }
 
 const supportedKinds = [
@@ -44,17 +46,17 @@ const actionLabel: Record<SupportedKind, string> = {
   attack: "Attack",
   flee: "Flee",
   "end-turn": "End turn",
-  stabilize: "Stabilize",
-  "death-save": "Make death save",
+  stabilize: "Tend",
+  "death-save": "Fight to stay alive",
   grapple: "Grapple",
   "escape-grapple": "Escape grapple",
   shove: "Shove",
   "stand-up": "Stand up",
   dash: "Dash",
-  disengage: "Disengage",
+  disengage: "Back away",
   help: "Help",
   hide: "Hide",
-  ready: "Ready",
+  ready: "Wait and react",
 };
 const targeted = new Set<SupportedKind>([
   "attack",
@@ -71,29 +73,29 @@ function declarationFor(kind: SupportedKind, target: string | null): string {
     case "attack":
       return `I attack ${target ?? "the nearest enemy"} with my weapon.`;
     case "death-save":
-      return "I fight through the dark and roll a death saving throw.";
+      return "I fight through the dark to stay alive.";
     case "end-turn":
       return "I end my turn.";
     case "dash":
-      return "I dash to gain extra movement this turn.";
+      return "I dash to cover more ground this turn.";
     case "disengage":
-      return "I disengage so I can leave reach safely.";
+      return "I back away carefully, out of their reach.";
     case "hide":
       return "I hide from the enemies.";
     case "ready":
-      return "I ready an action for when the moment turns.";
+      return "I wait, ready to act when the moment comes.";
     case "flee":
-      return "I flee the encounter.";
+      return "I flee the fight.";
     case "grapple":
       return `I grapple ${target ?? "the nearest enemy"}.`;
     case "escape-grapple":
       return "I break free of the grapple.";
     case "shove":
-      return `I shove ${target ?? "the nearest enemy"} prone.`;
+      return `I shove ${target ?? "the nearest enemy"} to the ground.`;
     case "stand-up":
-      return "I stand up from prone.";
+      return "I get back on my feet.";
     case "stabilize":
-      return `I stabilize ${target ?? "my fallen ally"}.`;
+      return `I tend ${target ?? "my fallen ally"} to keep them alive.`;
     case "help":
       return `I help ${target ?? "my ally"}.`;
   }
@@ -108,9 +110,10 @@ export function SituationActions({
   refreshKey = 0,
   disabled = false,
   onInsert,
+  compact = false,
 }: SituationActionsProps) {
   const combat = useActiveCombat(campaignId, sessionId, api, refreshKey)?.combat ?? null;
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(!compact);
 
   const labels = useMemo(
     () =>
@@ -165,6 +168,29 @@ export function SituationActions({
   const offer = ownTurn && actionButtons.length > 0;
 
   if (!combat) return null;
+  if (compact)
+    return offer ? (
+      <section className="situation-actions is-compact" aria-label="Situation actions">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls="situation-action-buttons"
+          onClick={() => setExpanded((value) => !value)}
+        >
+          What can I do?
+        </button>
+        {expanded && (
+          <div
+            id="situation-action-buttons"
+            className="situation-action-buttons"
+            role="group"
+            aria-label="Put one of these into your words"
+          >
+            {actionButtons}
+          </div>
+        )}
+      </section>
+    ) : null;
 
   return (
     <section className="situation-actions" aria-label="Situation actions">

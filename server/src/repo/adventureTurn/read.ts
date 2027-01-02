@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type DatabaseDriver from "better-sqlite3";
 import {
   MAX_ADVENTURE_TRANSCRIPT_TURNS,
+  MAX_REPLAY_TURNS,
   adventureTurnTranscriptEntrySchema,
   privateAdventureTurnSchema,
   privateGenerationDraftSchema,
@@ -24,6 +25,9 @@ type Database = DatabaseDriver.Database;
 export type AdventureTurnProjection = PrivateAdventureTurn | RoleSafeAdventureTurn;
 /** Principal-sensitive generated-draft projection. */
 export type GenerationDraftProjection = PrivateGenerationDraft | RoleSafeGenerationDraft;
+
+/** As a transcript limit: the story as far back as a replay holds it, and one turn more to tell that there was more. */
+export const WHOLE_STORY = Infinity;
 
 /** Read-only M1.10 repository surface. */
 export interface AdventureTurnReadRepository {
@@ -690,7 +694,10 @@ export function createAdventureTurnReadRepository(db: Database): AdventureTurnRe
         throw new AdventureTurnUnavailableError("adventure transcript actor is unavailable");
       }
       const lineage = timelineLineage(db, campaignId);
-      const boundedLimit = Math.max(1, Math.min(MAX_ADVENTURE_TRANSCRIPT_TURNS, Math.trunc(limit)));
+      const boundedLimit =
+        limit === WHOLE_STORY
+          ? MAX_REPLAY_TURNS + 1
+          : Math.max(1, Math.min(MAX_ADVENTURE_TRANSCRIPT_TURNS, Math.trunc(limit)));
       const rows = db
         .prepare(
           `WITH RECURSIVE

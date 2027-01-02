@@ -1,0 +1,37 @@
+.world-state-panel ul {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.world-state-panel li {
+  margin-bottom: 8px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.world-state-panel li > ul {
+  margin: 2px 0 0;
+}
+.world-state-panel li > ul > li {
+  margin-bottom: 4px;
+}
+.world-state-panel h5 {
+  margin: 14px 0 6px;
+  font:
+    400 17px/1.3 Georgia,
+    serif;
+}
+.world-state-panel .world-state-subject {
+  font-weight: 600;
+}
+.world-state-panel small {
+  font-size: 13px;
+}
+.world-state-search {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.world-state-search input {
+  min-height: 44px;
+  font-size: 16px;
+}

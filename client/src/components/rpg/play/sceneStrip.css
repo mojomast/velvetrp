@@ -1,0 +1,252 @@
+/*
+ * The picture runs up behind the title bar where there is one (--table-bar, set in adventureTable.css), and fades into
+ * the page below. All words on it are light, in both themes.
+ */
+/* Over the picture the bar is only a shade; its words keep the picture's own light colour in every theme. */
+.adventure-table[data-scene="true"] {
+  --table-bar: 56px;
+}
+.adventure-table[data-scene="true"] .table-header {
+  --dim: var(--shade, #0b0c14);
+  --on-bar: var(--on-picture, #f3f1e5);
+  --on-bar-gold: #edca86;
+  --on-bar-focus: #f4cf88;
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+  height: var(--table-bar);
+  border: 0;
+  background: none;
+  text-shadow: 0 1px 6px color-mix(in srgb, var(--dim) 80%, transparent);
+}
+.adventure-table[data-scene="true"] .table-header button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dim) 40%, transparent);
+}
+.adventure-table[data-scene="true"] .table-navigation button:is([aria-selected="true"], [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--dim) 58%, transparent);
+}
+.scene-strip {
+  /* Names of the theme, with their values for a page without it. */
+  --dim: var(--shade, #0b0c14);
+  --scene-open: 190px;
+  /* How far the picture reaches over the page below, where it melts into whatever lies there. */
+  --scene-fade: 46px;
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: calc(var(--table-bar, 0px) + var(--scene-open));
+  margin-top: calc(-1 * var(--table-bar, 0px));
+  margin-bottom: calc(-1 * var(--scene-fade));
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--on-picture, #fff);
+}
+.scene-strip-picture {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  --melt: linear-gradient(
+    #000 calc(100% - var(--scene-fade) - 22px),
+    #000c calc(100% - var(--scene-fade)),
+    #0006 calc(100% - var(--scene-fade) * 0.6),
+    #0002 calc(100% - var(--scene-fade) * 0.26),
+    transparent
+  );
+  -webkit-mask-image: var(--melt);
+  mask-image: var(--melt);
+}
+.scene-strip-picture > .scene-picture {
+  height: calc(var(--table-bar, 56px) + var(--scene-open));
+}
+/* Shade for the title bar and for the name at the lower left; in the dark theme the whole picture is dimmed a little. */
+.scene-strip-picture::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--dim) 72%, transparent),
+      color-mix(in srgb, var(--dim) 62%, transparent) 40px,
+      color-mix(in srgb, var(--dim) 18%, transparent) 64px,
+      transparent 86px
+    ),
+    radial-gradient(
+      440px 150px at 90px calc(100% - var(--scene-fade)),
+      color-mix(in srgb, var(--dim) 78%, transparent) 30%,
+      color-mix(in srgb, var(--dim) 50%, transparent) 62%,
+      transparent
+    ),
+    light-dark(transparent, #0b0a1014);
+}
+/* The page below makes room for the end of the picture; what scrolls up fades away under it. */
+.scene-strip ~ :is(.table-phone-strip, .table-notices) {
+  position: relative;
+  z-index: 2;
+}
+.scene-strip:not([data-folded="true"])
+  ~ .table-layout
+  :is(.table-story .campaign-replay, .table-story .story-log > .campaign-conversation-log, .table-companion) {
+  padding-top: 44px;
+  scroll-padding-top: 44px;
+  /* Older lines are gone before they reach the heroes and the name. */
+  -webkit-mask-image: linear-gradient(transparent 14px, #000 42px);
+  mask-image: linear-gradient(transparent 14px, #000 42px);
+}
+@media (min-width: 761px) {
+  .scene-strip:not([data-folded="true"]) ~ .table-layout .table-sheet {
+    padding-top: 44px;
+    scroll-padding-top: 44px;
+  }
+}
+/* Beside the story; where it lies over the story, the story must not show through. */
+@media (min-width: 1200px) {
+  .scene-strip:not([data-folded="true"]) ~ .table-layout .table-sheet {
+    -webkit-mask-image: linear-gradient(transparent 14px, #000 42px);
+    mask-image: linear-gradient(transparent 14px, #000 42px);
+  }
+}
+.scene-strip-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 72px calc(var(--scene-fade) + 6px) 24px;
+  text-shadow:
+    0 1px 8px var(--dim),
+    0 0 3px var(--dim);
+}
+.scene-strip-words h2 {
+  margin: 0;
+  overflow: hidden;
+  font:
+    400 30px/1.15 Georgia,
+    serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scene-strip-words p {
+  margin: 2px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.adventure-table .scene-strip-fold {
+  position: absolute;
+  right: 12px;
+  bottom: calc(var(--scene-fade) + 2px);
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--on-picture, #fff);
+  background: color-mix(in srgb, var(--dim) 60%, transparent);
+}
+.adventure-table .scene-strip-fold:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dim) 90%, transparent);
+}
+.scene-strip-fold svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.scene-strip[data-folded="true"] {
+  --scene-fade: 12px;
+  height: calc(var(--table-bar, 0px) + 44px + var(--scene-fade));
+}
+.scene-strip[data-folded="true"] .scene-strip-picture {
+  --melt: linear-gradient(#000 calc(100% - var(--scene-fade) - 4px), transparent);
+}
+/* The skyline and what stands on it, rather than the clouds. */
+.scene-strip[data-folded="true"] .scene-picture {
+  margin-top: calc(var(--table-bar, 56px) * -1.25);
+}
+.scene-strip[data-folded="true"] .scene-strip-picture::after {
+  background: linear-gradient(
+    color-mix(in srgb, var(--dim) 72%, transparent),
+    color-mix(in srgb, var(--dim) 58%, transparent) 45%,
+    color-mix(in srgb, var(--dim) 72%, transparent) 62%,
+    color-mix(in srgb, var(--dim) 77%, transparent)
+  );
+}
+.scene-strip[data-folded="true"] .scene-strip-words {
+  inset: var(--table-bar, 0px) 0 auto;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 12px;
+  padding-block: 8px 0;
+  white-space: nowrap;
+}
+.scene-strip[data-folded="true"] h2 {
+  font-size: 18px;
+  line-height: 1.4;
+}
+.scene-strip[data-folded="true"] p {
+  margin: 0;
+  font-size: 14px;
+}
+.scene-strip[data-folded="true"] .scene-strip-fold {
+  bottom: var(--scene-fade);
+  background: transparent;
+}
+@media (max-width: 760px) {
+  .scene-strip {
+    --scene-open: 138px;
+    --scene-fade: 34px;
+  }
+  .scene-strip-words {
+    padding-left: 16px;
+  }
+  .scene-strip-words h2 {
+    max-width: 62%;
+    font-size: 23px;
+  }
+  .scene-strip-words p {
+    font-size: 14px;
+  }
+  .scene-strip-picture::after {
+    background:
+      linear-gradient(
+        color-mix(in srgb, var(--dim) 77%, transparent),
+        color-mix(in srgb, var(--dim) 71%, transparent) 44px,
+        color-mix(in srgb, var(--dim) 28%, transparent) 64px,
+        transparent 90px
+      ),
+      radial-gradient(
+        270px 112px at 60px calc(100% - var(--scene-fade)),
+        color-mix(in srgb, var(--dim) 78%, transparent) 40%,
+        color-mix(in srgb, var(--dim) 50%, transparent) 66%,
+        transparent
+      ),
+      light-dark(transparent, #0b0a1014);
+  }
+  .scene-strip[data-folded="true"] h2 {
+    max-width: none;
+  }
+}
+@media (max-height: 560px) {
+  .scene-strip:not([data-folded="true"]) {
+    --scene-open: 96px;
+    --scene-fade: 24px;
+  }
+  .scene-strip .scene-heroes-away {
+    display: none;
+  }
+}
+/* Plain colours were asked for: the words get a plain ground. */
+:root[data-contrast="more"] .scene-strip-words {
+  text-shadow: none;
+}
+:root[data-contrast="more"] .scene-strip-words > * {
+  align-self: flex-start;
+  padding-inline: 8px;
+  background: #000;
+}

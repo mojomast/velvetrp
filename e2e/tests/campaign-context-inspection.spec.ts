@@ -278,7 +278,7 @@ test("GM inspects one exact persisted director dispatch without replaying provid
       expect(await mapHandle!.evaluate((node) => node.isConnected)).toBe(true);
       expect(await conversationHandle!.evaluate((node) => node.isConnected)).toBe(true);
       await page.getByRole("button", { name: "Close Director", exact: true }).click();
-      await expect(composer).toHaveValue("Unsubmitted context-inspection draft");
+      await expect(composer).toHaveText("Unsubmitted context-inspection draft");
 
       await page.reload();
       await expect(conversation).toBeVisible();

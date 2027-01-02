@@ -96,7 +96,9 @@ describe("GameplaySheetDrawer", () => {
     expect(screen.getByRole("dialog", { name: "Arden Vale's character sheet" }).getAttribute("aria-modal")).toBe(
       "false",
     );
-    for (const heading of Object.values(sheetSectionLabels).filter((value) => value !== "Stat calculations"))
+    // People and aims are picked elsewhere and have no section on this sheet.
+    const { calculations: _calculations, story: _story, people: _people, ...headings } = sheetSectionLabels;
+    for (const heading of Object.values(headings))
       expect(screen.getByRole("heading", { name: new RegExp(heading) })).toBeTruthy();
     for (const detail of [
       "Warden",
@@ -146,7 +148,7 @@ describe("GameplaySheetDrawer", () => {
     expect((screen.getByRole("button", { name: "Reference Guiding Spark" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Reference Guiding Spark" }));
     expect(reference).not.toHaveBeenCalled();
-    expect(screen.getByText(/References are available when play is ready/)).toBeTruthy();
+    expect(screen.getByText(/You can pick things once the table is ready/)).toBeTruthy();
   });
 
   it("searches all fact values and keeps selected controls removable at the limit", () => {

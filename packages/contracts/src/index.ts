@@ -26,11 +26,13 @@ export * from "./character-progression-http.js";
 export * from "./character-sheet-http.js";
 export * from "./gameplay-sheet-http.js";
 export * from "./sheet-references.js";
+export * from "./play-sheet.js";
 export * from "./campaign-administration-http.js";
 export * from "./campaign-administration-integrations.js";
 export * from "./campaign-history-http.js";
 export * from "./campaign-play-http.js";
 export * from "./campaign-invite-http.js";
+export * from "./room-seats.js";
 export * from "./campaign-room-activation-http.js";
 export * from "./campaign-room-participant-http.js";
 export * from "./ready-check-http.js";
@@ -439,4 +441,6 @@ export type {
   QuickAdventureId,
 } from "./quick-adventures.js";
 export * from "./autonomy.js";
+export * from "./table-view.js";
+export * from "./story-replay.js";
 export * from "./world-effects.js";

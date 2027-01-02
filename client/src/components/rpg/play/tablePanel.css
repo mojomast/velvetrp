@@ -1,0 +1,365 @@
+/* The living side panel and the phone's strip. Colours are named in theme/tokens.css. */
+.table-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.table-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.table-panel p {
+  margin: 0;
+}
+.table-panel h3 {
+  margin: 0 0 4px;
+  font:
+    400 18px/1.3 Georgia,
+    serif;
+}
+.table-panel summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.table-panel summary::before {
+  content: "+";
+  flex: none;
+  width: 0.8em;
+  color: var(--muted);
+}
+.table-panel details[open] > summary::before {
+  content: "−";
+}
+
+.panel-fight {
+  padding: 12px 14px;
+  border-radius: 12px;
+  /* A solid card by day; after dark a quiet one, so that only the pips are lit. */
+  border: 1px solid light-dark(var(--accent), var(--line));
+  background: light-dark(var(--accent), var(--surface-2));
+  color: light-dark(var(--on-accent), var(--text));
+}
+.panel-fight b {
+  display: block;
+  font:
+    400 19px/1.25 Georgia,
+    serif;
+}
+.panel-pips {
+  display: flex;
+  gap: 5px;
+  margin-top: 8px;
+}
+.panel-pips i {
+  flex: 1;
+  height: 7px;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+}
+.panel-pips i[data-done="true"] {
+  background: currentcolor;
+}
+.panel-fight .panel-pips i[data-done="true"] {
+  border-color: light-dark(var(--on-accent), var(--accent));
+  background: light-dark(var(--on-accent), var(--accent));
+}
+
+.panel-person {
+  --hero: var(--muted);
+}
+.table-panel .panel-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: start;
+  line-height: 1.3;
+}
+.table-panel button.panel-row:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.panel-token {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--hero, var(--muted));
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--surface-1), var(--hero, var(--muted)) 24%);
+  color: var(--hero, var(--muted));
+  font:
+    400 17px/1 Georgia,
+    serif;
+}
+.panel-words {
+  display: grid;
+  min-width: 0;
+}
+.panel-words b {
+  font-weight: 600;
+  font-size: 15px;
+}
+.panel-words small,
+.panel-clock small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.panel-mark,
+.panel-leaving {
+  justify-self: start;
+  margin-top: 2px;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  color: var(--gold);
+}
+.panel-leaving {
+  padding: 1px 8px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-radius: 6px;
+}
+.panel-person[data-fresh] .panel-row {
+  animation: panel-fresh 1.4s ease-out 1;
+}
+@keyframes panel-fresh {
+  from {
+    background: var(--warn-soft);
+  }
+}
+/* Its own line under the words, tall enough to point at; the line itself stays thin. */
+.panel-health {
+  display: block;
+  margin: -4px 0 0 44px;
+  padding: 3px 0 6px;
+}
+.panel-health > span {
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--line);
+}
+.panel-health i {
+  display: block;
+  height: 100%;
+  background: var(--hero);
+}
+.table-panel .panel-said:not(:empty) {
+  padding-top: 4px;
+  font-size: 14px;
+}
+
+.panel-aim {
+  font-size: 14.5px;
+}
+p.panel-aim {
+  padding-block: 4px;
+}
+.table-panel .panel-aim ul {
+  margin: 0 0 4px 1.2em;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.panel-aim li {
+  padding-left: 1.3em;
+  text-indent: -1.3em;
+}
+.panel-aim li::before {
+  content: "○" / "";
+  display: inline-block;
+  width: 1.3em;
+  text-indent: 0;
+}
+.panel-aim li[data-done="true"]::before {
+  content: "●" / "";
+  color: var(--accent);
+}
+.panel-clock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  padding-block: 4px;
+  font-size: 14.5px;
+}
+.panel-clock .panel-pips {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  color: var(--warn);
+}
+.panel-wanted {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--bad-line);
+  border-radius: 10px;
+  background: var(--bad-soft);
+  font-size: 14px;
+}
+
+.panel-character summary {
+  font:
+    400 18px/1.3 Georgia,
+    serif;
+}
+.adventure-table .panel-character > button {
+  width: 100%;
+  margin-top: 6px;
+  font-size: 15px;
+}
+.panel-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.panel-conditions {
+  font-size: 14px;
+}
+.table-panel .panel-things {
+  display: grid;
+  gap: 6px;
+  margin-block: 6px;
+}
+.adventure-table .panel-things button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: start;
+  font-size: 14px;
+}
+.adventure-table .panel-things button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.table-phone-strip .panel-pills {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 16px;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+.panel-pills li {
+  flex: none;
+}
+.adventure-table .panel-pills button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 80vw;
+  padding: 3px 14px;
+  border-radius: 22px;
+  background: var(--paper);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.panel-pills button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.adventure-table .panel-pills button:has(.panel-token) {
+  padding-left: 7px;
+}
+.adventure-table .panel-pills button[data-tone="urgent"] {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+.panel-pills .panel-token {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+}
+
+.adventure-table .panel-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+  border-radius: 16px 16px 0 0;
+  background: var(--surface-1);
+  color: var(--text);
+  overflow: hidden;
+}
+.panel-sheet::backdrop {
+  background: var(--backdrop);
+}
+.panel-sheet[open] {
+  display: flex;
+  animation: panel-rise 0.2s ease-out;
+}
+@keyframes panel-rise {
+  from {
+    transform: translateY(24px);
+  }
+}
+.panel-sheet-body {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+}
+.panel-sheet-body > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  touch-action: none;
+}
+.panel-sheet-body h2 {
+  margin: 0;
+  font:
+    400 20px/1.3 Georgia,
+    serif;
+}
+.panel-sheet-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px max(20px, env(safe-area-inset-bottom));
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel-person[data-fresh] .panel-row,
+  .panel-sheet[open] {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .panel-pips i[data-done="true"],
+  .panel-health i {
+    background: CanvasText;
+  }
+}
+
+/* Played together and split up: a short label above each place's heroes. */
+.table-panel .panel-place {
+  margin: 8px 0 2px;
+  color: var(--muted, inherit);
+  font-size: 13px;
+  font-weight: 600;
+}
+.table-panel .panel-place-group:first-of-type .panel-place {
+  margin-top: 2px;
+}

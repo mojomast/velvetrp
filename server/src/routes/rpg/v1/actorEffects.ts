@@ -9,6 +9,7 @@ import {
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { readRpgFeatureFlags } from "../../../features.js";
 import { sendApiProblem } from "../../../http/problem.js";
+import { principalOf, requireRequestPrincipal } from "../../../http/requestPrincipal.js";
 import {
   EffectImmuneError,
   EffectUnavailableError,
@@ -18,7 +19,6 @@ import {
   type EffectRepository,
 } from "../../../repo/index.js";
 
-const LOCAL_OWNER = "local-owner";
 const APPLICATION_JSON = /^application\/json(?:\s*;\s*charset\s*=\s*(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]+"))?\s*$/i;
 
 export interface ActorEffectsHttpOptions {
@@ -40,6 +40,7 @@ const publicEffect = (effect: ActiveEffect) => ({
 });
 
 export const actorEffectsHttpRoutes: FastifyPluginAsync<ActorEffectsHttpOptions> = async (app, options) => {
+  app.addHook("onRequest", requireRequestPrincipal);
   app.get<{ Params: { actorId: string }; Querystring: Record<string, unknown> }>(
     "/actors/:actorId/effects",
     {
@@ -66,7 +67,7 @@ export const actorEffectsHttpRoutes: FastifyPluginAsync<ActorEffectsHttpOptions>
       const actorId = resourceIdSchema.safeParse(request.params.actorId);
       if (!actorId.success) return notFound(request, reply);
       try {
-        const snapshot = options.effectRepositoryAccessor().getActorEffectSnapshot(LOCAL_OWNER, actorId.data);
+        const snapshot = options.effectRepositoryAccessor().getActorEffectSnapshot(principalOf(request), actorId.data);
         if (snapshot === null) return notFound(request, reply);
         const allowed = new Set(["campaignId", "actorId", "effects", "revision"]);
         if (
@@ -143,7 +144,9 @@ export const actorEffectsHttpRoutes: FastifyPluginAsync<ActorEffectsHttpOptions>
       if (!body.success)
         return sendApiProblem(request, reply, 400, "RPG_INVALID_REQUEST", "Actor effect command request is invalid");
       try {
-        const result = options.effectRepositoryAccessor().mutateActorEffect(LOCAL_OWNER, actorId.data, body.data);
+        const result = options
+          .effectRepositoryAccessor()
+          .mutateActorEffect(principalOf(request), actorId.data, body.data);
         const internalEffects = result.effects.map((value) => activeEffectSchema.parse(value));
         if (
           result.actorId !== actorId.data ||
