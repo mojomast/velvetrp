@@ -9,7 +9,8 @@ import {
 } from "@velvet/contracts";
 import { getRepositoryDatabase } from "./repoContext.js";
 
-const INVITE_LIFETIME_MS = 60 * 60 * 24 * 7;
+/** Seven days. */
+const INVITE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class CampaignInviteForbiddenError extends Error {
   readonly code = "CAMPAIGN_INVITE_FORBIDDEN";

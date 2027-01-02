@@ -300,7 +300,12 @@ describe("an invite", () => {
         idempotencyKey: randomUUID(),
         ...body,
       });
-    const { token } = (await invite()).json();
+    const before = Date.now();
+    const first = await invite();
+    expect(first.statusCode, first.body).toBe(200);
+    const { token, expiresAt } = first.json();
+    // A week, give or take a minute.
+    expect(Math.abs(Date.parse(expiresAt) - before - 7 * 24 * 60 * 60 * 1000)).toBeLessThan(60_000);
     const secret = process.env.VELVET_SESSION_SECRET;
     delete process.env.VELVET_SESSION_SECRET;
     expect((await g.ask(OWNER, "GET", `${g.room}/seats`)).json().invites).toBe(false);
