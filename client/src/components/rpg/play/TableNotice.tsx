@@ -12,6 +12,8 @@ export interface TableNoticeItem {
   dismissible?: boolean;
   /** Takes the cause away, so that the same thing can be said when it happens again. */
   onDismiss?: () => void;
+  /** Already read out by a live region that stays on the page: the notice is only there to be seen, not said twice. */
+  announced?: boolean;
 }
 
 /** True once something has gone on for so long that the player should hear of it. */
@@ -34,7 +36,10 @@ export function TableNotice({ items }: { items: readonly TableNoticeItem[] }) {
   if (item.bare) return <div key={item.id}>{item.content}</div>;
   return (
     <div className="table-notice" key={item.id} data-tone={item.tone ?? "quiet"}>
-      <div className="table-notice-words" role={item.tone === "alert" ? "alert" : "status"}>
+      <div
+        className="table-notice-words"
+        role={item.announced ? undefined : item.tone === "alert" ? "alert" : "status"}
+      >
         {item.content}
       </div>
       {item.dismissible && (

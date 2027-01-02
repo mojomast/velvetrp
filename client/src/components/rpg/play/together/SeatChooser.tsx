@@ -23,6 +23,8 @@ export interface SeatChooserProps {
   refreshKey?: number | string;
   /** Shown instead whenever there is nothing to choose: the ordinary composer. */
   children?: ReactNode;
+  /** Told whether the chooser stands in the composer's place now (true) or has given way to `children` (false). */
+  onShown?: (shown: boolean) => void;
 }
 
 const TAKEN = "Someone else just took that hero. Pick another one.";
@@ -32,7 +34,16 @@ const TAKEN = "Someone else just took that hero. Pick another one.";
  * and a way to make one of their own when there is room. It stands where the composer is, and gives way to it as soon
  * as there is nothing to choose.
  */
-export function SeatChooser({ campaignId, sessionId, api, onSeated, creator, refreshKey, children }: SeatChooserProps) {
+export function SeatChooser({
+  campaignId,
+  sessionId,
+  api,
+  onSeated,
+  creator,
+  refreshKey,
+  children,
+  onShown,
+}: SeatChooserProps) {
   const [seats, setSeats] = useState<RoomSeats | null | "failed">(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [words, setWords] = useState<string | null>(null);
@@ -97,6 +108,12 @@ export function SeatChooser({ campaignId, sessionId, api, onSeated, creator, ref
     [api, campaignId, sessionId, onSeated, read],
   );
 
+  // A failed look-up keeps the chooser up with a way to look again: the composer is no use without a hero.
+  const gaveWay = seats !== null && seats !== "failed" && !seats.choosing;
+  const onShownRef = useRef(onShown);
+  onShownRef.current = onShown;
+  useEffect(() => onShownRef.current?.(!gaveWay), [gaveWay]);
+
   if (seats === null)
     return (
       <p className="seat-chooser-wait" role="status">
@@ -105,14 +122,12 @@ export function SeatChooser({ campaignId, sessionId, api, onSeated, creator, ref
     );
   if (seats === "failed")
     return (
-      children ?? (
-        <section className="seat-chooser" aria-label="Choose your hero">
-          <p role="alert">The free heroes couldn’t be looked up just now.</p>
-          <button type="button" onClick={() => void read()}>
-            Look again
-          </button>
-        </section>
-      )
+      <section className="seat-chooser" aria-label="Choose your hero">
+        <p role="alert">The free heroes couldn’t be looked up just now.</p>
+        <button type="button" onClick={() => void read()}>
+          Look again
+        </button>
+      </section>
     );
   if (!seats.choosing) return <>{children}</>;
 

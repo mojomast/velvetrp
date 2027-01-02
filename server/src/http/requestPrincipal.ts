@@ -73,6 +73,9 @@ export function getRequestPrincipal(request: FastifyRequest): string | null {
   return process.env.VELVET_AUTH_MODE === REMOTE_AUTH_MODE ? null : LOCAL_OWNER_PRINCIPAL_ID;
 }
 
+/** Whether every request must sign in. Without it, a request with no session is the local owner. */
+export const requiresSignIn = (): boolean => process.env.VELVET_AUTH_MODE === REMOTE_AUTH_MODE;
+
 /** For a whole group of routes: nobody unknown gets further. A route behind it reads who is asking with `principalOf`. */
 export async function requireRequestPrincipal(request: FastifyRequest, reply: FastifyReply) {
   if (getRequestPrincipal(request) !== null) return;

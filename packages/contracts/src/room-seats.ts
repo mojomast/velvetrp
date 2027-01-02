@@ -14,6 +14,11 @@ export const roomSeatsSchema = z
     fighting: z.boolean(),
     /** Whether this server can let other people sign in at all. */
     invites: z.boolean().optional(),
+    /**
+     * True only when this server makes everybody sign in (remote mode). Otherwise anyone who can reach it without
+     * signing in acts as the owner, so an invite is no real boundary. Absent from older servers.
+     */
+    invitesSafe: z.boolean().optional(),
   })
   .strict();
 export type RoomSeats = z.infer<typeof roomSeatsSchema>;

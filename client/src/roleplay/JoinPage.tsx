@@ -201,11 +201,51 @@ export function JoinPage({ link, onJoined, onBack = onJoined, redeem = redeemInv
  * Shows the join page instead of the app while the address is an invite link. Once the invite is used the app starts,
  * signed in, at the room. The app itself only starts then, so it never reads anything as the wrong person.
  */
+let invitesOpened = 0;
+
 export function JoinGate({ children, redeem, part }: { children: ReactNode; redeem?: Redeem; part?: PartHere }) {
-  const [invite] = useState(() =>
-    isJoinRoute(window.location.hash) ? { link: parseJoinLink(window.location.hash) } : null,
-  );
+  const readInvite = (hash: string) =>
+    isJoinRoute(hash) ? { link: parseJoinLink(hash), opened: ++invitesOpened } : null;
+  const [invite, setInvite] = useState(() => readInvite(window.location.hash));
   const [joined, setJoined] = useState(false);
+  const showing = useRef(false);
+  showing.current = invite !== null && !joined;
+  const handled = useRef(window.location.hash);
+  useEffect(() => {
+    // An invite pasted into a tab that is already open only changes the hash, so the gate listens for it too. A browser
+    // can send both popstate and hashchange for one change, and the join page itself rewrites the address to `#/join`;
+    // neither of those opens the page again.
+    const onAddress = () => {
+      const hash = window.location.hash;
+      if (hash === handled.current || (hash === "#/join" && showing.current)) return;
+      handled.current = hash;
+      if (isJoinRoute(hash)) {
+        setInvite(readInvite(hash));
+        setJoined(false);
+      } else if (showing.current) {
+        // Leaving the join page with Back, before joining, goes back to the app.
+        setInvite(null);
+      }
+    };
+    window.addEventListener("hashchange", onAddress);
+    window.addEventListener("popstate", onAddress);
+    return () => {
+      window.removeEventListener("hashchange", onAddress);
+      window.removeEventListener("popstate", onAddress);
+    };
+  }, []);
   if (!invite || joined) return <>{children}</>;
-  return <JoinPage link={invite.link} redeem={redeem} part={part} onJoined={() => setJoined(true)} />;
+  return (
+    <JoinPage
+      key={invite.opened}
+      link={invite.link}
+      redeem={redeem}
+      part={part}
+      onJoined={() => {
+        // The join page has just rewritten the address without an event; the same link pasted again must still count.
+        handled.current = window.location.hash;
+        setJoined(true);
+      }}
+    />
+  );
 }

@@ -4,8 +4,10 @@ import { actedWords, playedByOther, playingTogether } from "./togetherWords";
 
 /** How long a notice stays once the viewer can see it. */
 export const ALERT_SHOWN_MS = 8_000;
-/** How often the story is read again while the page is hidden and others play. */
+/** How soon the story is read again while the page is hidden and others play. */
 export const HIDDEN_READ_MS = 10_000;
+/** The longest wait between those reads: each read that finds nothing new doubles the wait, up to this. */
+export const HIDDEN_READ_MAX_MS = 60_000;
 
 const PREFIX = /^\(\d+\) /;
 
@@ -36,16 +38,25 @@ export function useTurnAlerts({
   ready,
   refresh,
   ownHeroIds = null,
+  scope = "",
 }: {
   view: TableView | null;
   /** The story as the page has it, oldest first. */
   turns: readonly { turnId: string; actorId: string }[];
   /** The story has been read at least once: what is in it by then is not news. */
   ready: boolean;
-  /** Reads the story again; called now and then while the page is hidden, so that news can reach a hidden tab. */
-  refresh?: () => void;
+  /**
+   * Reads the story again; called now and then while the page is hidden, so that news can reach a hidden tab. Answers
+   * whether the story changed: while it does not, the reads come further apart.
+   */
+  refresh?: () => Promise<boolean> | boolean | void;
   /** Every hero a player plays (see OwnHeroes); null for an owner or GM. Their turns are never news to them. */
   ownHeroIds?: readonly string[] | null;
+  /**
+   * Which story and hero this is (campaign, room, hero). The story as first read is not news; only a change of scope
+   * reads it afresh, so a read that fails for a moment loses no turns.
+   */
+  scope?: string;
 }): TurnAlerts {
   const mineKey = ownHeroIds === null ? null : ownHeroIds.join("\n");
   const mine = useMemo(() => (mineKey === null ? null : new Set(mineKey ? mineKey.split("\n") : [])), [mineKey]);
@@ -57,6 +68,7 @@ export function useTurnAlerts({
   /** The notice up now, so that the same words are not put up again on top of it. */
   const shown = useRef<TurnAlert | null>(null);
   const seenTurns = useRef<Set<string> | null>(null);
+  const seenScope = useRef(scope);
   /** The last fight turn seen, for the hero the viewer plays then; null until the table has been read once. */
   const lastFight = useRef<{ hero: string | null; yourTurn: boolean } | null>(null);
 
@@ -88,10 +100,12 @@ export function useTurnAlerts({
 
   // Another player's turn landing while the page is hidden.
   useEffect(() => {
-    if (!ready) {
+    if (seenScope.current !== scope) {
+      seenScope.current = scope;
       seenTurns.current = null;
-      return;
     }
+    // Not read yet, or a read failed for now: what was known stays known, so turns that land meanwhile are still news.
+    if (!ready) return;
     const known = seenTurns.current;
     // The story as first read, after a reload too, is not news.
     if (!known) {
@@ -111,7 +125,7 @@ export function useTurnAlerts({
       const member = view.party.find((entry) => entry.actorId === turn.actorId);
       if (member && playedByOther(member, view, mine)) raise(actedWords(member));
     }
-  }, [turns, ready, together, view, mine, raise]);
+  }, [turns, ready, together, view, mine, raise, scope]);
 
   // The count before the title, while the tab is hidden; gone again once the viewer looks.
   useEffect(() => {
@@ -148,12 +162,31 @@ export function useTurnAlerts({
   }, [alert, visible]);
 
   // A hidden tab reads nothing by itself; while others play, read the story now and then so their turns can arrive.
+  // While nothing changes the reads come further apart (10 s, 20 s, 40 s, then each minute); news, or the viewer
+  // looking again, starts over.
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   useEffect(() => {
     if (!together || visible) return;
-    const timer = setInterval(() => refreshRef.current?.(), HIDDEN_READ_MS);
-    return () => clearInterval(timer);
+    let alive = true;
+    let wait = HIDDEN_READ_MS;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async () => {
+      let changed = false;
+      try {
+        changed = (await refreshRef.current?.()) === true;
+      } catch {
+        /* nothing new, as far as anyone can tell */
+      }
+      if (!alive) return;
+      wait = changed ? HIDDEN_READ_MS : Math.min(wait * 2, HIDDEN_READ_MAX_MS);
+      timer = setTimeout(() => void read(), wait);
+    };
+    timer = setTimeout(() => void read(), wait);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
   }, [together, visible]);
 
   const dismiss = useCallback(() => setAlert(null), []);

@@ -300,6 +300,7 @@ export function tableView(
       .slice(0, 4)
       .map((entry) => ({ ...entry, currency: actorPurse(db, campaignId, actorId)?.currency ?? "gold" })),
     fight,
+    played: Boolean(playedBefore.get(campaignId, sessionId, actorId)),
     ideas: !autonomous
       ? []
       : fighting

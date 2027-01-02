@@ -220,6 +220,8 @@ describe("table view", () => {
 
   it("gives each turn of the transcript its roll and the kind of each change", async () => {
     const g = await start();
+    // Whether the viewing hero has played here, however long the story: the play screen's welcome depends on it.
+    expect((await g.view()).played).toBe(false);
     await g.game.play("I slip the ring into my sleeve", {
       tag: "roll",
       ruling: {
@@ -254,5 +256,7 @@ describe("table view", () => {
     expect(turn.changeKinds).toHaveLength(turn.changes.length);
     expect(turn.changeKinds).toContain("time");
     expect(turn.changes).toContain("1 minute passes");
+    expect((await g.view()).played).toBe(true);
+    expect((await g.view(g.other)).played).toBe(false);
   }, 120_000);
 });

@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TableView } from "@velvet/contracts";
 import { member, mira, tableOf } from "./testView";
-import { ALERT_SHOWN_MS, HIDDEN_READ_MS, useTurnAlerts } from "./useTurnAlerts";
+import { ALERT_SHOWN_MS, HIDDEN_READ_MAX_MS, HIDDEN_READ_MS, useTurnAlerts } from "./useTurnAlerts";
 
 type Props = Parameters<typeof useTurnAlerts>[0];
 
@@ -102,23 +102,73 @@ describe("useTurnAlerts", () => {
     expect(document.title).toBe("Harbor | Velvet");
   });
 
-  it("reads the story now and then while hidden, only when others play", () => {
-    const refresh = vi.fn();
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it("reads the story now and then while hidden, only when others play", async () => {
+    const refresh = vi.fn().mockResolvedValue(true);
     start({ refresh });
-    act(() => vi.advanceTimersByTime(HIDDEN_READ_MS * 2));
+    await wait(HIDDEN_READ_MS * 2);
     expect(refresh).not.toHaveBeenCalled();
     setVisibility("hidden");
-    act(() => vi.advanceTimersByTime(HIDDEN_READ_MS * 2));
+    await wait(HIDDEN_READ_MS * 2);
     expect(refresh).toHaveBeenCalledTimes(2);
     setVisibility("visible");
-    act(() => vi.advanceTimersByTime(HIDDEN_READ_MS * 2));
+    await wait(HIDDEN_READ_MS * 2);
     expect(refresh).toHaveBeenCalledTimes(2);
 
     const alone = vi.fn();
     start({ view: tableOf(), refresh: alone });
     setVisibility("hidden");
-    act(() => vi.advanceTimersByTime(HIDDEN_READ_MS * 2));
+    await wait(HIDDEN_READ_MS * 2);
     expect(alone).not.toHaveBeenCalled();
+  });
+
+  it("reads further apart while nothing changes, and starts over on news or when the viewer looks", async () => {
+    const refresh = vi.fn().mockResolvedValue(false);
+    start({ refresh });
+    setVisibility("hidden");
+    // 10 s, then 20 s, 40 s and each minute after.
+    await wait(HIDDEN_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await wait(HIDDEN_READ_MS * 2);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await wait(HIDDEN_READ_MS * 4 - 1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    await wait(1);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    await wait(HIDDEN_READ_MAX_MS);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    await wait(HIDDEN_READ_MAX_MS);
+    expect(refresh).toHaveBeenCalledTimes(5);
+    // News: back to every 10 s.
+    refresh.mockResolvedValueOnce(true);
+    await wait(HIDDEN_READ_MAX_MS);
+    expect(refresh).toHaveBeenCalledTimes(6);
+    await wait(HIDDEN_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(7);
+    // Looking again and going away starts over too.
+    setVisibility("visible");
+    setVisibility("hidden");
+    await wait(HIDDEN_READ_MS);
+    expect(refresh).toHaveBeenCalledTimes(8);
+  });
+
+  it("keeps what it knew through a failed read, so turns landing meanwhile are still news", () => {
+    const view = tableOf([mira()]);
+    const hook = start({ view, turns: [turn("old")], scope: "c:r:wren" });
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("old")], ready: false, scope: "c:r:wren" });
+    hook.rerender({ view, turns: [turn("old"), turn("new")], ready: true, scope: "c:r:wren" });
+    expect(hook.result.current.alert?.words).toBe("Kim’s hero Mira acted");
+  });
+
+  it("reads the story afresh for another room or hero", () => {
+    const view = tableOf([mira()]);
+    const hook = start({ view, turns: [turn("old")], scope: "c:r:wren" });
+    setVisibility("hidden");
+    hook.rerender({ view, turns: [turn("old")], ready: false, scope: "c:r2:wren" });
+    hook.rerender({ view, turns: [turn("there"), turn("there-2")], ready: true, scope: "c:r2:wren" });
+    expect(hook.result.current.alert).toBeNull();
   });
 
   it("never tells a player of their own turns, by any of their heroes", () => {

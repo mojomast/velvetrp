@@ -137,6 +137,11 @@ export const tableViewSchema = z
       })
       .strict()
       .nullable(),
+    /**
+     * Whether the viewing hero has taken a turn in this room before, however long ago. Absent from older servers; the
+     * play screen then judges by the story it has read.
+     */
+    played: z.boolean().optional(),
     /** First moves that fit this moment, for the viewer to edit. Never sent by themselves. */
     ideas: z.array(z.object({ label: z.string(), text: z.string() }).strict()).max(3),
     at: utcIsoTimestampSchema,

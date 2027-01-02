@@ -409,6 +409,64 @@ describe("CampaignPlayPage", () => {
       expect(welcome()).toBeNull();
     });
 
+    const aria = (over: Record<string, unknown> = {}) => ({
+      actorId: "actor",
+      name: "Aria",
+      you: true,
+      playedBy: "Local owner",
+      place: null,
+      health: null,
+      conditions: [],
+      acting: false,
+      companion: null,
+      ...over,
+    });
+
+    it("takes whether the hero has played from the table, not the latest turns, so a new device says no welcome", async () => {
+      const client = api();
+      // The story read holds only other heroes' latest turns, but the table knows Aria has played here before.
+      vi.mocked(client.getAdventureTurnTranscript).mockResolvedValue({
+        campaignId: "campaign",
+        sessionId: "session",
+        turns: [
+          {
+            turnId: "latest",
+            actorId: "someone-else",
+            declaration: "I wait.",
+            narration: "Time passes.",
+            completedAt: "2030-01-01T00:00:00.000Z",
+          },
+        ],
+      });
+      client.getTableView = vi.fn().mockResolvedValue(view({ party: [aria()], played: true }));
+      story(client);
+      await waitFor(() => expect(client.getTableView).toHaveBeenCalled());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(welcome()).toBeNull();
+    });
+
+    it("welcomes a newcomer whom the table says has not played, and keeps the recap beside the welcome", async () => {
+      const client = api();
+      client.getTableView = vi.fn().mockResolvedValue(view({ party: [aria()], played: false }));
+      client.getStorySoFar = vi.fn().mockResolvedValue({
+        // Long enough ago for the recap to come.
+        lastPlayedAt: "2020-01-01T00:00:00.000Z",
+        chapters: [],
+        latest: [{ hero: "Kim", declaration: "I open the gate.", changes: [] }],
+        heroes: [],
+        companions: [],
+        clocks: [],
+      });
+      story(client);
+      await screen.findByRole("heading", { name: "You are playing Aria" });
+      expect(await screen.findByRole("region", { name: "Previously" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+      expect(welcome()).toBeNull();
+      expect(screen.getByRole("region", { name: "Previously" })).toBeTruthy();
+    });
+
     it("offers the moment's moves above an empty composer once the story has begun", async () => {
       const client = api();
       vi.mocked(client.getAdventureTurnTranscript).mockResolvedValue({
